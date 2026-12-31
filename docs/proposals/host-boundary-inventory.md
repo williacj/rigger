@@ -39,8 +39,14 @@ These judgments run through the tables:
 
 - A role, step, provider or tier name, and a boolean, are read as Row V enums. The config closes
   each set, and `ARCHITECTURE.md`, "Activities", already calls a heartbeat's role an enum.
-- Row V names no dispatch id, run id or attempt id. They are classed **R**, not admissible, although
-  the rule's closing paragraph speaks of naming what stays on the host "by an id".
+- Row V names no dispatch id, run id, attempt id, closer id or comment id. They are classed **R**,
+  not admissible, although the rule's closing paragraph speaks of naming what stays on the host "by
+  an id". The replacement is "a digest": a SHA-256 of the id, read as one of Row V's "SHAs". An id
+  that is a card number and a count is Row V already.
+- A process id, a process group id and a user id name something on one host, and no row admits them.
+- A path under a Rigger root may cross as a root-relative path (Row V), with the state directory read
+  as such a root. A path under no Rigger root is **B**.
+- A sentence from a closed set in Rigger's code is read as a Row V enum.
 - A value read from config is judged by what it holds, not by the card host being able to read the
   same config.
 
@@ -157,7 +163,7 @@ The signature is `activities.mjs:1239`. A listed activity reaches every paramete
 
 | Parameter | Lives | Read, written or called | Class |
 |---|---|---|---|
-| `answers` | engine's process | `get(card)`; the entry's fields, below | per field, below |
+| `answers` | engine's process | `get(card)` (`:321`, through `kept` at `:1248`); the entry's fields, below | C, L3; no: it is the run's own map. Its fields are classed below |
 | `memory` | engine's process | `memory.actions.add(<card>:<judge identity>)` (`:1552`); the identity is `judges.mjs:83` | C, L3; no: it is the run's memory. The engine can add it from its own answer and the result, except where the Service ended the dispatch |
 | `columns` | engine's process, a copy of config | keys read by `storable` (`:290`) and `leaving` (`:193`); names compared by `leaving` | keys: A-V, enum. Names: R, by the key |
 | `state` | a path on the host's filesystem | handed to `endEarlier`, `preparationStop`, `role`, `dispatch`, `keepOutput`, `endRecordedGroups` | B, absolute path |
@@ -170,17 +176,95 @@ The signature is `activities.mjs:1239`. A listed activity reaches every paramete
 | `removeScratch` | same | `removeScratch({ path, card, role, dispatch, escalated, unrecorded, timeLeft, after })` (`loop.mjs:654`, `:1392`); reads `left` and `unrecorded` into the log | C, L1; yes, same premise |
 | `emptyDirectory` | same | `emptyDirectory({ card, role, dispatch, escalated, unread, head, provider })` (`:1488`); reads `left` and `unrecorded` into the log | C, L1; yes, same premise |
 | `l2` | engine's process; reads the forge | `l2.carriesEscalation(card, dispatch)` (`:1390`), answers a boolean | C, L2; yes, with a forge sign-in and the config on that host. Argument and answer are a number, an id and a boolean |
-| `makerOf` | engine's process | `makerOf(held.item)` (`:1502`), answers a role name | C; yes, with the config, if the host has the item's labels |
+| `makerOf` | engine's process | `makerOf(held.item)` (`:1502`), answers a role name | C, L2; yes, with the config, if the host has the item's labels |
 | `contact` | engine's process; reads the Service | `contact(interval)` (`:1311`), answers a boolean | C, L0; yes, on that host's own worker connection (`temporal.mjs:291`) |
-| `host` | engine's process; answers about that host's OS | handed to `earlierEnded`, `preparationStop`, `role`, `dispatch`, `endRecordedGroups` | C, L0; yes, the card's host supplies its own |
-| `readTimeout` | engine's process | handed to the same | A-V, duration |
+| `host` | engine's process; answers about that host's OS | handed to `earlierEnded`, `preparationStop`, `dispatch`, `endRecordedGroups`, not to `role`; what is reached through it is below | C, L0; yes, the card's host supplies its own |
+| `readTimeout` | engine's process | handed to the same four | A-V, duration |
 | `dispatch` | engine's process | `dispatch({...})` (`:1379`, `:1502`) | C, L1; yes |
 | `role` | engine's process | `role({...})` (`:1376`) | C, L1; yes |
 | `endEarlier` | engine's process | `endEarlier({...})` (`:1262`) | C, L1; yes |
-| `now` | engine's process | the clock (`:1299`, `:1369`, `:1412`, `:1543`) | C; yes, the card's host's clock |
-| `after` | engine's process | the timer (`:1313`, `:1423`, `:1392`) | C, L0; yes |
+| `now` | engine's process | the clock (`:1299`, `:1369`, `:1412`, `:1543`), answering a time (A-V) | C, L0; yes, the card's host's clock |
+| `after` | engine's process | the timer (`:1313`, `:1423`, `:1392`), and the cancel it answers (`:1328`, `:1424`) | C, L0; yes |
 
 The handles' sink is whichever their builder gave them (`workers.mjs:18`).
+
+### What `host` answers and does
+
+L1 and L0 use `realHost` (`substrate/host.mjs`) where `host` is undefined. The card's host supplies
+its own for each entry.
+
+| Value or function | Set at | Class | Readers where not admissible; does each work from the replacement? |
+|---|---|---|---|
+| `ps`, `lsof` | `host.mjs:10-11`, absolute tool paths | **B** | card's host. `process.mjs` `serviceTracker`, `runCommand`, `containNow`, `killRecordedGroup`, `processSigns`, `processTable`, `commandLines`, `commandName`, `directoriesInUse`. No id stands in: each host supplies its own |
+| `uid()` | `host.mjs:21` | **B**, a user id | card's host. `process.mjs` `listing`, `workingIn`, `commandLines`: they stay there |
+| `pid()` | `host.mjs:22` | **B**, a process id | card's host. `process.mjs` `receiveSignal`, `workingIn`, `commandLines`, `directoriesInUse`: they stay there |
+| `clock.now`, `clock.pause`, `clock.schedule`, `clock.cancel` | `host.mjs:29` | C, L0; yes | the times and durations they answer or take are A-V |
+| `execFile`, `spawn`, `spawnSync`, `killChild`, `signal` | `host.mjs:12-15`, `:28` | C, L0; yes | their arguments and answers (command lines, output, pids) stay on that host |
+| `stat`, `realpath`, `access` | `host.mjs:16-20` | C, L0; yes | they take and answer paths of that host's filesystem |
+| `ending.on`, `.prependListener`, `.removeListener`, `.listeners`, `.listenerCount` | `host.mjs:23-27` | C, L0; yes | they act on that host's process |
+
+### What `state` holds
+
+The listed activities read and write two things under it, both on the host's filesystem.
+
+The first is L1's record of process groups (`groups.mjs` `readGroups`, `writeGroups`). Every value
+originates on the card's host. Its readers there are `groups.mjs` (`entriesHeld`, `dispatchHeld`,
+`entrySigns`, `settleGroup`, `addTracked`), `run.mjs` (`startingGroups`, `endEntries`,
+`signsStanding`, `preparationStop`), `process.mjs` `killRecordedGroup`, and the predicates
+`workspace.mjs` `emptyDirectory` and `keptWhole` hand `entriesHeld`. `loop.mjs` calls `signsStanding` on the engine's own state directory, which
+holds none of these entries. So each reader of a value below stays on the card's host and reads the
+value itself, and nothing need cross.
+
+| Field | Set at | Class |
+|---|---|---|
+| `group`, `tracked[].pid`, `unended[].pid`, `unread[].group` | `run.mjs` `dispatch` (`onGroup`, `onTracked`, `onSigns`) | **B**, process and group ids |
+| `started`, `tracked[].started`, `unended[].started` | the same, from `process.mjs` `startOf` | A-V, a time |
+| `dispatch`, `attemptId` | `run.mjs` `dispatch` | R, a digest of each |
+| `card` | `run.mjs` `dispatch` | A-V |
+| `workspace`, `scratch.path`, `unread[].directory` | `run.mjs` `dispatch`; `process.mjs` | R, by `card` and role |
+| `device`, `inode`, `scratch.device`, `scratch.inode` | `run.mjs` `dispatch` | R, a digest of each |
+| `settled` | `groups.mjs` `settleGroup` | A-V, boolean |
+| `unread[].kind` | `process.mjs` `handSigns` | A-V, enum |
+| `unended[].name`, `.cmd`, `.reason`, `unread[].reason` | `process.mjs` | **B**: command lines and error text |
+
+The second is each role dispatch's `stdout` and `stderr`, written by `kept-output.mjs` `keepOutput`
+(called at `activities.mjs:1382`): **B**, agent output, from the card's host. It has no reader in
+`src/` (measurement: `grep -rn "'output'" src` at `d2efe5bb`, one hit, the write).
+
+### Values read from `environment`
+
+`role.mjs` `roleDispatch` copies it through `gitEnvironment` (`role.mjs:83`), removes what the
+adapter unsets (`:119`), and hands the rest to the command. `step.mjs` `stepDispatch` hands it
+whole, and `run.mjs` `dispatch` copies it (`run.mjs:196`). Claude's adapter reads `CLAUDE_CONFIG_DIR`
+and `HOME` from it (`substrate/providers/claude.mjs:153-155`). Every value is **B**: the two named
+are absolute paths, and the rest may hold tokens. All originate on the engine's host. No reader
+works from an id or digest; the card's host supplies its own environment.
+
+### What `role` answers, and what `dispatch` is handed
+
+`role` answers this object (`role.mjs:122`), which `roleRun` spreads into `dispatch` (`:1379`); it
+reads `scratch` itself (`:1377`). A step's `dispatch` is handed `stepDispatch`'s object instead
+(`:1502`). Both are assembled on the card's host, from that host's paths and from values of the
+engine's: `args` of a step (`step.run`), `input`, `env`, `timeout`, `digest` and `facts`. Their
+readers are `run.mjs` `dispatch` and `process.mjs` `runCommand`, on the card's host. A value made
+there can stay there. No id or digest serves those readers for `input`, `env` or a step's `args`:
+they need the text, as the verdict's (b) says.
+
+| Value | Class | Readers where not admissible |
+|---|---|---|
+| `provider`, `judge`, `timeout`, `digest` | A-V | admissible |
+| `command` | A-V: an adapter's binary name or `/bin/sh`, a closed set | admissible |
+| `args` (a step's holds `step.run`) | **B**: paths and shell text | `run.mjs` `dispatch`, `process.mjs` `runCommand`: they stay on that host |
+| `input` | **B**: the composed prompt | the same |
+| `cwd`, `workspace`, `scratch` | R, by `card` and role | `run.mjs` `dispatch`, and `scratchEnded` for `scratch`: yes, on that host |
+| `env` | **B** | `run.mjs` `dispatch`: stays on that host |
+| `folder` (`home`, `name`) | **B**: a path under the user's home | `run.mjs` `dispatch`: stays on that host |
+| `usageLimit` | C, L0; yes | `run.mjs` `limitedBy` calls it |
+| `facts` | as the routed role's and judge's `facts`, below | `run.mjs` `dispatch` records it |
+
+`dispatch` is also handed `id` (R, as `makerId`), `card` (A-V), `attemptId` (R, a digest),
+`stopping` (the activity's own abort signal, or `preparationStop`'s: C, L1; yes), `directory`
+(`state`), `sink`, `host` and `readTimeout`, classed above.
 
 ### Values handed to and answered by those calls
 
@@ -188,8 +272,9 @@ The handles' sink is whichever their builder gave them (`workers.mjs:18`).
 |---|---|---|---|---|
 | `card`, `role`, `head` and `dispatch` handed to the makes, the removals and `l2.carriesEscalation` | `activities.mjs:1390`, `:1454`, `:1467`, `:1475`, `:1488`, `:1490` | numbers, enums and SHAs A-V; `dispatch` R, as `makerId` | engine, or the card's host for an id allocated there | `workspace.mjs` `removeScratch` and `emptyDirectory` on the card's host, and `transitions.mjs` `carriesEscalation`: yes, each uses the id as a name |
 | `escalated`, `unread` and `provider` handed to the removals | `activities.mjs:1488`; `loop.mjs:654` | A-V | card's host | admissible |
-| `removeScratch`'s `path` | `loop.mjs:654` | R, by `card`, role and dispatch | card's host | `workspace.mjs` `removeScratch`, on that host: it keeps the path there |
+| `removeScratch`'s `path` | `loop.mjs:654` | R, by `card`, role and a digest of the dispatch id | card's host | `workspace.mjs` `removeScratch`, on that host: it keeps the path there |
 | `removeScratch`'s and `emptyDirectory`'s `left[]` and `unrecorded[]` | `workspace.mjs:465`, `:509`, `:1685` | `path`: R, by `card` and role, which loses the file within it. `reason`: **B**. `card`, `role`, `event`, `row`: A-V (`row` is a closed set of sentences, judgment) | card's host | `activities.mjs` `roleRun` and `removeWorkspace` write them to that host's log (`:1393-1394`, `:1489`): yes, they stay there |
+| `removeScratch`'s `timeLeft` and `after` | `loop.mjs:654`; `activities.mjs:1392` | C, L3 and L0; yes, the card's host's own | card's host | calls, not values |
 | `contact`'s `interval` and answer | `activities.mjs:1311` | A-V, duration and boolean | card's host | admissible |
 | `state` | the caller's | **B** | each host has its own | `activities.mjs` `earlierEnded`, `roleRun`, `dispatchStep`, `endGroups`; `run.mjs` `dispatch`, `preparationStop`; `role.mjs` `roleDispatch`; `kept-output.mjs` `keepOutput`. No id stands in: the card's host supplies its own |
 | `environment` | the caller's | **B** | engine | `activities.mjs` `roleRun`, `role.mjs` `roleDispatch`, `step.mjs` `stepDispatch`, the provider adapter's `invocation` (`substrate/providers/claude.mjs`, `codex.mjs`). No id stands in: the card's host supplies its own |
@@ -205,11 +290,11 @@ engine's process. "Host" below is where the value originates.
 
 | Field | Set at | Used by the listed activities | Class | Host | Readers where not admissible; does each work from the replacement? |
 |---|---|---|---|---|---|
-| `run` | `:464` | read (`:322`, `:1260`) | R: the Service's run id, which each side reads from `activityInfo()` | engine (the Service's id) | `activities.mjs` `keptIn`, `ours`, `attemptKey`: yes, each compares for equality |
+| `run` | `:464` | read (`:322`, `:1260`) | R: a digest of the Service's run id | engine (the Service's id) | `activities.mjs` `keptIn`, `ours`, `attemptKey`: yes, each compares for equality |
 | `item` | `:464`, the board's item | read (`:1262`, `:1474`, `:1502`, `:1251`) | B: title and body are forge text. R for the dispatch path: `card` | engine | `dispatchActivities`' `earlierEnded`, `made`, `judgeOf`, `panelOf` read `number`: yes. `makerOf` reads labels: needs a forge read on the card's host. `activities.mjs` `changeColumn`, `escalate`, `settleRole`, `settleMaker`, `decide` and `composition`, all engine-side: unchanged |
 | `answer` | `:464` | read | fields below | engine | below |
 | `attempt` | `:464` | read and written | fields below | engine | below |
-| `labelReads` | `:464`; `loop.mjs:644`, `:647` | read and written (`:1392`, `:1488`) | `read`, `failed`: A-V, counts. `escalated`: A-V, boolean | card's host | admissible |
+| `labelReads` | `:464`; `loop.mjs:639`, `:644`, `:647` | read and written (`:1392`, `:1488`) | `begun`, `read`, `failed`: A-V, counts. `escalated`: A-V, boolean | card's host | admissible |
 | `judged` | `:879`, `:819` | not used | A-V, count | engine | admissible |
 | `round` | `:895` | read (`:1502`, `:1556`) | A-V, count | engine | admissible |
 | `ask` | `:891`, `:895` | called (`:374`, `:1510`, `:1535`) | C, L2; no: it closes over this run's forge read in the engine's process | engine | `activities.mjs` `unmadeJudge`, `dispatchStep`, `dispatchRole` |
@@ -260,7 +345,7 @@ The host of every row is the engine's: `decide`, `escalate` and `ask` compose th
 
 | Value | Set at | Class | Readers; does each work from the replacement? |
 |---|---|---|---|
-| `attempt.id` | `:474`, on the engine's host, as are `number` and `startsFrom` | R: card, run id and attempt number. The number alone repeats across claims | `activities.mjs` `attemptKey`; `run.mjs` `endRecordedGroups` through `earlierAttemptsEnded`: yes, it compares for equality |
+| `attempt.id` | `:474`, on the engine's host, as are `number` and `startsFrom` | R: a digest of it | `activities.mjs` `attemptKey`; `run.mjs` `endRecordedGroups` through `earlierAttemptsEnded`: yes, it compares for equality |
 | `attempt.number` | `:474` | A-V, count | admissible |
 | `attempt.startsFrom` | `:480`, `:483` | A-V, SHA or absent | admissible |
 | `attempt.provider` | `:1561` | A-V, enum | admissible |
@@ -273,7 +358,7 @@ The host of every row is the engine's: `decide`, `escalate` and `ask` compose th
 | `panel[role].steps[]` | `:1465`, `:1509` | under "L1's outcome" | `activities.mjs` `dispatchStep` passes them to `ask({ judged })` |
 | `panel[role].firstFailure` | `:377` | under "L1's outcome" | `activities.mjs` `unmadeJudge` |
 | `panel[role].decision` | `:380`, `:1512`, `:1537` | L2's answer, holding `reason` text: **B** to cross; it never needs to, as L2 composes it on the engine | engine. `activities.mjs` `paneled`, `judges.mjs` `judgeAnswer` |
-| `panel[role].concluded` (`dispatch`, `answer`) | `:404` | `dispatch`: R, as `makerId` | `activities.mjs` `concluded`, `removeWorkspace`: yes |
+| `panel[role].concluded` (`dispatch`, `answer`) | `:404` | `dispatch`: R, as `makerId`. `answer`: its `outcome` A-V enum, `finished` A-V boolean | `activities.mjs` `concluded`, `removeWorkspace`: yes |
 | `panel[role].pending` | `:1547` | holds the judge answer and L1's outcome, classed above and below | `activities.mjs` `settleJudge` |
 
 ### Paths
@@ -309,11 +394,16 @@ is `Promise.allSettled`'s record of `dispatch` (`run.mjs:124`). It originates on
 | `value.stdout`, `.stderr` | `process.mjs:2104` | **B**: agent output | `kept-output.mjs` `keepOutput` and `run.mjs` `limitedBy`, both on the card's host: they read the bytes there. No engine-side reader |
 | `value.provider` | `run.mjs:356`, `:360` | A-V, enum | admissible |
 | `value.usageLimit` (`provider`, `resetsAt`) | `run.mjs:360` | A-V: enum, time | admissible |
-| `value.judgeLeft` (`path`, `reason`; `card`, `role`) | `run.mjs:338` | `path`: R, by `card` and role, which loses the file within it. `reason`: **B** | no reader: no function reads it from the held outcome |
-| `value.signs`, `reason.signs` (`kind`, `pid`, `name`, `cmd`, `path`, `reason`) | `run.mjs:343`, `:342` | `cmd`, `path`, `name`, `reason`: **B**. `kind`, `pid`: A-V | no reader: no function reads it from the held outcome |
+| `value.judgeLeft`, `reason.judgeLeft` (`path`, `reason`, `card`, `role`) | `run.mjs:338`, `:337` | `path`: R, by `card` and role, which loses the file within it. `reason`: **B**. `card`, `role`: A-V | no reader: no function reads either from the held outcome |
+| `value.signs`, `reason.signs`: `kind` | `run.mjs:343`, `:342`; `groups.mjs:173-174`, `:138`; `run.mjs:802` | A-V, enum | admissible |
+| sign `pid`, `group` | `groups.mjs:173-174` | **B**, process and group ids | no reader: no function reads signs from the held outcome |
+| sign `name`, `cmd`, `reason` | `groups.mjs:173-174` | **B**: command lines and error text | no reader of the held outcome |
+| sign `dispatch` | `groups.mjs:174` | R, a digest of it | no reader of the held outcome |
+| sign `directory` | `groups.mjs:174` | R, by `card` and role | no reader of the held outcome |
+| sign `path` (kinds `record`, `write`) | `groups.mjs:138`; `run.mjs:802` | R, by its path relative to the state directory | no reader of the held outcome |
 | `reason.code` | `run.mjs:127`, `role.mjs:132`, `workspace.mjs:2108` | A-V, enum | admissible |
 | `reason.message` | where each error is made | **B**: error text, with paths | `next-action.mjs` `failed`, `within`, `unmade`; `judges.mjs` `judgeFailure`, `unmade`, `judgeAnswer`; `transitions.mjs` `settled`, `roleSettled`; `activities.mjs` `closed`. **No**: each records or posts the text. A log id would do for the decisions, which read the code |
-| `reason.path`, `.missing`, `.scratch` | `workspace.mjs:2108`, `role.mjs:79`, `:124` | R, by `card`, role and dispatch | `judges.mjs` `unmade` and `judgeFailure`, `next-action.mjs` `unmade`, engine-side: yes for presence and equality, not for the recorded path. `activities.mjs` `roleRun` reads `scratch` on the card's host: keeps the path there |
+| `reason.path`, `.missing`, `.scratch` | `workspace.mjs:2108`, `role.mjs:79`, `:124` | R, by `card`, role and a digest of the dispatch id | `judges.mjs` `unmade` and `judgeFailure`, `next-action.mjs` `unmade`, engine-side: yes for presence and equality, not for the recorded path. `activities.mjs` `roleRun` reads `scratch` on the card's host: keeps the path there |
 | `reason.startCause.kind`, `.provider`, `.variable` | `role.mjs:106`, `:108`, `:116` | A-V, enums (a variable name, judgment) | admissible |
 | `reason.startCause.file`, `.path` | `role.mjs:106`; `process.mjs` `startFailure` | R, by a digest | `judges.mjs` `judgeFailure` and `next-action.mjs` `sameWay`: yes, they compare. `attempt.failed` and a hold's reason quote them: **no** |
 | `reason.result` | `run.mjs:272`, `:532` | as `value` | `activities.mjs` `remember`, `roleRun`; `transitions.mjs` `usageLimitAnswer`, `limitCleared`, `settled`; `judges.mjs` `settledJudge`: yes, they read `exit`, `timedOut`, `usageLimit` and `provider` |
@@ -358,9 +448,94 @@ would stamp its own `ts` and `run`. The last column names what else the event ne
 | `judge.withheld` | `judges.mjs:105` (called `:348`, `:355`, `:368`) | E | `role`, `step`, `exit`, `timeout`, `reason`, `scratch`, `directory`, `class` |
 | `marker.read` | `judges.mjs:105` (called `:575`), through `ask` | E | none from the card's host: L2 holds every field on the engine |
 | `diff.refused` | `judges.mjs:105` (called `:237`) | E | none from the card's host. A judge panel is named only from a served diff, so these activities' `ask` should not reach it (judgment) |
-| `attempt.failed` | `next-action.mjs:548`, through `ask` | E | `attempt`, `class`, `judge`, `row`, `reason`, `provider`, `file`, `path`, `variable`, `dispatch` |
-| `attempt.decided` | `next-action.mjs:549` | E | `attempt`, `decision`, `failures` |
+| `attempt.failed` | `next-action.mjs:548`, through `ask` | E | `attempt`, `class`, `judge`, `maker`, `step`, `workspace`, `status`, `code`, `exit`, `timeout`, `row`, `reason`, `provider`, `file`, `path`, `variable`, `dispatch` |
+| `attempt.decided` | `next-action.mjs:549` | E | `attempt`, `decision`, `failures` (two records of `attempt.failed`'s fields), `dispatch` |
 | `admission.close` | `admission.mjs:306`, through `closeHold` | E | `kind`, `id`, `name`, `reason`, `leftover`; the engine writes it, from a `reason` that quotes the card's host's failures |
+
+### Each event field, classed
+
+The sink stamps `ts`, `run`, `layer`, `event`, `card` and `dispatch` on a record
+(`observation/sink.mjs` `openSink`). The tables give every other field named above.
+
+Two readers take whole lines and interpret no field but the envelope's: `sink.mjs` `readEvents`,
+and `push.mjs`'s push, which sends the stream's bytes to the forge. Each works from whatever a line
+holds, so neither is repeated below. "None" means that no other function in `src/` reads the field
+from the record (judgment from reading each caller of `readEvents` and of a verb's read of the
+record).
+
+"Origin" is the host where the value arises. A reader "on the engine" is one in L2, L3 or L5 that
+runs beside the engine's record.
+
+Envelope:
+
+| Field | Class | Origin | Readers where not admissible; does each work from the replacement? |
+|---|---|---|---|
+| `ts` | A-V, time | the recording host | admissible |
+| `layer`, `event` | A-V, enums | the recording host | admissible |
+| `card` | A-V | the engine | admissible |
+| `run` | R, a digest | the recording host | `report.mjs` `byRun`: yes, it groups by equality |
+| `dispatch` | R, a digest | the engine, or the card's host for a step's, judge's or routed role's | `report.mjs` `l1Signals`, `windows`, `unwrittenMarkers`, `wroteMarker`; `escalation.mjs` `answerFacts`; `transitions.mjs` `turnOf`, `describedBefore`: yes, each compares it, given that an id read from a forge comment is digested too. `workspace.mjs` `ownMake`: yes, if it digests the id it holds in memory |
+
+Fields that are admissible as they stand (Row V):
+
+| Event | Fields | Read as |
+|---|---|---|
+| `dispatch` | `tier`, `attempt`, `role`, `step` | enums, a count |
+| `dispatch.start`, `dispatch.timeout` | `timeout` | a duration |
+| `dispatch.end` | `exit`, `ms` | a code, a duration |
+| `workspace.made`, `.removed`, `.making`, `.failed`, `.left`, `.emptied` | `role` | an enum |
+| `workspace.made` | `main`, `head`, `identities` | SHAs and SHA-256 digests (`treeDigest`) |
+| `workspace.kept` | `count`, `start` | a count, a SHA |
+| `workspace.left` | `row` | one of `RETAINS`' sentences |
+| `call.end` | `system`, `operation`, `side`, `ms`, `outcome` | enums, a duration |
+| `fetch.retried` | `tries` | a count |
+| `output.held` | `bound` | a duration |
+| `judge.withheld` | `role`, `step`, `exit`, `timeout`, `class` | enums, a code, a duration |
+| `attempt.failed`, `attempt.decided` | `attempt`, `class`, `judge`, `maker`, `step`, `status`, `code`, `exit`, `timeout`, `row`, `provider`, `variable`, `decision` | enums, counts, a code, a duration, a variable's name |
+| `admission.close` | `kind` | an enum |
+
+The other fields:
+
+| Event and field | Class | Origin | Readers of the recorded field; does each work from the replacement? |
+|---|---|---|---|
+| `labels.unread` `reason` | **B** | the host that read the labels | none |
+| `dispatch.start` `command` | A-V: an adapter's binary name or `/bin/sh` | card's host | admissible |
+| `dispatch.start` `workspace` | R, by `card` and role | card's host | none |
+| `dispatch.start` `digest` | A-V, SHA-256 | engine | admissible |
+| `dispatch.start` `facts`: numbers, SHAs, `revision`, `category`, `item` | A-V | engine | admissible. `report.mjs` `wroteMarker` reads `pull` and `head` |
+| `dispatch.start` `facts.title`, `.acceptance`, `.reason` (a routed role's) | **B** | engine | none |
+| `dispatch.end` `reason` | **B** | card's host | `report.mjs` `l1Signals`: yes, it tests presence alone, so a mark would do |
+| `dispatch.end` `kept`, `unread` | **B**: error text | card's host | none |
+| `dispatch.end` `folderLeft[].path` | **B**: under the user's home | card's host | none |
+| `dispatch.end` `judgeLeft[].path` | R, by `card` and role | card's host | none |
+| `dispatch.end` `folderLeft[].reason`, `judgeLeft[].reason` | **B** | card's host | none |
+| `dispatch.end` `judgeLeft[].card`, `.role` | A-V | card's host | admissible |
+| `output.failed` `path` | R, by its path relative to the state directory | card's host | none |
+| `output.failed` `reason` | **B** | card's host | none |
+| `workspace.made`, `.removed`, `.making` `path` | R, by `card` and role | card's host | `workspace.mjs` `newestEvent`, `shownMade`, `keptWhole`, on the card's host: no from `card` and role alone, since each compares with a real path there. They need that host's own record, or a digest of the path on both sides |
+| `workspace.failed`, `.left`, `.emptied` `path` | R, by `card` and role, which loses a file within a directory | card's host | none |
+| `workspace.made` `branch` | R, by `card` (`topicFor`) | card's host | none |
+| `workspace.made` `device`, `inode` | R, a digest of each | card's host | `workspace.mjs` `newestEvent` (presence of `device`), and `madeAt` through `sameFolder`, on the card's host: yes, if they digest what they read there; today they compare the raw strings |
+| `workspace.kept` `ref` | R, by its commit SHA and `card` | card's host | `transitions.mjs` `turnOf`, on the engine, which hands it to `toldOf`: yes, the ref is the card's prefix and the SHA |
+| `workspace.failed`, `.left` `reason` | **B** | card's host | none |
+| `fetch.retried` `ref` | R, by `card`, or the enum `main` | card's host | none |
+| `*.killed`, `*.unended` `pid` | **B** | card's host | none |
+| `*.killed`, `*.unended` `name`, `cmd`, and `*.unended` `reason` | **B** | card's host | none |
+| `*.killed`, `*.unended`, `directory.*` `directory` | R, by `card` and role | card's host | none |
+| `group.killed`, `descendants.unread`, `output.held` `group` | **B** | card's host | none |
+| `group.killed`, `descendants.unread`, `directory.unread` `census` | **B**: error text | card's host | none |
+| `directory.unread` `killed[]` (`pid`, `name`, `cmd`) | **B** | card's host | none |
+| `directory.skipped` `reason` | **B** | card's host | none |
+| `judge.withheld` `scratch`, `directory` | R, by `card` and role | card's host | none |
+| `judge.withheld` `reason` | **B** | card's host | none |
+| `attempt.failed` `workspace`, `path` | R, by `card` and role | card's host | none of the record's. `next-action.mjs` `sameWay` compares the values in memory |
+| `attempt.failed` `file` | R, a digest | card's host | none of the record's; `sameWay` compares it in memory |
+| `attempt.failed` `reason` | **B** | card's host | none |
+| `attempt.decided` `failures[]` | each member as `attempt.failed`'s fields | card's host | none |
+| `admission.close` `id` | R, a digest | engine | `report.mjs` `admissionHolds`: yes, it matches it to `admission.open`'s |
+| `admission.close` `name` | R, by `kind` and a digest of `id` | engine | none |
+| `admission.close` `reason` | **B** | engine, quoting the card's host's failures | `report.mjs` `admissionHolds` collects it for the report: **no**, it shows the text |
+| `admission.close` `leftover` | R, by its path relative to the state directory | engine | none |
 
 For the `E` rows, L2 or L3 runs on the engine and records them itself today. On two hosts they
 happen only if the facts they read from the card's host reach the engine: a result alone does not
@@ -378,8 +553,9 @@ carry them.
 - What cannot: L1's and L0's failure text (`reason.message`), which L2 records in `attempt.failed`
   and `maker.failed` and quotes in escalation and hold reasons; the free-text and path fields of the
   event record; and the absolute workspace path an escalation shows the owner.
-- What needs a replacement: workspace and directory paths, kept commits' refs, dispatch and attempt
-  ids.
+- What needs a replacement: workspace and directory paths, kept commits' refs, and run, dispatch,
+  attempt and closer ids.
+- What may not cross at all, beside that text: process, group and user ids, and command lines.
 - The engine also reads a maker's `tip` and `tipFailure` through `activities`' `maker` parameter
   (`activities.mjs:999`), outside these activities. A tip is a SHA; a tip failure's text is barred.
 

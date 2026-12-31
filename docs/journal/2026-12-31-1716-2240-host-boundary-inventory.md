@@ -19,3 +19,29 @@ the engine: its branch, its route and what the reading found.
 - **Preflight:** `npm run preflight -- 2240` at `51326c4d` reported `clean: failed` on one untracked
   file under `.claude-tmp/`, the session shell's own output file for the running command. Every
   other line it reported passed.
+
+## Rulings at `13f9966d`: shared state, classes and readers
+
+Both judges returned items 5, 6 and 7 unmet. The faults and the search made for each, over source
+unchanged since the commit the inventory names:
+
+- **A held or host-side value left out.**
+  - `grep -ohE '(held|held\.attempt|held\.labelReads|ran|latest|failure|result)\.[a-zA-Z]+ =[^=]'`
+    over `activities.mjs`, `loop.mjs` and `run.mjs` hit: `failure.judgeLeft`, `.message`,
+    `.recordFailure`, `.signs`, `.stack`, `.startCause`; `held.attempt.unmade`, `.workspace`;
+    `held.directories`, `.merged`, `.role`, `.roleDirectory`, `.roleFailure`, `.settle`;
+    `latest.begun`, `.failed`; `ran.concluded`, `.decision`, `.firstFailure`, `.pending`, `.steps`.
+    `failure.stack` is not an instance: `leaving` clears it on the failure it composes.
+  - `grep -ohE 'Object\.assign\((failure|held[.a-zA-Z]*|latest|result|cause)[^)]*\)'` over those,
+    `role.mjs` and `workspace.mjs` hit: `path` (twice), `maker` and `provider`, `read` and
+    `escalated`, `limitedBy`'s fields, `scratch`, `code` and `unrecorded` (twice).
+  - `grep` for `host.` uses in `src/substrate` and `src/execution` gave the host interface. What
+    `host`, `state`, `environment` and `role` hand over now has its own table.
+- **A listed value with no class, no layer, or a replacement no row admits.** Read each table of the
+  inventory against `ARCHITECTURE.md`'s data rule. Fixed: the `makerOf` and `now` layers, sign
+  `pid`, the run id, attempt id and dispatch id replacements, and every event field.
+- **A non-admissible value with no readers named.** Readers of the record came from
+  `grep -rnE 'readRecord|record\(\)|readEvents' src` and a search for event-name comparisons:
+  `report.mjs`, `escalation.mjs`, `transitions.mjs`, `judges.mjs`, `loop.mjs`, `workspace.mjs`,
+  `facts.mjs`, `sink.mjs`, `push.mjs` and `setup-gate.mjs`. `setup-gate.mjs` is not an instance: it
+  reads `settings.created` alone, which no listed activity records.
