@@ -47,7 +47,9 @@ const eachCause = async (t, check) => { for (const [name, cause] of Object.entri
  * dispatch by its heartbeat timeout, as E13 in `test/card-workflow-host.test.mjs` records it.
  *
  * `asked` holds the role, instruction and facts of each dispatch in order, and `runs` the activity
- * types of each run. L1 is doubled at the handles `workerActivities` takes, answering as
+ * types of each run. With `ending`, `{ exit, note }`, the routed role exits `exit` once it has posted
+ * an escalation note of category and reason `note`, where given, and from then on the forge refuses
+ * each read of the card's pull requests. L1 is doubled at the handles `workerActivities` takes, answering as
  * `src/execution/workspace.mjs` and `dispatch` in `src/execution/run.mjs` document: the directory
  * made, and the dispatch's exit code.
  */
@@ -58,11 +60,13 @@ function scene(cause) {
   let refused = false;
   const world = { kinds: kinded(['reviewer']), escalate: { ...rigger.escalate, ambiguous: 'pm' }, ...cause.world, at, now: () => START };
   const place = (path) => async () => ({ path, main: path, head: path });
-  const start = ({ clock, refusing, stopping = false } = {}) => {
+  const start = ({ clock, refusing, stopping = false, ending } = {}) => {
+    let unreadable = false;
     const side = workersWorld({
       ...world,
       maker: () => ({ tip: TIP }),
       before: async ({ side: writing, args }) => {
+        if (unreadable && writing === 'read' && args.join(' ').includes('pullRequests(headRefName')) throw new Error('the forge refuses the read of the pull requests');
         if (refusing === undefined || refused || writing === 'read' || !args.join(' ').includes(refusing)) return;
         refused = true;
         throw new Error('the forge refuses the write');
@@ -77,7 +81,12 @@ function scene(cause) {
           asked.push({ role: answer.role, instruction: answer.instruction, facts: answer.facts });
           return { command: '/agent', args: [], cwd, workspace: cwd, env: {}, timeout: answer.timeout, provider: answer.provider, running: answer.role };
         },
-        dispatch: async ({ running }) => ({ exit: cause.exits[running], stdout: Buffer.from(''), stderr: Buffer.from('') }),
+        dispatch: async ({ running, id }) => {
+          if (ending === undefined || running !== 'pm') return { exit: cause.exits[running], stdout: Buffer.from(''), stderr: Buffer.from('') };
+          unreadable = true;
+          if (ending.note !== undefined) side.alter((repository) => { repository.issues.find(({ number }) => number === CARD).comments.push({ body: ['```rigger-escalation', `category: ${ending.note.category}`, 'item: 1', `reason: ${ending.note.reason}`, `dispatch: ${id}`, '```'].join('\n'), createdAt: '2026-12-15T11:00:00Z' }); });
+          return { exit: ending.exit, stdout: Buffer.from(''), stderr: Buffer.from('') };
+        },
       },
     });
     const building = workerActivities(side.given);
@@ -209,5 +218,24 @@ test('on the card workflow, for each cause a refused routing comment dispatches 
     const last = here.escalations().at(-1);
     assert.deepEqual([last.category, last.reason], [category, reason], 'with the same category and reason');
     assert.equal(here.routings().length, 0);
+  });
+});
+
+// The break: the settle of a role whose card's pull requests cannot be read drops the note or the exit, so the maker or judge runs again and the owner never sees the role's answer.
+// proves R-ESCALATE-37, R-ESCALATE-21, R-ESCALATE-24, R-ESCALATE-25
+test('on the card workflow, for each cause a role\'s note or non-zero exit sends the card to the owner with its category and reason while its pull requests cannot be read, and the next start dispatches nothing', async (t) => {
+  await eachCause(t, async (cause) => {
+    for (const [what, ending, category, reason] of [
+      ['a note', { exit: 0, note: { category: 'critical', reason: 'Which colour?' } }, 'critical', 'Which colour?'],
+      ['a non-zero exit', { exit: 7 }, 'ambiguous', 'role pm exited 7'],
+    ]) {
+      const here = scene(cause);
+      await here.start({ ending }).run();
+      toOwner(here, 1);
+      const last = here.escalations().at(-1);
+      assert.deepEqual([last.category, last.reason], [category, reason], what);
+      await here.start().run();
+      assert.deepEqual(here.roles(), cause.first, `${what}: the next start dispatches nothing`);
+    }
   });
 });

@@ -1042,16 +1042,17 @@ async function routedSettle({ limited = true, close = 'recorded', refused } = {}
 }
 
 // The break, for card #2109's row A2: a routed role's settle whose usage-limit hold saved its closer
-// with its `admission.close` record refused, and whose forge read then fails, reports the failed read
-// as a failed step and loses the refused record (`R-RECORD-9`).
-test('A2: a routed role\'s settle whose hold\'s admission.close record was refused fails as event-refused where either forge read after the hold throws, and answers as before for every other hold and read', async () => {
+// with its `admission.close` record refused, and whose comments read then fails, reports the failed read
+// as a failed step and loses the refused record (`R-RECORD-9`); or a failed read of the pull requests
+// loses the role's non-zero exit, or what became of its hold (`R-ESCALATE-25`).
+test('A2: a routed role\'s settle whose hold\'s admission.close record was refused fails as event-refused where the comments read after the hold throws, and escalates the role\'s exit, saying what became of the hold, where the pull requests read throws and where neither does', async () => {
   for (const hold of ['none', 'closed', 'unrecorded', 'unknown', 'unsaved']) {
     for (const refused of ['comments', 'pulls', undefined]) {
       const close = { none: 'recorded', closed: 'recorded' }[hold] ?? hold;
       const { settle } = await routedSettle({ limited: hold !== 'none', close, refused });
       const at = `the hold ${hold}, the read refused ${refused ?? 'none'}`;
       const settled = await settle().then((value) => ({ value }), (failure) => ({ type: failure.type }));
-      if (refused === undefined) assert.deepEqual(settled, { value: { outcome: 'escalate', ...(hold === 'none' ? {} : { held: hold }) } }, `${at}: as at the base`);
+      if (refused !== 'comments') assert.deepEqual(settled, { value: { outcome: 'escalate', ...(hold === 'none' ? {} : { held: hold }) } }, at);
       else assert.deepEqual(settled, { type: hold === 'unrecorded' ? FAILURE_TYPES.unrecorded : FAILURE_TYPES.failed }, at);
     }
   }
@@ -1060,17 +1061,15 @@ test('A2: a routed role\'s settle whose hold\'s admission.close record was refus
 // The break: the settle's failure names a log id whose entry holds the failed read but not the
 // refused record, or the refused record but not the read, so the owner learns only one of them.
 // proves R-RECORD-9
-test('A2: where a routed role\'s hold\'s admission.close record was refused and either forge read after it throws, the worker\'s log entry under the log id the settle\'s failure names holds admission.close and the message the read threw', async () => {
-  for (const refused of ['comments', 'pulls']) {
-    const { settle, logged } = await routedSettle({ close: 'unrecorded', refused });
-    const failure = await settle().then(() => assert.fail(`${refused}: the settle answered`), (thrown) => thrown);
-    const [id] = failure.message.match(/log-[0-9a-f-]+/) ?? [];
-    assert.ok(id !== undefined, `${refused}: the failure names a log id: ${failure.message}`);
-    const entries = logged.filter(({ message }) => message.includes(`(${id})`));
-    assert.equal(entries.length, 1, `${refused}: one entry under ${id}`);
-    assert.match(entries[0].message, /admission\.close/, `${refused}: naming admission.close`);
-    assert.ok(entries[0].message.includes(`HTTP 502 refusing ${refused}`), `${refused}: holding the message the read threw: ${entries[0].message.slice(0, 400)}`);
-  }
+test('A2: where a routed role\'s hold\'s admission.close record was refused and the comments read after it throws, the worker\'s log entry under the log id the settle\'s failure names holds admission.close and the message the read threw', async () => {
+  const { settle, logged } = await routedSettle({ close: 'unrecorded', refused: 'comments' });
+  const failure = await settle().then(() => assert.fail('the settle answered'), (thrown) => thrown);
+  const [id] = failure.message.match(/log-[0-9a-f-]+/) ?? [];
+  assert.ok(id !== undefined, `the failure names a log id: ${failure.message}`);
+  const entries = logged.filter(({ message }) => message.includes(`(${id})`));
+  assert.equal(entries.length, 1, `one entry under ${id}`);
+  assert.match(entries[0].message, /admission\.close/, 'naming admission.close');
+  assert.ok(entries[0].message.includes('HTTP 502 refusing comments'), `holding the message the read threw: ${entries[0].message.slice(0, 400)}`);
 });
 
 // The break: the notice of a saved hold whose record was refused waits for the settle's reads, so

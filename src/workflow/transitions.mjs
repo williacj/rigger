@@ -611,11 +611,14 @@ export function columnChanges({
       const reading = roleReads(card.number, dispatch);
       const comments = await reading.readIssueComments(card.number);
       const note = makerNote(comments, dispatch, acceptanceItems(card.body ?? '').length);
-      const facts = await pullRequestsFrom(card.number, next.line ?? topicFor(topic, card.number), reading, false);
+      const ended = note ?? (outcome.value.exit === 0 ? undefined : { category: 'ambiguous', reason: `role ${next.destination} exited ${outcome.value.exit}`, dispatch });
+      const [read] = await Promise.allSettled([pullRequestsFrom(card.number, next.line ?? topicFor(topic, card.number), reading, false)]);
+      // A role's note or failed exit goes to the owner though the pull requests cannot be read (`R-ESCALATE-21`), but never past a refused record (`R-RECORD-9`).
+      if (read.status === 'rejected' && (ended === undefined || read.reason.cause?.code === EVENT_REFUSED)) throw read.reason;
+      const facts = read.value;
       const { pull: priorPull, head: priorHead, ...route } = next;
-      const current = { ...route, ...(facts.open.length === 1 ? { pull: facts.open[0].number, head: facts.open[0].head } : {}) };
-      if (note !== null) return ownerEscalation(current, note);
-      if (outcome.value.exit !== 0) return ownerEscalation(current, { category: 'ambiguous', reason: `role ${next.destination} exited ${outcome.value.exit}`, dispatch });
+      const current = facts === undefined ? next : { ...route, ...(facts.open.length === 1 ? { pull: facts.open[0].number, head: facts.open[0].head } : {}) };
+      if (ended !== undefined) return ownerEscalation(current, ended);
       // A card sent here for a judge's two failures is in Review already.
       const column = facts.open.length === 1 && next.loopCause !== LOOP_CAUSES.judge ? await change(card, 'returned', {}, { dispatch: dispatch ?? null }) : undefined;
       // `retake` has a run a clock trigger keeps up leave the card in its later pulls, since no label is coming.

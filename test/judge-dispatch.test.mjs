@@ -1406,7 +1406,7 @@ function cardWorld({ column = COLUMNS.coding, kinds = oneJudgeKind, pulls = [], 
 }
 
 const QUESTION = 'Which colour?';
-const note = (dispatch) => ['```rigger-escalation', 'category: ambiguous', 'item: 1', `reason: ${QUESTION}`, `dispatch: ${dispatch}`, '```'].join('\n');
+const note = (dispatch, category = 'ambiguous') => ['```rigger-escalation', `category: ${category}`, 'item: 1', `reason: ${QUESTION}`, `dispatch: ${dispatch}`, '```'].join('\n');
 
 /** An invocation whose maker posts an escalation note, opening a pull request first where `open`, and exits `exit`. */
 async function makerEscalates(built, { exit = 0, open = () => {}, ...options } = {}) {
@@ -2234,26 +2234,39 @@ test('for each cause a refused routing comment dispatches no role, and the next 
 // proves R-ESCALATE-37
 test('for each cause the card goes to the owner where the role writes a note, exits non-zero or fails to start twice', async (t) => {
   for (const [name, cause] of Object.entries(CAUSES)) {
-    await t.test(`${name}, a note`, async () => {
-      const built = cause.make();
-      await cause.first(built);
-      built.agent.plan(7, 'pm', { hold: true, exit: 0 });
-      const running = invocation(built);
-      await waitFor(() => built.agent.held(7, 'pm'), 20_000);
-      const { dispatch } = recorded(built, 'L3', 'dispatch', (each) => each.role === 'pm').at(-1);
-      await built.repository.postIssueComment(7, note(dispatch));
-      built.agent.release(7, 'pm');
-      assert.equal(await running, undefined);
-      assert.equal(await columnOf(built), COLUMNS.owner);
-      assert.equal(escalationsOf(built).at(-1).destination, 'owner');
-    });
-    await t.test(`${name}, a non-zero exit`, async () => {
-      const built = cause.make();
-      built.agent.plan(7, 'pm', { exit: 7 });
-      await causing(built, cause);
-      assert.equal(await columnOf(built), COLUMNS.owner);
-      assert.equal(escalationsOf(built).at(-1).reason, 'role pm exited 7');
-    });
+    // A role's note or failed exit is known before its card's pull requests are read, so a read of them that fails loses neither.
+    for (const unreadable of [false, true]) {
+      const at = `${name}${unreadable ? ', the pull requests unreadable' : ''}`;
+      const reading = (built) => (unreadable ? { l2: readingThrough(built, refusingRead(built, 'readPullRequests')) } : {});
+      /** Asserts the card is with the owner for `category` and `reason`, and that the next start dispatches nothing. */
+      const withOwner = async (built, category, reason) => {
+        assert.equal(await columnOf(built), COLUMNS.owner);
+        const last = escalationsOf(built).at(-1);
+        assert.deepEqual([last.destination, last.category, last.reason], ['owner', category, reason]);
+        const before = rolesDispatched(built, 7);
+        assert.equal(before.at(-1), 'pm', 'the role was the last dispatched');
+        await invocation(built);
+        assert.deepEqual(rolesDispatched(built, 7), before, 'the next start dispatches nothing before the owner answers');
+      };
+      await t.test(`${at}, a note`, async () => {
+        const built = cause.make();
+        await cause.first(built);
+        built.agent.plan(7, 'pm', { hold: true, exit: 0 });
+        const running = invocation(built, reading(built));
+        await waitFor(() => built.agent.held(7, 'pm'), 20_000);
+        const { dispatch } = recorded(built, 'L3', 'dispatch', (each) => each.role === 'pm').at(-1);
+        await built.repository.postIssueComment(7, note(dispatch, 'critical'));
+        built.agent.release(7, 'pm');
+        assert.equal(await running, undefined);
+        await withOwner(built, 'critical', QUESTION);
+      });
+      await t.test(`${at}, a non-zero exit`, async () => {
+        const built = cause.make();
+        built.agent.plan(7, 'pm', { exit: 7 });
+        await causing(built, cause, reading(built));
+        await withOwner(built, 'ambiguous', 'role pm exited 7');
+      });
+    }
     await t.test(`${name}, failing to start twice`, async () => {
       const built = cause.make();
       await cause.first(built);

@@ -110,6 +110,27 @@ test('a role exiting non-zero goes to the owner as a loop ambiguity without movi
   assert.deepEqual(here.fake.writes(), []);
 });
 
+// The break: the settle goes on past a pull-request read whose event the sink refused, so the refusal that halts Rigger is lost; or it answers a role that exited 0 with no note though that read failed.
+// proves R-RECORD-9
+test('a pull-request read that fails fails the settle of a role that exited 0 with no note, and of any role where the event sink refused the read\'s record', async () => {
+  const here = await escalationWorld({ pull: true });
+  const refusal = Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'EVENT_REFUSED' });
+  for (const [exit, failure] of [[0, new Error('the forge refuses the read')], [0, refusal], [7, refusal]]) {
+    const l2 = columnChanges({ config: here.settings, sink: here.sink, items: here.fake.operations, repositoryWrites: here.repository, roleReads: () => ({ ...here.repository.operations, readPullRequests: async () => { throw failure; } }) });
+    await assert.rejects(l2.roleSettled(here.card, here.next, { status: 'fulfilled', value: { exit } }, { dispatch: DISPATCH }), ({ cause }) => cause === failure, `exit ${exit}, ${failure.message}`);
+  }
+  assert.deepEqual(here.fake.writes(), []);
+});
+
+// The break: the escalation of a role whose card's pull requests cannot be read drops the pull request and head the escalation already named.
+// proves R-ESCALATE-25
+test('a role exiting non-zero while its card\'s pull requests cannot be read goes to the owner with the pull request and head the escalation already named', async () => {
+  const here = await escalationWorld({ pull: true });
+  const l2 = columnChanges({ config: here.settings, sink: here.sink, items: here.fake.operations, repositoryWrites: here.repository, roleReads: () => ({ ...here.repository.operations, readPullRequests: async () => { throw new Error('the forge refuses the read'); } }) });
+  const next = await l2.roleSettled(here.card, here.next, { status: 'fulfilled', value: { exit: 7 } }, { dispatch: DISPATCH });
+  assert.deepEqual([next.action, next.destination, next.reason, next.pull, next.head], ['escalate', 'owner', 'role pm exited 7', 77, HEAD]);
+});
+
 // A role's note is read as a maker's is, so text after its block must not lose it.
 // proves R-ESCALATE-24
 test('a critical note with text after its block, under the role dispatch, goes to the owner with and without an open pull request', async (t) => {
