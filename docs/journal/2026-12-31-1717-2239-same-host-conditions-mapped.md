@@ -210,7 +210,7 @@ past a dispatch read sign whose tracked pid now holds another process, leaving t
 Rigger records no lock holder.
 
 - `D41` rule 7, and `src/scheduling/claims.mjs:45`, both quoted under M8.
-- `src/execution/groups.mjs:55-61`, the comment on what an entry of L1's record holds: "Whether
+- `src/execution/groups.mjs:58-63`, the comment on what an entry of L1's record holds: "Whether
   `entry` names a group a dispatch can hold, the start of its leader, the dispatch's / directory by an
   absolute path where it has one, with its device and inode as decimal strings / where it has them,
   its scratch directory as `scratch`, an absolute `path` with its device and / inode likewise, where it
