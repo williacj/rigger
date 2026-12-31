@@ -88,8 +88,8 @@ const NOT_THE_PIN = {
   'a merge key': (commit) => `env:\n  <<: *others\n  RIGGER_COMMIT: ${commit}\n`,
   'a quoted key': (commit) => `env:\n  RIGGER_COMMIT: ${commit}\n  "RIGGER_COMMIT": ${OLD}\n`,
   'a quoted value left open': (commit) => `env:\n  OTHER: "open\n  RIGGER_COMMIT: ${commit}\n  end"\n`,
-  'two documents': (commit) => `env:\n  RIGGER_COMMIT: ${commit}\n---\nenv:\n  RIGGER_COMMIT: ${OLD}\n`,
-  'a carriage return': (commit) => `env:\r\n  RIGGER_COMMIT: ${commit}\r\n`,
+  'two documents': (commit) => `env:\n  RIGGER_COMMIT: ${commit}\n---\nenv: { RIGGER_COMMIT: ${OLD} }\n`,
+  'an old pin that a carriage return hides behind a comment': (commit) => `env:\n  # note\r  RIGGER_COMMIT: ${OLD}\n  RIGGER_COMMIT: ${commit}\n`,
 };
 for (const [holds, text] of Object.entries(NOT_THE_PIN)) {
   test(`while the gate's workflow holds ${holds}, it waits and changes nothing`, async () => {
