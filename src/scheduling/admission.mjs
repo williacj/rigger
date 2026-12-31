@@ -89,15 +89,18 @@ export const refusedAgain = (closer, closers) => doubles(closer, closers) && clo
 const waited = (its) => Math.max(...its.map(({ time }) => time)) + Math.min(HOUR * 2 ** its.filter((closer) => doubles(closer, its)).length, LONGEST);
 
 /**
- * When the trial card a trial's refusal `closer` with a reset time leaves is due among `closers`
- * (`R-SCHED-177`): the latest of that time, each other reset time, and each provider's wait. Undefined
- * for any other closer, and where no limit with no reset time is left to hold admission past them.
+ * When the trial card is due that a trial's refusal with a reset time leaves, for `closer`'s notice
+ * among `closers` (`R-SCHED-177`): the latest of each reset time and each provider's wait. A closer
+ * after that refusal says it too, so a limit that moves the trial past the time its notice named says
+ * the later. Undefined where `closer` and `closers` hold no such refusal, and where no limit with no
+ * reset time is left to hold admission past the reset times.
  */
 export function trialAt(closer, closers) {
-  const others = closers.filter(({ id }) => id !== closer.id);
-  const undated = others.filter(({ limit }) => limit?.resetsAt === undefined);
-  if (closer.limit?.trial !== true || closer.limit.resetsAt === undefined || undated.length === 0 || undated.some(({ limit }) => limit === undefined)) return undefined;
-  const ends = [closer, ...others].filter(({ limit }) => limit.resetsAt !== undefined).map(({ limit }) => Date.parse(limit.resetsAt));
+  const all = [closer, ...closers.filter(({ id }) => id !== closer.id)];
+  const undated = all.filter(({ limit }) => limit?.resetsAt === undefined);
+  const refused = all.filter(({ limit }) => limit?.trial === true && limit.resetsAt !== undefined);
+  if (!refused.some(({ time }) => time <= closer.time) || undated.length === 0 || undated.some(({ limit }) => limit === undefined)) return undefined;
+  const ends = all.filter(({ limit }) => limit.resetsAt !== undefined).map(({ limit }) => Date.parse(limit.resetsAt));
   for (const provider of new Set(undated.map(({ limit }) => limit.provider))) ends.push(waited(undated.filter(({ limit }) => limit.provider === provider)));
   return new Date(Math.max(...ends)).toISOString();
 }

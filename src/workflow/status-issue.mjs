@@ -148,8 +148,9 @@ function noticeIn(ids, status, opened, timeline) {
  * never reached the issue; any other closer follows its own alone. Either comments where no notice
  * it follows reached the issue. A trial's refusal reads the timeline of the issue it picks before
  * L3 attaches it, and, `quiet` where the notice there of the holds `beside`, then the ids of the
- * other closers, was not closed, is attached `beside` it with no comment, so no close before it lifts it. `trialAt` is when a trial's refusal with a reset time leaves its
- * trial card due, for its comment or body to say.
+ * other closers, was not closed, is attached `beside` it with no comment, so no close before it
+ * lifts it. `trialAt` is when the trial card a trial's refusal with a reset time leaves is due, for
+ * the comment or body to say.
  *
  * The function also carries `close`, `rigger resume`'s third step.
  */

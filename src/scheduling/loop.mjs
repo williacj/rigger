@@ -1006,10 +1006,13 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
       closer = thrown.closed;
       refused.push(thrown);
     }
+    // A trial's refusal with a reset time follows the status issues first, so a close of the owner's
+    // has lifted the holds it followed before the notice says when a trial card comes (`R-SCHED-177`).
+    const followed = closer.limit?.trial === true && closer.limit.resetsAt !== undefined ? await follow() : {};
     const notice = await notify(closer.id, limit === undefined ? { card, firstFailure, failure } : answer);
     const { id } = closer;
     if (notice?.unseen) closer = undefined;
-    return { id, closer: notice?.failed === undefined ? closer : { ...closer, notice: notice.failed }, unrecorded: [...refused, ...(notice?.unrecorded ?? [])] };
+    return { id, closer: notice?.failed === undefined ? closer : { ...closer, notice: notice.failed }, unrecorded: [...refused, ...(followed.unrecorded ?? []), ...(notice?.unrecorded ?? [])] };
   };
 
   /** What failed of each claimed card's hold at a usage limit, by card, which `work` reports once the claim's work ends. */

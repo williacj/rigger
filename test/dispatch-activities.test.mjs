@@ -1466,6 +1466,26 @@ test('row 2, two providers: a maker\'s and a judge\'s settle of a trial refused 
   });
 });
 
+// The break: a trial refused with a reset time after the owner's close and reopen counts the limits
+// that close lifted, so the status issue says a trial card comes at that time, though cards are admitted then.
+// proves R-SCHED-177
+test('rows 1a and 9, the trial refused with a reset time: a maker\'s and a judge\'s settle after the owner\'s close and reopen says cards are admitted again at that time', async (t) => {
+  for (const [whose, judges, role] of SETTLED) for (const failing of [false, true]) await t.test(`${whose}${failing ? ', its comment refused and made at the engine\'s follow' : ''}`, async () => {
+    const refused = failing ? {} : undefined;
+    const scene = await sharedTrial({ judges, role, end: limitedExit(RESETS), linked: true, reopened: true, refused });
+    const { id } = scene.refusal();
+    if (failing) {
+      assert.equal(scene.told(id).length, 0, 'the premise: the comment was refused');
+      refused.lifted = true;
+      await scene.follow();
+    }
+    assert.deepEqual(scene.read().closers.map((closer) => closer.id), [id], 'the premise: the owner\'s close lifted the limits before the refusal');
+    const said = scene.told(id).map(({ body }) => body).join('\n');
+    assert.doesNotMatch(said, trialSaid(RESETS), 'no trial card is said to come at the reset time');
+    assert.match(said, new RegExp(`admits cards again at ${RESETS.replace(/[.]/g, '\\.')}`));
+  });
+});
+
 // The break: a trial's refusal after the owner's close and reopen, whose comment was refused, is
 // taken for one linked without a comment, so the close before it lifts it, or its comment is never made.
 // proves R-SCHED-175, R-SCHED-176, R-SCHED-181

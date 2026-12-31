@@ -747,7 +747,15 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
       const listed = closer?.limit?.trial === true ? admission.read().closers ?? [] : undefined;
       return notice({ ...asked, ...(listed && { quiet: refusedAgain(closer, listed), trialAt: trialAt(closer, listed), beside: listed.filter(({ id }) => id !== closer.id).map(({ id }) => id) }) });
     };
-    hold.notice ??= hold.closer.then((closer) => noticed((notice) => notices.hold({ card, answer: hold.answer, closer, notice: quietly(notice, closer) })));
+    // One with a reset time first follows each status issue the closers name, as L3's trigger does, so
+    // a close of the owner's has lifted the holds it followed before the notice says when a trial card
+    // comes (`R-SCHED-177`). A follow that fails is made again at the engine's next follow.
+    const following = async (closer) => {
+      const issues = closer?.limit?.trial === true && closer.limit.resetsAt !== undefined ? (admission.read().closers ?? []).flatMap(({ issue }) => issue ?? []) : [];
+      for (const issue of new Set(issues)) await noticed((notice) => notices.follow({ issue: Number(issue), notice })).catch(() => {});
+      return closer;
+    };
+    hold.notice ??= hold.closer.then(following).then((closer) => noticed((notice) => notices.hold({ card, answer: hold.answer, closer, notice: quietly(notice, closer) })));
     hold.notice.catch(() => {});
     return hold.notice;
   };
