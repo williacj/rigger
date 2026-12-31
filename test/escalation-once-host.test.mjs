@@ -18,7 +18,7 @@ import { BODY, REASON } from './escalation-world.mjs';
 import { agentFiles } from './verb-consumer.mjs';
 
 /** Existing stand-in acts make/push the PR; the wrapper only posts the new escalation note. */
-function world({ pull = false, pushed = false, refuseRoute = false } = {}) {
+function world({ pull = false, pushed = false, refuseRoute = false, left = false } = {}) {
   const root = temporaryDirectory('rigger-escalation-once-');
   const settings = { ...template, repo: 'acme/widgets', board: { ...template.board, project: 3 },
     kinds: { change: { select: { labels: ['type:change'] }, maker: 'engineer', judges: ['reviewer'] } },
@@ -47,18 +47,30 @@ function world({ pull = false, pushed = false, refuseRoute = false } = {}) {
     chmodSync(join(refusing, 'gh'), 0o755);
     warmed(join(refusing, 'gh'));
   }
-  const agent = standInAgent({ 12: { engineer: { pr: pull, push: pushed, exit: 7 } } });
+  const agent = standInAgent({ 12: { engineer: { pr: pull, push: pushed, exit: left ? 0 : 7 } } });
+  // What the role found in the maker's workspace while its dispatch ran, and the instruction it was given.
+  const report = join(temporaryDirectory('rigger-escalation-report-'), 'role.json');
   renameSync(join(agent.dir, 'claude'), join(agent.dir, 'stand-in'));
   const wrapper = [
     `#!${process.execPath}`,
-    "import { readFileSync } from 'node:fs';",
+    "import { existsSync, readFileSync, writeFileSync } from 'node:fs';",
     "import { execFileSync } from 'node:child_process';",
     'if (!process.env.RIGGER_FIXTURE_WARMING) {',
     "const input = readFileSync(0, 'utf8');",
     "const args = process.argv.slice(2);",
     `try { execFileSync(${JSON.stringify(join(agent.dir, 'stand-in'))}, args, { input, env: process.env }); } catch (failure) { if (failure.status !== 7) throw failure; }`,
-    "if (args.some((word) => word.endsWith('/engineer.md'))) {",
-    "const dispatch = /^dispatch: (d-[^\\n]+)/m.exec(input)[1];",
+    // A maker that delivers nothing, leaving one file uncommitted and one commit unpushed.
+    `if (${left} && args.some((word) => word.endsWith('/engineer.md'))) {`,
+    "writeFileSync('uncommitted.txt', 'kept'); writeFileSync('committed.txt', 'kept');",
+    "execFileSync('git', ['add', 'committed.txt']);",
+    "execFileSync('git', ['-c', 'user.name=maker', '-c', 'user.email=maker@example.invalid', 'commit', '-q', '-m', 'unpushed']);",
+    '}',
+    `if (${left} && args.some((word) => word.endsWith('/pm.md'))) {`,
+    'const [, path, tip] = /^Workspace: (.*), its line of work at ([0-9a-f]{40})$/m.exec(input);',
+    `writeFileSync(${JSON.stringify(report)}, JSON.stringify({ input, path, tip, uncommitted: existsSync(path + '/uncommitted.txt'), head: execFileSync('git', ['-C', path, 'rev-parse', 'HEAD']).toString().trim() }));`,
+    '}',
+    `if (!${left} && args.some((word) => word.endsWith('/engineer.md'))) {`,
+    "const dispatch =/^dispatch: (d-[^\\n]+)/m.exec(input)[1];",
     `const body = ['\u0060\u0060\u0060rigger-escalation', 'category: ambiguous', 'item: 2', ${JSON.stringify(`reason: ${REASON}`)}, 'dispatch: ' + dispatch, '\u0060\u0060\u0060'].join('\\n');`,
     "execFileSync('gh', ['api', 'repos/acme/widgets/issues/12/comments', '-X', 'POST', '-f', 'body=' + body], { env: process.env });",
     '}', '}',
@@ -69,7 +81,7 @@ function world({ pull = false, pushed = false, refuseRoute = false } = {}) {
   const bin = fileURLToPath(new URL('../src/cli/rigger.mjs', import.meta.url));
   const invoke = () => spawnSync(process.execPath, [bin, 'once'], { cwd: consumer, encoding: 'utf8', timeout: 60000,
     env: { ...process.env, PATH: agent.first(`${refusing === undefined ? '' : `${refusing}:`}${fakeDir}:${process.env.PATH}`) } });
-  return { consumer, origin, fake, agent, invoke, events: () => readEvents(join(consumer, '.rigger')) };
+  return { consumer, origin, fake, agent, invoke, report: () => JSON.parse(readFileSync(report, 'utf8')), events: () => readEvents(join(consumer, '.rigger')) };
 }
 
 // The counterexample is forgetting the CLI-to-L3 directory handle, despite a passing loop double.
@@ -89,6 +101,24 @@ test('once posts the route and dispatches the destination with real escalation a
   const card = (await (await here.fake.model()).operations.readItems())[0];
   assert.equal(card.column, 'Coding');
   assert.deepEqual(card.labels, ['type:change']);
+});
+
+// The counterexample is a workspace remade or emptied under the role, or an instruction naming it by a path it cannot use.
+// proves R-ESCALATE-38
+test('once dispatches the role for a maker that delivered nothing with that maker\'s workspace as it left it, and names its usable path and what else the cause lists', { timeout: 60000 }, async () => {
+  const here = world({ left: true });
+  const ran = here.invoke();
+  assert.equal(ran.error, undefined);
+  assert.deepEqual(here.agent.runs().map((run) => run.role), ['engineer', 'pm'], ran.stdout + ran.stderr);
+  const { input, path, tip, uncommitted, head } = here.report();
+  assert.equal(uncommitted, true, 'the uncommitted file is in the workspace while the role runs');
+  assert.equal(tip, head, 'the instruction names the tip of the line of work there');
+  assert.equal(gitIn(path, 'log', '-1', '--format=%s', head).trim(), 'unpushed', 'the unpushed commit is in the workspace');
+  assert.equal(gitIn(here.origin, 'branch', '--list', 'rigger-12').trim(), '', 'the premise: nothing was pushed');
+  const { reason } = here.events().find(({ layer, event }) => layer === 'L2' && event === 'review.escalate');
+  for (const text of ['card #12', 'Choose a widget colour', 'The widget prints "ready".', 'A second press stops it.', reason, 'Line of work: rigger-12', `Workspace: ${path}`]) {
+    assert.ok(input.includes(text), `the instruction holds ${text}: ${input}`);
+  }
 });
 
 // An open PR must enter Review after the role settles, and the verb must report that outcome.

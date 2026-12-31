@@ -2125,10 +2125,42 @@ test('for each cause the next start dispatches the maker or judge again, and the
     built.agent.plan(7, 'reviewer', { exit: 7 });
     assert.equal(await invocation(built), undefined);
     assert.equal(rolesDispatched(built, 7)[before], cause.again, 'the maker or judge is dispatched again');
+    if (cause.again === 'reviewer') {
+      const asked = recorded(built, 'L1', 'dispatch.start', (each) => each.facts?.pull !== undefined).filter(({ dispatch }) => recorded(built, 'L3', 'dispatch', (each) => each.role === 'reviewer' && each.dispatch === dispatch).length > 0);
+      assert.deepEqual(asked.map(({ facts }) => [facts.head, facts.revision]), Array(asked.length).fill([asked[0].facts.head, asked[0].facts.revision]), 'at the same head and acceptance');
+    } else {
+      assert.match(runsOf(built, 7, 'engineer').at(-1).input, /as the maker for card #7/, 'the maker starts from the beginning');
+      assert.doesNotMatch(runsOf(built, 7, 'engineer').at(-1).input, /pull request #/);
+    }
     // The record's escalation starts the judge's failures over, so it takes two more for the next ambiguity.
     if (cause.again === 'reviewer') assert.equal(await invocation(built), undefined);
     assert.equal(rolesDispatched(built, 7).filter((role) => role === 'pm').length, 1, 'the role is dispatched once in all');
     assert.equal(escalationsOf(built).at(-1).destination, 'owner');
+    assert.equal(await columnOf(built), COLUMNS.owner);
+  });
+});
+
+/** A clock trigger that never comes due within a test, which holds a run up. */
+const holdingRun = (clock) => ({ poll: 100, triggers: { later: { interval: 3_600_000, anchor: new Date(clock.now()).toISOString(), catchUp: 'skip', job: 'report' } } });
+
+// The counterexample is a run that sets the card aside as if a label were coming, and never takes it again.
+// proves R-ESCALATE-37
+test('for each cause one run a clock trigger keeps up dispatches the maker or judge again, the role once in all, and sends the card\'s next ambiguity to the owner', async (t) => {
+  for (const [name, cause] of Object.entries(CAUSES)) await t.test(name, async (t) => {
+    const built = cause.make();
+    await cause.first(built);
+    const clock = manualClock(undefined, { onPause: async () => {} });
+    built.handed.config = { ...built.handed.config, clock: holdingRun(clock) };
+    built.agent.plan(7, 'reviewer', { exit: 7 });
+    const controller = new AbortController();
+    const running = freshJudges(built, { clock, l2: readingThrough(built, built.repository.operations), workspaceTip: async () => HEAD, escalationDirectory: built.handed.judgeDirectory }).run({ stop: controller.signal });
+    t.after(() => { controller.abort(); return running.catch(() => {}); });
+    await waitFor(() => escalationsOf(built).some(({ destination }) => destination === 'owner'), 20_000);
+    controller.abort();
+    await running;
+    const roles = rolesDispatched(built, 7);
+    assert.equal(roles.filter((role) => role === 'pm').length, 1, 'the role is dispatched once in all');
+    assert.ok(roles.slice(roles.indexOf('pm') + 1).includes(cause.again), `the same run dispatches the ${cause.again} again: ${roles}`);
     assert.equal(await columnOf(built), COLUMNS.owner);
   });
 });

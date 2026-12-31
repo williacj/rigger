@@ -1795,6 +1795,30 @@ test('E1 to E8: an escalation routed to a role takes v0\'s path through the card
   });
 });
 
+// Host reason: wiring; each loop-raised cause reaches the role under the claim that raised it, through the card workflow, real dispatches and the Service.
+// Ordinary decision counterpart: test/judge-dispatch.test.mjs :: each of the two causes dispatches the named role once, with the card in its column, no escalation label, no escalation and no transition
+// proves R-ESCALATE-37
+test('E9 and E10: a maker that delivered nothing, or a judge that failed twice, has the role dispatched once through the card workflow, the card left in its column and to be taken again', SETTLES_WITHIN, async (t) => {
+  const causes = [
+    ['E9: a maker that delivered nothing', 'e9-routed', escalating(), { engineer: 'pass', pm: 'pass' }, 0, 'coding'],
+    ['E10: a judge that failed twice', 'e10-routed', escalating({ stage: 'review', repository: pushed([]) }), { reviewer: 'fail', pm: 'pass' }, 1, 'review'],
+  ];
+  for (const [row, name, world, doubles, earlier, column] of causes) {
+    await t.test(row, async (t) => {
+      const here = await built(t, name, { world, doubles });
+      for (let claim = 0; claim < earlier; claim += 1) assert.equal((await here.ran(await here.claim())).result.status, 'fulfilled', `${row}: the premise, the first failure`);
+      assert.equal(here.runs('pm'), 0, `${row}: the premise, no role yet`);
+      const { result, events } = await here.ran(await here.claim());
+      assert.equal(result.status, 'fulfilled', `${row}: the run returned:\n${traceOf(events)}`);
+      assert.equal(dispatchesOf(events, 'routed').length, 1, `${row}: the role dispatched once`);
+      assert.equal(here.runs('pm'), 1, `${row}: the role ran`);
+      assert.equal(columnOf(here), column, `${row}: the card in its column`);
+      assert.ok(!labelsOf(here).includes('rigger:escalated'), `${row}: no escalation label`);
+      assert.equal(result.value.retake, true, `${row}: a clock-held run takes the card again`);
+    });
+  }
+});
+
 /** When the usage limit the role double reports resets: its Unix seconds, 1798236000, as `date -u -r` writes them. */
 const RESETS = '2026-12-25T22:00:00.000Z';
 
