@@ -378,7 +378,7 @@ export function admission({ directory, run, now, sink, ids = randomId, fs = node
   function rename(name, { rename: to, number }) {
     const named = parseName(name);
     if (named?.kind !== 'hold' || !['after', 'issue', 'beside'].includes(to) || !Number.isSafeInteger(number) || number < (to === 'after' ? 0 : 1)) {
-      throw new Error(`admission renames only a hold closer to after or issue a number, not ${JSON.stringify(name)} to ${JSON.stringify({ to, number })}`);
+      throw new Error(`admission renames only a hold closer to after, issue or beside a number, not ${JSON.stringify(name)} to ${JSON.stringify({ to, number })}`);
     }
     const renamed = `hold-${named.id}-${to}-${number}.json`;
     try {

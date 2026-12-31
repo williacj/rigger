@@ -146,7 +146,7 @@ function closedSince(status, timeline) {
  * L2's notice function, over the forge adapter's `reads`, repository `writes`, `board` reads and
  * item writes `items`, placing by `columns` and recording through `sink`. It answers, for one hold's
  * `closer` as L3 listed it, an async generator L3 drives (the architect's placement ruling on
- * #1016): each value it yields is the rename the closer is to take, `{ rename: 'after' | 'issue',
+ * #1016): each value it yields is the rename the closer is to take, `{ rename: 'after' | 'issue' | 'beside',
  * number }`, which L3 makes through `admission.mjs` and hands back unread, as `next(outcome)`, before
  * L2 writes again. L2 holds no admission handle and no callback. Where a rename found its closer
  * gone, L3 ends the call, and L2 writes nothing more. It returns `{ issue }`, the status issue, or
