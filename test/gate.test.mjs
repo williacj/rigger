@@ -4,10 +4,10 @@ import './gh-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { moduleLoads, gateDependency, clockReads } from './source-structure.mjs';
 
 import { composeMarker, parseMarker } from '../src/workflow/marker.mjs';
 import { gateAnswer, GATE_CONTEXT } from '../src/workflow/gate.mjs';
+import { clockReads, gateDependency, moduleLoads } from './source-structure.mjs';
 import config from '../rigger.config.mjs';
 import { OWNER as GATE_OWNER } from '../src/workflow/gate.mjs';
 import { OWNER } from '../src/config/validate.mjs';
@@ -274,9 +274,8 @@ test('an owner sound marker does not offset an agent revision marker', () => {
 test('the gate context is fixed and the rule imports only the marker reader and reads no clock', () => {
   assert.equal(GATE_CONTEXT, 'rigger/gate');
   const source = readFileSync(new URL('../src/workflow/gate.mjs', import.meta.url), 'utf8');
-  const loads = moduleLoads(source);
-  assert.deepEqual(loads, [['import', './marker.mjs']]);
-  assert.equal(clockReads(source), false, 'the gate must read no clock');
+  assert.deepEqual(moduleLoads(source), [['import', './marker.mjs']]);
+  assert.ok(!clockReads(source), 'the gate rule names a clock');
 });
 
 // proves R-GATE-3
@@ -377,6 +376,6 @@ test('the owner\'s name the gate rule spells equals OWNER as the config validato
 // proves R-GATE-3
 test('the gate rule reads no config: it imports only the marker reader and names no process, file or config module', () => {
   const source = readFileSync(new URL('../src/workflow/gate.mjs', import.meta.url), 'utf8');
-  assert.ok(gateDependency(source), 'the gate must import only the named marker reader');
+  assert.ok(gateDependency(source), 'the gate rule loads something other than readMarkers');
   assert.doesNotMatch(source, /\bprocess\b|readFileSync|rigger\.config|validate\.mjs/);
 });

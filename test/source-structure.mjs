@@ -1,4 +1,5 @@
-// ABOUTME: Inspects the gate and verdict test contracts through parsed module syntax.
+// ABOUTME: Reads a module's structure for the gate and verdict tests: its imports, its loads, and
+// whether its code names a clock or the environment. Spelling, comments and strings decide nothing.
 
 import { parse } from 'acorn';
 
@@ -14,31 +15,30 @@ export function* nodesOf(node) {
   }
 }
 
-/** Each expected module/export/local binding must remain imported. */
-export function importBindings(source, expected) {
-  const imports = moduleProgram(source).body.filter((node) => node.type === 'ImportDeclaration');
-  return expected.every(([from, names]) => names.every((name) => imports.some((node) => node.source.value === from
-    && node.specifiers.some((specifier) => specifier.type === 'ImportSpecifier'
-      && specifier.imported.name === name && specifier.local.name === name))));
+/** The name `key` spells, quoted or not. A computed key that is no fixed string spells none. */
+function spelled(key, computed) {
+  if (key.type === 'Literal') return key.value;
+  if (key.type === 'TemplateLiteral' && key.expressions.length === 0) return key.quasis[0].value.cooked;
+  return key.type === 'Identifier' && !computed ? key.name : undefined;
 }
 
-/** The verdict verb accepts one defaulted input object with only args. */
-export function verdictInputs(source) {
-  const exported = moduleProgram(source).body.find((node) => node.type === 'ExportNamedDeclaration' && node.declaration?.id?.name === 'verdict')?.declaration;
-  const [parameter] = exported?.params ?? [];
-  if (exported?.params.length !== 1 || parameter?.type !== 'AssignmentPattern'
-      || parameter.left.type !== 'ObjectPattern' || parameter.right.type !== 'ObjectExpression'
-      || parameter.right.properties.length !== 0) return false;
-  const properties = parameter.left.properties;
-  const [property] = properties;
-  if (properties.length !== 1 || property.type !== 'Property' || property.computed
-      || property.key.type !== 'Identifier' || property.key.name !== 'args') return false;
-  const args = property.value;
-  return args.type === 'AssignmentPattern' && args.left.type === 'Identifier' && args.left.name === 'args'
-    && args.right.type === 'ArrayExpression' && args.right.elements.length === 0;
+/** The names `node` takes from something else: a member's, a destructured key's or an import's. */
+function namesTaken(node) {
+  if (node.type === 'MemberExpression') return [spelled(node.property, node.computed)];
+  if (node.type === 'ObjectPattern') return node.properties.filter(({ type }) => type === 'Property').map(({ key, computed }) => spelled(key, computed));
+  if (node.type === 'ImportSpecifier') return [spelled(node.imported), node.local.name];
+  if (node.type === 'ImportDefaultSpecifier' || node.type === 'ImportNamespaceSpecifier') return [node.local.name];
+  return [];
 }
 
-/** The loaders visited by the gate's existing dependency restriction. */
+/** Whether `source` imports each of `names` from `from`, under its own name. */
+export function importBindings(source, from, names) {
+  const specifiers = moduleProgram(source).body.filter((node) => node.type === 'ImportDeclaration' && node.source.value === from)
+    .flatMap((node) => node.specifiers).filter(({ type }) => type === 'ImportSpecifier');
+  return names.every((name) => specifiers.some(({ imported, local }) => spelled(imported) === name && local.name === name));
+}
+
+/** Each way `source` loads another module, and the module where the source names it. */
 export function moduleLoads(source) {
   const loads = [];
   for (const node of nodesOf(moduleProgram(source))) {
@@ -53,45 +53,20 @@ export function moduleLoads(source) {
   return loads;
 }
 
-/** The gate's sole dependency is the named marker reader. */
+/** Whether the one thing `source` loads is `readMarkers`, imported from the marker module. */
 export function gateDependency(source) {
-  const loads = moduleLoads(source);
   const imports = moduleProgram(source).body.filter((node) => node.type === 'ImportDeclaration');
-  return loads.length === 1 && loads[0][0] === 'import' && loads[0][1] === './marker.mjs'
-    && imports[0].specifiers.length === 1
-    && importBindings(source, [['./marker.mjs', ['readMarkers']]]);
+  return moduleLoads(source).length === 1 && imports.length === 1 && imports[0].specifiers.length === 1
+    && importBindings(source, './marker.mjs', ['readMarkers']);
 }
 
-/** Whether the gate reads a clock through the card's finite executable forms. */
+/** Whether any code in `source` names `Date` or `performance`. */
 export function clockReads(source) {
-  for (const node of nodesOf(moduleProgram(source))) {
-    if (node.type === 'NewExpression' && node.callee.type === 'Identifier' && node.callee.name === 'Date') return true;
-    if (node.type !== 'CallExpression' || node.callee.type !== 'MemberExpression' || memberName(node.callee) !== 'now') continue;
-    const clock = node.callee.object;
-    if (clock.type === 'Identifier' && ['Date', 'performance'].includes(clock.name)) return true;
-    if (clock.type === 'MemberExpression' && clock.object.type === 'Identifier' && clock.object.name === 'globalThis'
-        && ['Date', 'performance'].includes(memberName(clock))) return true;
-  }
-  return false;
+  const isClock = (name) => name === 'Date' || name === 'performance';
+  return [...nodesOf(moduleProgram(source))].some((node) => (node.type === 'Identifier' && isClock(node.name)) || namesTaken(node).some(isClock));
 }
 
-/** A fixed member name, whether dotted or a quoted computed property. */
-function memberName(node) {
-  return node.computed ? (node.property.type === 'Literal' ? node.property.value : undefined) : node.property.name;
-}
-
-/** Whether the verb reads the environment through the card's finite process forms. */
+/** Whether `source` takes anything named `env` from an object or a module. */
 export function environmentReads(source) {
-  for (const node of nodesOf(moduleProgram(source))) {
-    if (node.type === 'MemberExpression' && node.object.type === 'Identifier' && node.object.name === 'process'
-        && memberName(node) === 'env') return true;
-    const from = node.type === 'VariableDeclarator' ? node.init : node.type === 'AssignmentExpression' && node.operator === '=' ? node.right : undefined;
-    const pattern = node.type === 'VariableDeclarator' ? node.id : node.left;
-    if (from?.type === 'Identifier' && from.name === 'process' && pattern?.type === 'ObjectPattern'
-        && pattern.properties.some((property) => property.type === 'Property'
-          && (property.key.type === 'Literal' ? property.key.value : !property.computed && property.key.name) === 'env')) return true;
-    if (node.type === 'ImportDeclaration' && node.source.value === 'node:process'
-        && node.specifiers.some((specifier) => specifier.type === 'ImportSpecifier' && specifier.imported.name === 'env')) return true;
-  }
-  return false;
+  return [...nodesOf(moduleProgram(source))].some((node) => namesTaken(node).includes('env'));
 }

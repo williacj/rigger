@@ -3,7 +3,6 @@
 // reasons and its exit status, read from the default branch's config through L0 alone.
 
 import { test } from 'node:test';
-import { importBindings } from './source-structure.mjs';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { chmodSync, readFileSync, writeFileSync } from 'node:fs';
@@ -17,6 +16,7 @@ import { installFakeGh, seedRepository } from './fake-gh.mjs';
 import { gitIn, repositoryIn } from './git-repository.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 import { gateEventPairs } from './gate-event-pairs.mjs';
+import { importBindings } from './source-structure.mjs';
 import { EXIT_IF_WARMING, warmed } from './process-fixtures.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -574,7 +574,7 @@ test('the script imports each L2 function it hands the rule, and copies none', (
     ['../src/cli/doctor.mjs', ['consumerConfig']],
     ['../src/substrate/forge/read.mjs', ['repositoryReads']],
   ];
-  assert.ok(importBindings(source, imports), 'the script must import each required module/export/local binding');
+  for (const [from, names] of imports) assert.ok(importBindings(source, from, names), `${names.join(', ')} from ${from}`);
   for (const name of ['kindOf', 'panelOf', 'acceptanceItems', 'checkAcceptanceForm', 'acceptanceDigest', 'gateAnswer', 'validate', 'cardOfBranch']) {
     assert.doesNotMatch(source, new RegExp(`function ${name}\\b|const ${name}\\s*=`), name);
   }

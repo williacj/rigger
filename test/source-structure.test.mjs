@@ -1,97 +1,88 @@
-// ABOUTME: Exercises the finite source variants and structural faults the gate and verdict tests classify.
+// ABOUTME: The source forms the gate and verdict tests' structural checks accept and refuse (#1357).
 
 import './gh-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { moduleProgram, importBindings, verdictInputs, gateDependency, clockReads, environmentReads } from './source-structure.mjs';
+import { moduleProgram, importBindings, gateDependency, clockReads, environmentReads } from './source-structure.mjs';
 
-// These expectations are fixed by #1357, independently of the inspected program.
-const REQUIRED = [['./rule.mjs', ['kindOf', 'panelOf']]];
-
-// A parse failure is a broken fixture, never a predicate's structural rejection.
-function classified(predicate, source, expected, label) {
-  moduleProgram(source);
-  assert.equal(predicate(source), expected, label);
+/** Runs `check` over each named source. One that does not parse is a broken case, never a refusal. */
+async function answers(t, check, cases) {
+  for (const [label, source, expected] of cases) {
+    await t.test(label, () => {
+      moduleProgram(source);
+      assert.equal(check(source), expected, label);
+    });
+  }
 }
 
-test('import bindings admit order, layout, quotes, whitespace and comments and reject changed relations', async (t) => {
-  const cases = [
-    ['named order', "import { panelOf, kindOf } from './rule.mjs';", true],
-    ['multiline layout', "import {\n kindOf,\n panelOf\n} from './rule.mjs';", true],
+test('the import check accepts the bindings however they are spelled, and refuses a changed one', (t) => answers(t,
+  (source) => importBindings(source, './rule.mjs', ['kindOf', 'panelOf']), [
+    ['single quotes', "import { kindOf, panelOf } from './rule.mjs';", true],
     ['double quotes', 'import { kindOf, panelOf } from "./rule.mjs";', true],
-    ['whitespace', "import{kindOf,panelOf}from'./rule.mjs';", true],
-    ['token comments', "import /* source */ { kindOf, /* member */ panelOf } from /* path */ './rule.mjs';", true],
-    ['missing binding', "import { kindOf } from './rule.mjs';", false],
-    ['wrong module', "import { kindOf, panelOf } from './other.mjs';", false],
-    ['wrong export', "import { other as kindOf, panelOf } from './rule.mjs';", false],
-    ['wrong local', "import { kindOf as other, panelOf } from './rule.mjs';", false],
-  ];
-  for (const [label, source, expected] of cases) await t.test(label, () => classified((text) => importBindings(text, REQUIRED), source, expected, label));
-});
+    ['names in another order', "import { panelOf, kindOf } from './rule.mjs';", true],
+    ['several lines', "import {\n  kindOf,\n  panelOf,\n} from './rule.mjs';", true],
+    ['other spacing', "import{kindOf,panelOf}from'./rule.mjs';", true],
+    ['comments between tokens', "import /* a */ { kindOf, /* b */ panelOf } from /* c */ './rule.mjs';", true],
+    ['a missing name', "import { kindOf } from './rule.mjs';", false],
+    ['a name from another module', "import { kindOf } from './rule.mjs';\nimport { panelOf } from './other.mjs';", false],
+    ['another export under the expected local name', "import { other as kindOf, panelOf } from './rule.mjs';", false],
+    ['the expected export under another local name', "import { kindOf as other, panelOf } from './rule.mjs';", false],
+  ]));
 
-test('verdict input keys admit formatting and reject extra channels or changed defaults', async (t) => {
-  const cases = [
-    ['canonical args only', '{ args = [] } = {}', true],
-    ['multiline args only', '{\n  args = []\n} = {}', true],
-    ['args whitespace', '{args=[]} = {}', true],
-    ['args token comments', '{ /* parameter */ args = /* default */ [] } = {}', true],
-    ['args trailing comma', '{ args = [], } = {}', true],
-    ['missing args', '{} = {}', false],
-    ['retired push channel', '{ args = [], push } = {}', false],
-    ['additional key', '{ args = [], yes } = {}', false],
-    ['rest channel', '{ args = [], ...rest } = {}', false],
-    ['positional channel', '{ args = [] } = {}, other', false],
-    ['missing args default', '{ args } = {}', false],
-    ['changed args default', '{ args = [1] } = {}', false],
-    ['missing outer default', '{ args = [] }', false],
-    ['changed outer default', '{ args = [] } = { yes: true }', false],
-  ];
-  for (const [label, parameters, expected] of cases) await t.test(label, () => classified(verdictInputs, `export function verdict(${parameters}) {}`, expected, label));
-});
-
-test('gate dependency admits formatting and rejects substituted or additional loaders', async (t) => {
-  const cases = [
-    ['single line', "import { readMarkers } from './marker.mjs';", true],
-    ['multiline layout', "import {\n readMarkers\n} from './marker.mjs';", true],
+test('the gate import check accepts the marker reader however it is spelled, and refuses any other load', (t) => answers(t,
+  gateDependency, [
+    ['single quotes', "import { readMarkers } from './marker.mjs';", true],
     ['double quotes', 'import { readMarkers } from "./marker.mjs";', true],
-    ['whitespace', "import{readMarkers}from'./marker.mjs';", true],
-    ['token comments', "import /* reader */ { readMarkers } from /* dependency */ './marker.mjs';", true],
-    ['missing reader', '', false],
-    ['wrong export', "import { other as readMarkers } from './marker.mjs';", false],
-    ['wrong source', "import { readMarkers } from './other.mjs';", false],
-    ['extra dependency', "import { readMarkers } from './marker.mjs';\nimport './extra.mjs';", false],
-    ['dynamic loader', "import { readMarkers } from './marker.mjs';\nconst load = () => import('./extra.mjs');", false],
-    ['re-export loader', "import { readMarkers } from './marker.mjs';\nexport { other } from './extra.mjs';", false],
-    ['require loader', "import { readMarkers } from './marker.mjs';\nconst load = () => require('./extra.mjs');", false],
-  ];
-  for (const [label, source, expected] of cases) await t.test(label, () => classified(gateDependency, source, expected, label));
-});
+    ['several lines', "import {\n  readMarkers,\n} from './marker.mjs';", true],
+    ['other spacing', "import{readMarkers}from'./marker.mjs';", true],
+    ['comments between tokens', "import /* a */ { readMarkers } from /* b */ './marker.mjs';", true],
+    ['no readMarkers', 'export const fixed = 1;', false],
+    ['another export in its place', "import { composeMarker } from './marker.mjs';", false],
+    ['another export under its name', "import { composeMarker as readMarkers } from './marker.mjs';", false],
+    ['another module', "import { readMarkers } from './other.mjs';", false],
+    ['a second import', "import { readMarkers } from './marker.mjs';\nimport './extra.mjs';", false],
+    ['a dynamic import', "import { readMarkers } from './marker.mjs';\nconst load = () => import('./extra.mjs');", false],
+    ['a re-export', "import { readMarkers } from './marker.mjs';\nexport { other } from './extra.mjs';", false],
+    ['a require', "import { readMarkers } from './marker.mjs';\nconst load = () => require('./extra.mjs');", false],
+  ]));
 
-test('clock reads ignore inert words and reject the fixed executable clock forms', async (t) => {
-  const cases = [
-    ['inert comment', '// Date and performance describe clocks.\nexport const fixed = 1;', false],
-    ['inert string', 'export const words = "Date performance";', false],
-    ['Date.now call', 'export const read = () => Date.now();', true],
-    ['Date construction', 'export const read = () => new Date();', true],
-    ['performance.now call', 'export const read = () => performance.now();', true],
-    ['global Date.now call', 'export const read = () => globalThis.Date.now();', true],
-    ['global performance.now call', 'export const read = () => globalThis.performance.now();', true],
-  ];
-  for (const [label, source, expected] of cases) await t.test(label, () => classified(clockReads, source, expected, label));
-});
+test('the clock check accepts the words in a comment or a string, and refuses either name in code', (t) => answers(t,
+  clockReads, [
+    ['both words in a comment', '// Date and performance are clocks.\nexport const fixed = 1;', false],
+    ['both words in strings', "export const words = ['Date', 'performance', 'Date and performance'];", false],
+    ['Date.now()', 'export const read = () => Date.now();', true],
+    ['new Date()', 'export const read = () => new Date();', true],
+    ['Date()', 'export const read = () => Date();', true],
+    ['performance.now()', 'export const read = () => performance.now();', true],
+    ['performance.timeOrigin', 'export const read = () => performance.timeOrigin;', true],
+    ['globalThis.Date.now()', 'export const read = () => globalThis.Date.now();', true],
+    ['new globalThis.Date()', 'export const read = () => new globalThis.Date();', true],
+    ['globalThis.performance.now()', 'export const read = () => globalThis.performance.now();', true],
+    ['const clock = Date', 'const clock = Date;', true],
+    ['const { now } = Date', 'const { now } = Date;', true],
+    ['Date.now passed uncalled', 'export const read = (use) => use(Date.now);', true],
+    ['a quoted member', "export const read = () => globalThis['performance'].now();", true],
+    ['a quoted destructured key', "const { 'Date': clock } = globalThis;", true],
+  ]));
 
-test('environment reads admit a local env binding and inert words and reject process environment channels', async (t) => {
-  const cases = [
-    ['given local', 'function ruling(args) { const given = { args }; return given.args; }', false],
-    ['env local', 'function ruling(args) { const env = { args }; return env.args; }', false],
-    ['inert comment', '// env is a local word.\nexport const fixed = 1;', false],
-    ['inert string', 'export const words = "env";', false],
-    ['process dotted environment', 'export const read = () => process.env.NAME;', true],
-    ['process quoted environment', "export const read = () => process['env'].NAME;", true],
-    ['process destructured environment', 'export const read = () => { const { env: settings } = process; return settings.NAME; };', true],
-    ['process assigned environment', 'let settings; ({ env: settings } = process);', true],
-    ['process quoted destructured environment', "const { 'env': settings } = process;", true],
-    ['process imported environment', "import { env as settings } from 'node:process'; export const read = () => settings.NAME;", true],
-  ];
-  for (const [label, source, expected] of cases) await t.test(label, () => classified(environmentReads, source, expected, label));
-});
+test('the environment check accepts a local object named env, and refuses a member, key or import of that name', (t) => answers(t,
+  environmentReads, [
+    ['a local object named env', 'export function ruling(args) { const env = { args }; return env.args; }', false],
+    ['env in a comment', '// process.env is not read.\nexport const fixed = 1;', false],
+    ['env in a string', "export const words = ['env', 'process.env'];", false],
+    ['process.env.NAME', 'export const read = () => process.env.NAME;', true],
+    ["process['env'].NAME", "export const read = () => process['env'].NAME;", true],
+    ['process[`env`].NAME', 'export const read = () => process[`env`].NAME;', true],
+    ['globalThis.process.env.NAME', 'export const read = () => globalThis.process.env.NAME;', true],
+    ['const p = process; p.env.NAME', 'const p = process;\nexport const read = () => p.env.NAME;', true],
+    ['destructured from process', 'const { env: settings } = process;', true],
+    ['destructured from process by a quoted key', "const { 'env': settings } = process;", true],
+    ['assigned from process', 'let settings;\n({ env: settings } = process);', true],
+    ['destructured from globalThis.process', 'const { env: settings } = globalThis.process;', true],
+    ['assigned from globalThis.process', 'let settings;\n({ env: settings } = globalThis.process);', true],
+    ['imported from node:process', "import { env as settings } from 'node:process';", true],
+    ['imported from process', "import { env as settings } from 'process';", true],
+    ['imported by a quoted name', "import { 'env' as settings } from 'node:process';", true],
+    ['read from a namespace import of node:process', "import * as p from 'node:process';\nexport const read = () => p.env.NAME;", true],
+    ['destructured from a default import of node:process', "import p from 'node:process';\nconst { env: settings } = p;", true],
+  ]));

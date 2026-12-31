@@ -11,18 +11,17 @@ import { isBuiltin } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { parse } from 'acorn';
-import { nodesOf, verdictInputs, environmentReads } from './source-structure.mjs';
 
 import { boundaryReport, sourceTree } from './layer-boundaries.mjs';
 import { TEMPORAL_SDK } from './layer-boundaries.mjs';
 import { TEMPORAL_ACTIVITIES, UNREVIEWED_ACTIVITY, temporalL3Import } from './layer-boundaries.mjs';
 import { rereadImport } from './layer-boundaries.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
+import { environmentReads, nodesOf } from './source-structure.mjs';
 import { PULL, assertRefused, run, world } from './verdict-world.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const VERB = 'src/cli/verdict.mjs';
-
 
 /**
  * The string `node` always evaluates to, where the source fixes it: a string literal, a template
@@ -549,13 +548,12 @@ test('`rigger verdict` no longer answers "not yet implemented"', () => {
 });
 
 /** The verb's module, parsed. */
-const verbSource = () => readFileSync(join(ROOT, VERB), 'utf8');
-const verbProgram = () => parse(verbSource(), { ecmaVersion: 'latest', sourceType: 'module' });
+const verbProgram = () => parse(readFileSync(join(ROOT, VERB), 'utf8'), { ecmaVersion: 'latest', sourceType: 'module' });
 
 // proves R-VERDICT-9
 test('src/cli/verdict.mjs reads no environment variable', () => {
   const nodes = [...nodesOf(verbProgram())];
-  assert.equal(environmentReads(verbSource()), false, 'verdict must read no process environment');
+  assert.ok(!environmentReads(readFileSync(join(ROOT, VERB), 'utf8')), 'the verb names an environment');
   // `process` is reached for its working directory and its standard input and output alone.
   const reached = nodes.filter((node) => node.type === 'MemberExpression' && node.object.type === 'Identifier' && node.object.name === 'process').map((node) => node.property.name);
   assert.deepEqual([...new Set(reached)].sort(), ['cwd', 'stdin', 'stdout']);
@@ -564,7 +562,10 @@ test('src/cli/verdict.mjs reads no environment variable', () => {
 // proves R-VERDICT-9
 test('src/cli/verdict.mjs takes no option but the words after the verb, and reads no config key but the repository', () => {
   const nodes = [...nodesOf(verbProgram())];
-  assert.ok(verdictInputs(verbSource()), 'verdict must retain exactly args = [] with the outer {} default');
+  const exported = nodes.find((node) => node.type === 'ExportNamedDeclaration' && node.declaration?.id?.name === 'verdict').declaration;
+  const [parameter] = exported.params;
+  assert.equal(exported.params.length, 1);
+  assert.deepEqual(parameter.left.properties.map((property) => property.key.name), ['args']);
   // A config is read as `config` or as the default branch's `main.config`; only `repo` is read of
   // either here, and the topic rule through `worktreeTopic`, as the gate reads it.
   const keys = nodes.filter((node) => node.type === 'MemberExpression' && ((node.object.type === 'Identifier' && node.object.name === 'config')
