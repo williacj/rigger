@@ -96,6 +96,46 @@ before the retirement hit `decisions/D26.md` and the `from` cells of `R-ESCALATE
 `test/workers-world.mjs` now hand `escalate`, being the two whose worlds name a destination for a
 loop-raised cause.
 
+## Merging `main` after #2210
+
+`0fc00ec6` merges `main` at `a63e4223`, which holds #2210 (#2133). The commit after it is the trim
+below.
+
+**The conflict.** Only `ARCHITECTURE.md`, "Budgets", conflicted. Its rows are `main`'s plus this
+card's 20, 20 and 40, as the card's passage 13 gives. #2133's paragraph and this card's are both kept
+word for word, this card's directly before the one on #2056. The regenerated test matrix is the one
+git merged.
+
+**The trim.** The merge alone put L2 three lines over its row. This card's L2 code adds 26 lines, and
+#2210 leaves 3 spare. `deliveredNothing`'s route in `transitions.mjs` was a second copy of
+`next-action.mjs`'s `routeOf`, so it now calls `routeOf`. This card's second imports from
+`escalation.mjs`, in `transitions.mjs` and `judges.mjs`, are folded into the ones beside them. A
+throwaway comparison of the two over 288 inputs (labels, kinds, epic label, destinations and
+comments, absent and present) found the same answer or the same thrown message each time.
+`transitions.mjs` already imported `next-action.mjs`, so no import edge is new. The entry in
+`test/network-boundary.test.mjs` for the removed line is gone with it.
+
+| Row | At the merge commit | After the trim | Budget |
+|---|---|---|---|
+| L2 | 2,418 | 2,412 | 2,415 |
+| L3 | 3,300 | 3,300 | 3,305 |
+| Package | 15,817 | 15,811 | 15,830 |
+
+Measured with `npm run budget:package` on 2026-12-31 (UTC), L2 being `src/workflow/` without `gate.mjs`.
+
+**Where the two changes meet.** Read in `loop.mjs`, `activities.mjs`, `card-steps.mjs`, `judges.mjs`,
+`transitions.mjs` and `admission.mjs`, with nothing found that needs a rule neither card states. A
+role sent for either cause passes through the same usage-limit handling as any other dispatch. One
+stopped at a limit exits non-zero, so its card goes to the owner. Taking a card up again needs exit 0,
+so the two never meet. A judge stopped at a limit still counts as no failure.
+
+**Tests.** The commit hook's `npm test` at the merge commit: 9,263 tests, 9,261 pass, 0 fail, 2 todo.
+`npm run test:host` over the trimmed source, on 11 files (`escalation-loop-host`,
+`escalation-once-host`, `escalation-directory-host`, `card-workflow-host`, `hold-close-verbs`,
+`judge-dispatch-host`, `activities-host`, `dispatch-activities-host`, `loop-host`, `once-host` and
+`maker-dispatch`): 242 tests, 242 pass. The mutation and proof reports below were taken before the
+merge and were not retaken.
+
 ### mutation:receipt mut-judges-path
 
 ```json

@@ -25,8 +25,8 @@ const routed = (answer, route = {}) => answer.action === 'escalate'
   ? recoded(answer, { ...answer, destination: escalationDestination({ category: answer.category, raiser: answer.raiser, loopCause: answer.loopCause, ...route }) })
   : answer;
 
-/** What `routed` reads of `card` under `kinds`, `epicLabel` and `escalate`: the destinations, and the kind's maker and judges. */
-function routeOf(card, kinds, epicLabel, escalate) {
+/** What an escalation's destination reads of `card` under `kinds`, `epicLabel` and `escalate`: the destinations, and the kind's maker and judges. */
+export function routeOf(card, kinds, epicLabel, escalate) {
   const kind = kinds[kindOf({ ...card, labels: card.labels ?? [] }, kinds, epicLabel).kind];
   return { escalate, maker: kind?.maker, judges: kind?.judges };
 }

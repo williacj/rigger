@@ -11,15 +11,14 @@ import { repositoryWriteSide } from '../substrate/forge/repository-write.mjs';
 import { withoutHome } from '../substrate/home-path.mjs';
 import { NOT_STARTED } from '../substrate/process.mjs';
 import { EVENT_REFUSED } from '../substrate/process.mjs';
-import { escalationDestination, makerEscalation, makerNote, reasonNaming, routingComment, escalationRoleInstruction, unreadNotes } from './escalation.mjs';
-import { LOOP_CAUSES, routedBefore, workLines } from './escalation.mjs';
+import { escalationDestination, LOOP_CAUSES, makerEscalation, makerNote, reasonNaming, routedBefore, routingComment, escalationRoleInstruction, unreadNotes, workLines } from './escalation.mjs';
 import { answerFacts, answeredEscalations, answeredInstruction, readAnswers, recordAnswers, timelineOf } from './escalation.mjs';
 import { acceptanceItems } from './form-check.mjs';
 import { GATE_CONTEXT } from './gate.mjs';
 import { acceptanceDigest, evidenceDigest, readMarkers, setAsideComment } from './marker.mjs';
 import { pullRequestsFrom } from './facts.mjs';
 import { statusNotice } from './status-issue.mjs';
-import { kindOf, providerOf, tierOf, recordingHalt } from './next-action.mjs';
+import { kindOf, providerOf, routeOf, tierOf, recordingHalt } from './next-action.mjs';
 import { composeClockMark, carriesClockMark } from './clock-mark.mjs';
 import { clockAuthor } from './clock-mark.mjs';
 import { escalationStatus } from './next-action.mjs';
@@ -735,11 +734,7 @@ export function columnChanges({
       }
       // Where a maker that delivered nothing goes is settled by the card's kind and these comments (`R-ESCALATE-37`).
       // Read only where one is raised, so a settle that raises none reads no kind.
-      const route = () => {
-        const kinds = config.kinds ?? {};
-        const { kind } = kindOf({ ...card, labels: card.labels ?? [] }, kinds, config.epicLabel);
-        return { escalate: config.escalate, maker: kinds[kind]?.maker, judges: kinds[kind]?.judges, comments };
-      };
+      const route = () => ({ ...routeOf(card, config.kinds ?? {}, config.epicLabel, config.escalate), comments });
       // From here the card carries the maker's notes Rigger could not read, which an escalation raised below names.
       card = { ...card, unread: unreadNotes(comments, dispatch) };
       // L3 hands `expectedHead` or `tipFailure` only for a continuing maker, and `tip` or `tipUnread` only for a fresh one.

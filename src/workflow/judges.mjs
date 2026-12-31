@@ -13,8 +13,7 @@ import { GATE_CONTEXT, gateAnswer } from './gate.mjs';
 import { acceptanceDigest, evidenceDigest, markerCheck, markerInstruction, readMarkers, WRITERS } from './marker.mjs';
 import { coded, failed, failedAttempt, kindOf, LINE_HELD, panelOf, recoded, recordingHalt, selectedSteps, stepAnswer, tierOf, waiting } from './next-action.mjs';
 import { dispatched } from './marker.mjs';
-import { LOOP_CAUSES } from './escalation.mjs';
-import { holdsDispatch, reasonNaming, ruledAfterAnswer, ruledAfterExit, standingEscalation, unreadNotes } from './escalation.mjs';
+import { holdsDispatch, LOOP_CAUSES, reasonNaming, ruledAfterAnswer, ruledAfterExit, standingEscalation, unreadNotes } from './escalation.mjs';
 import { ADAPTERS } from '../substrate/providers/adapters.mjs';
 
 /** Why judges of `roles` are dispatched, all but those of `withheld`. */
