@@ -1,12 +1,11 @@
 // ABOUTME: The in-process npm, npx, gh, launchctl, ps, clock and terminal that the tests of
 // tools/coordinator/publish-release.mjs and upgrade-engine.mjs run them against, over real local git.
 
-import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 
-import { gitEnvironment } from '../src/substrate/git-environment.mjs';
+import { HOST } from '../tools/coordinator/owner-command.mjs';
 import { bareCloneInto, cloneInto, gitIn, repositoryAt } from './git-repository.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 
@@ -26,7 +25,8 @@ const refused = (stderr, status = 1) => answer('', status, stderr);
 /**
  * What both commands' worlds share. `calls` holds each program started, as one line. `asked` holds
  * each question, answered in turn from `answers`. `programs` maps a program to its stand-in, and
- * `fail` holds lines whose program exits 1 before its stand-in is reached. Git is real.
+ * `fail` holds lines whose program exits 1 before its stand-in is reached. Git is real, started as
+ * the commands start it.
  */
 function world({ answers = [], terminal = true, programs, fail = [] }) {
   const input = Object.assign(new PassThrough(), { isTTY: terminal || undefined });
@@ -51,10 +51,7 @@ function world({ answers = [], terminal = true, programs, fail = [] }) {
       const line = [program, ...args].join(' ');
       calls.push(line);
       if (made.fail.includes(line)) return refused(`${program} was told to fail`);
-      if (command === 'git') {
-        const ran = spawnSync('git', [...LOCAL_ONLY, ...args], { cwd, encoding: 'utf8', env: gitEnvironment() });
-        return { status: ran.status, stdout: ran.stdout, stderr: ran.stderr };
-      }
+      if (command === 'git') return HOST.run(command, [...LOCAL_ONLY, ...args], { cwd });
       if (command === 'sleep') {
         clock += Number(args[0]) * 1000;
         made.slept?.();

@@ -24,7 +24,7 @@ function run(command, args, { cwd, show = false } = {}) {
 }
 
 /** The programs, terminal and clock a command reaches. A test gives its own. */
-const HOST = { run, input: process.stdin, output: process.stdout, now: Date.now };
+export const HOST = { run, input: process.stdin, output: process.stdout, now: Date.now };
 
 export const say = (world, text) => world.output.write(`${text}\n`);
 
