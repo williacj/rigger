@@ -7,7 +7,9 @@ finished by hand after the third round. The kind's judges are `reviewer` and `ar
 No source, requirement or authored document changed. The acceptance is the one revised on 2026-12-31,
 digest `e18b540b57681bb7445ffb4a80ddbfbf7021b61fb888457f3fbaaa45f43f5032`.
 
-Code commit, `f7810b7b` below: `f7810b7bb14b7533fe9f38ca631c32074014ba9a`. Only journal commits follow it.
+Code commit, `f7810b7b` below: `f7810b7bb14b7533fe9f38ca631c32074014ba9a`. After it come
+the journal and one commit that adds two comments, `D29` rule 11's declarations, above host tests of
+this branch in `escalation-loop-host.test.mjs` and `escalation-once-host.test.mjs` that lacked them.
 
 ## The live tests against D45 rule 3
 
@@ -145,4 +147,4 @@ and E13: base `fail`, head `pass`, `proves`.
   `git diff d2efe5bb f7810b7b -- test | grep "^+// Host reason"`. Two hits in the file that reaches the dev
   server, E10 and E11, and E13, both recorded above. The branch's other added host tests, in
   `escalation-loop-host.test.mjs` and `escalation-once-host.test.mjs`, reach no dev server and name no
-  real deadline, so rule 3 does not bind them.
+  real deadline, so rule 3 does not bind them. They held no declaration at `f7810b7b`, and now do.

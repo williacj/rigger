@@ -104,6 +104,8 @@ test('once posts the route and dispatches the destination with real escalation a
 });
 
 // The counterexample is a workspace remade or emptied under the role, or an instruction naming it by a path it cannot use.
+// Host reason: OS behaviour; the maker's uncommitted file and unpushed commit are in its real workspace, read by a real process that runs as the role.
+// Ordinary decision counterpart: test/escalation-role.test.mjs :: for each cause the routing comment and the role instruction give the loop's reason and the work, name no item as their subject and call it no maker's note
 // proves R-ESCALATE-38
 test('once dispatches the role for a maker that delivered nothing with that maker\'s workspace as it left it, and names its usable path and what else the cause lists', { timeout: 60000 }, async () => {
   const here = world({ left: true });

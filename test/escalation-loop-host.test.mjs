@@ -96,6 +96,8 @@ test('L3 posts the route then makes both directories and dispatches the role in 
 });
 
 // The counterexample is the owner path for a maker that exited 0 having opened no pull request.
+// Host reason: wiring; the older loop runs a real command as the role, under the claim that raised the escalation.
+// Ordinary decision counterpart: test/judge-dispatch.test.mjs :: each of the two causes dispatches the named role once, with the card in its column, no escalation label, no escalation and no transition
 // proves R-ESCALATE-37
 test('a maker that delivered nothing sends the card once to the role under the same claim', { timeout: 20000 }, async () => {
   const here = await world({ nothing: true });
