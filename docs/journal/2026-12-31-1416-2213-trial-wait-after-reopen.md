@@ -92,6 +92,7 @@ requirements the acceptance gives its row.
 | "row 6e…" (guard) | the refusal after the reset time comments, or the wait after it is not 4 hours |
 | "row 6f…" | a refused comment naming the time is not made again at the next trigger |
 | "row 8…" (guard) | the second undated refusal comments |
+| "row 8, two providers…" | another provider's refused trial makes the first trial refused on Claude quiet, attached `-beside-` with no comment |
 | "row 9…" | a refusal whose owed comment failed borrows the earlier holds' notices, so the owner's earlier close lifts it |
 | "rows 9b, 9c and 9d…", subtests 9b, 9c and 9d | a second comment after a restart; a close after the comment that does not lift the hold; an older close that does |
 | "row 9e…" (guard) | the owner's close after a quiet refusal lifts only one hold |
@@ -152,6 +153,11 @@ words. The last commit adds this journal alone.
    `renamed(silent ? 'beside' : 'issue', number)` became `renamed('issue', number)`. Against
    `test/dispatch-activities.test.mjs`, "^row 8": killed, for a maker and for a judge, the closer
    named `hold-<id>-issue-30.json` where `hold-<id>-beside-30.json` was expected.
+
+5. **Quiet only after a doubling refusal of its own provider.** Added after the pre-round-1
+   attacker's finding on PR #2236. At `0ae808a1`, `refusedAgain`'s check `other.limit?.provider ===
+   closer.limit.provider` was removed. Against "^row 8": killed. "row 8, two providers…" failed, as
+   "Claude's first refused trial comments on the status issue".
 
 ### `npm run proof:diff`
 
@@ -561,6 +567,12 @@ scripts`, outside `admission.mjs`:
 
 ### Checks
 
+- **The provider fix** at `0ae808a1`. The pre-round-1 attacker found that `refusedAgain` took an
+  earlier doubling refusal of any provider. "row 8, two providers…" failed at `c2e74e91`, and
+  `refusedAgain` again requires that refusal to be of the closer's own provider. `doubles` already
+  compares only closers of its provider. The commit hook ran the deterministic suite: 8,007 tests,
+  8,005 pass, 0 fail, 2 todo. `npm run budget:package` gives 15,775 against 15,790, and L3 3,281
+  against 3,285. `npm run proof:diff` above ran at `b64bc44a`, before this fix.
 - **The commit hook** at `ecd0a888`, through the coordinator's suite slot: the deterministic
   suite, 8,111 tests, 8,109 pass, 0 fail, 2 todo.
 - **`npm run preflight -- 2213`** at `ecd0a888`: lands-in, retired ids, matrix, spec-style, paths
