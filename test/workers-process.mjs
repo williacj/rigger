@@ -60,8 +60,10 @@ const inTurn = (planned = []) => {
  * - A role whose file `<role>.limited` the test wrote under `root` is stopped at its provider's usage limit.
  * - `refusesRead`, `{ after, matching }`, has the forge refuse the first read whose arguments match the
  *   pattern `matching` once the role `after` was dispatched, writing `read.refused` under `root`.
+ * - `refusesWrite`, a pattern, has the forge refuse the first write whose arguments match it,
+ *   before the forge makes it, as a write the forge answers with an error.
  */
-async function run({ address, namespace, taskQueue, bundle, converter, at, world, refuses = [], unrecorded, root, doubles, missing = {}, scratch = [], holds = [], fails = {}, mergedFirst = false, heartbeat, refusesRead }) {
+async function run({ address, namespace, taskQueue, bundle, converter, at, world, refuses = [], unrecorded, root, doubles, missing = {}, scratch = [], holds = [], fails = {}, mergedFirst = false, heartbeat, refusesRead, refusesWrite }) {
   const connection = await workerConnection({ address, tls: false }, {});
   const client = await clientConnection({ address, tls: false }, {});
   const planned = new Map();
@@ -70,6 +72,7 @@ async function run({ address, namespace, taskQueue, bundle, converter, at, world
     return planned.get(family);
   };
   const dispatched = new Map();
+  let refusing = refusesWrite;
   const here = workersWorld({
     ...world,
     at,
@@ -85,6 +88,10 @@ async function run({ address, namespace, taskQueue, bundle, converter, at, world
       if (refusesRead !== undefined && call.side === 'read' && dispatched.has(refusesRead.after) && !existsSync(join(root, 'read.refused')) && new RegExp(refusesRead.matching).test(call.args.join(' '))) {
         writeFileSync(join(root, 'read.refused'), '');
         throw new Error('the forge did not answer the read');
+      }
+      if (refusing !== undefined && call.side !== 'read' && new RegExp(refusing).test(call.args.join(' '))) {
+        refusing = undefined;
+        throw new Error('the forge refuses the write');
       }
     },
     maker: () => ({ tip: TIP }),
@@ -123,7 +130,8 @@ async function run({ address, namespace, taskQueue, bundle, converter, at, world
           return { command: '/bin/sh', args: ['-c', `echo '${refused}'; exit 1`], cwd, workspace: cwd, env: {}, timeout: answer.timeout, provider: answer.provider, usageLimit: ADAPTERS[answer.provider].usageLimit };
         }
         const command = count <= (missing[answer.role] ?? 0) ? join(doubles, `${answer.role}-cli-not-installed`) : '/bin/sh';
-        return { command, args: ['-c', `exec "${join(doubles, answer.role)}"`], cwd, workspace: cwd, env: {}, timeout: answer.timeout, provider: answer.provider };
+        // `facts` pass through as L1's role dispatch hands them on (`src/execution/role.mjs`), so `dispatch.start` records them.
+        return { command, args: ['-c', `exec "${join(doubles, answer.role)}"`], cwd, workspace: cwd, env: {}, timeout: answer.timeout, provider: answer.provider, facts: answer.facts };
       },
     },
   });

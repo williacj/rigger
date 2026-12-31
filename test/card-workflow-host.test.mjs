@@ -46,6 +46,8 @@ import { bounded } from '../src/scheduling/activities.mjs';
 import { world } from './loop-world.mjs';
 import { COLUMNS, cardIn } from './loop-world.mjs';
 import { LINE_MOVED } from '../src/execution/workspace.mjs';
+import { ROUTING_LINE } from '../src/workflow/escalation.mjs';
+import { holdingRun, manualClock } from './loop-clock.mjs';
 import { rmSync } from 'node:fs';
 import { loop } from '../src/scheduling/loop.mjs';
 import { riggerWorkers } from '../src/scheduling/workers.mjs';
@@ -1817,6 +1819,168 @@ test('E9 and E10: a maker that delivered nothing, or a judge that failed twice, 
       assert.equal(result.value.retake, true, `${row}: a clock-held run takes the card again`);
     });
   }
+});
+
+/**
+ * Each loop-raised cause on the card workflow: its world and doubles; `earlier`, the claims before
+ * the one that sends the card to the role; the column the card stays in; and the role it is next
+ * taken up by.
+ */
+const ROUTED_CAUSES = {
+  'a maker that delivered nothing': { world: () => escalating(), doubles: { engineer: 'pass', pm: 'pass' }, earlier: 0, column: 'coding', again: 'engineer' },
+  'a judge that failed twice': { world: () => escalating({ stage: 'review', repository: pushed([]) }), doubles: { reviewer: 'fail', pm: 'pass' }, earlier: 1, column: 'review', again: 'reviewer' },
+};
+
+/**
+ * A scene for `cause` whose engine polls `rigger`, the queue the production claims start on, with
+ * `more`, and `world`, what a loop over it reads. `premised()` makes the claims `cause` needs before
+ * the one that sends the card to the role.
+ */
+async function routedScene(t, cause, more = {}) {
+  const world = cause.world();
+  const here = await built(t, 'rigger', { world, doubles: cause.doubles, ...more });
+  // A run a failing test leaves open, started by a loop, would refuse the next test's claim.
+  t.after(async () => { if ((await latestRun(CARD))?.status.name === 'RUNNING') await client.workflow.getHandle(WORKFLOW_ID).terminate('the test ended'); });
+  const premised = async () => {
+    for (let claim = 0; claim < cause.earlier; claim += 1) assert.equal((await here.ran(await here.claim())).result.status, 'fulfilled', 'the premise: the first failure');
+    assert.equal(here.runs('pm'), 0, 'the premise: no role yet');
+  };
+  return { here, world, premised };
+}
+
+/**
+ * One start of the engine over `scene`: a new loop over its forge, record and state, claiming through
+ * the production claims, so each claim is a `card-<n>` run the scene's engine process carries. With
+ * `clock`, a clock trigger keeps its runs up.
+ */
+function started({ here, world }, { clock } = {}) {
+  const side = workersWorld({ ...world, at: here.at });
+  const none = async () => { throw new Error('the card workflow makes and removes the directories'); };
+  // The scene's board holds no priority field, so the pull is handed a board declaring none.
+  const { priority, ...declared } = side.config.board;
+  return loop({
+    config: clock === undefined ? side.config : { ...side.config, clock: holdingRun(clock) },
+    board: readSide({ ...declared, repo: side.config.repo }, { send: side.given.send, emitter: side.given.sink.emitter({ layer: 'L0' }) }), facts: side.given.facts, l2: side.given.changes(side.given.send), sink: side.given.sink,
+    kill: async () => {}, workspace: none, judgeDirectory: none, removeDirectories: none, state: side.state, readRecord: side.given.readRecord,
+    environment: {}, run: 'r-engine', clock, claims: cardClaims(connection, { namespace, bundle, failureConverterPath: CONVERTER }),
+  });
+}
+
+/** Each role `here`'s record holds a dispatch of, in order. */
+const rolesOf = (here) => here.record('dispatch').filter(({ layer, role }) => layer === 'L3' && role !== undefined).map(({ role }) => role);
+
+/** The head and acceptance each dispatch of judge `role` was started at, as L1's record of its start holds them. */
+const judgedAt = (here, role) => {
+  const asked = new Set(here.record('dispatch').filter((each) => each.layer === 'L3' && each.role === role).map(({ dispatch }) => dispatch));
+  return here.record('dispatch.start').filter(({ dispatch, facts }) => asked.has(dispatch) && facts?.pull !== undefined).map(({ facts }) => [facts.head, facts.revision]);
+};
+
+/** The comments on card `CARD`'s issue that route it to a role. */
+const routingsOf = (here) => (here.forge().repository.issues.find(({ number }) => number === CARD).comments ?? []).filter(({ body }) => body.startsWith(ROUTING_LINE));
+
+/** Asserts the card went to the owner as its latest escalation, the role having run `roles` times in all. */
+function toOwner(here, roles) {
+  assert.equal(here.record('review.escalate').at(-1).destination, 'owner', 'the next ambiguity goes to the owner');
+  assert.equal(columnOf(here), 'owner');
+  assert.equal(here.runs('pm'), roles, `the role ran ${roles} times in all: ${rolesOf(here)}`);
+}
+
+// Host reason: wiring; a clock-held engine takes a card again through the Service's runs after its role handled a loop-raised ambiguity.
+// Ordinary decision counterpart: test/judge-dispatch.test.mjs :: for each cause one run a clock trigger keeps up dispatches the maker or judge again, the role once in all, and sends the card's next ambiguity to the owner
+// proves R-ESCALATE-37
+test('E11: through the card workflow, one run a clock trigger keeps up dispatches the maker or judge again, the role once in all, and sends the card\'s next ambiguity to the owner', SETTLES_WITHIN, async (t) => {
+  for (const [name, cause] of Object.entries(ROUTED_CAUSES)) await t.test(name, async (t) => {
+    const scene = await routedScene(t, cause);
+    const { here } = scene;
+    await scene.premised();
+    const controller = new AbortController();
+    const running = started(scene, { clock: manualClock(undefined, { onPause: async () => {} }) }).run({ stop: controller.signal });
+    t.after(() => { controller.abort(); return running.catch(() => {}); });
+    // The fake forge writes its state file in place, so a read made during a write finds half of it.
+    await until(() => { try { return columnOf(here) === 'owner'; } catch (failure) { if (failure instanceof SyntaxError) return false; throw failure; } }, t);
+    controller.abort();
+    await running;
+    toOwner(here, 1);
+    const roles = rolesOf(here);
+    assert.ok(roles.slice(roles.indexOf('pm') + 1).includes(cause.again), `the same run dispatches the ${cause.again} again: ${roles}`);
+  });
+});
+
+// Host reason: wiring; a later start of the engine, over the record and forge the card workflow's runs left, takes the card up through a new run.
+// Ordinary decision counterpart: test/judge-dispatch.test.mjs :: for each cause the next start dispatches the maker or judge again, and the card's next ambiguity goes to the owner
+// proves R-ESCALATE-37
+test('E12: through the card workflow, the next start after a role that handled its cause dispatches the maker from the beginning, or the judge at the same head and acceptance', SETTLES_WITHIN, async (t) => {
+  for (const [name, cause] of Object.entries(ROUTED_CAUSES)) await t.test(name, async (t) => {
+    const scene = await routedScene(t, cause);
+    const { here } = scene;
+    await scene.premised();
+    await started(scene).run();
+    assert.equal(here.runs('pm'), 1, 'the premise: the role ran');
+    assert.equal(columnOf(here), cause.column, 'the premise: the card in its column');
+    const before = rolesOf(here).length;
+    await started(scene).run();
+    assert.equal(rolesOf(here)[before], cause.again, `the next start dispatches the ${cause.again} again: ${rolesOf(here)}`);
+    if (cause.again === 'engineer') {
+      assert.match(here.prompt('engineer'), /as the maker for card #12/, 'the maker starts from the beginning');
+      assert.doesNotMatch(here.prompt('engineer'), /pull request #/);
+    } else {
+      const asked = judgedAt(here, 'reviewer');
+      assert.ok(asked.length > 2, `the premise: the record holds the starts before and after the role: ${JSON.stringify(asked)}`);
+      assert.deepEqual(asked, Array(asked.length).fill(asked[0]), 'at the same head and acceptance');
+      assert.equal(asked[0][0], TIP);
+    }
+    toOwner(here, 1);
+  });
+});
+
+// The stop is made while the role's dispatch is being prepared: its routing comment posted, the role not yet ended.
+// Host reason: wiring; an engine killed with a routed role's dispatch open leaves a `card-<n>` run the Service ends, which the next start finds open.
+// Ordinary decision counterpart: test/judge-dispatch.test.mjs :: for each cause a stop after the routing comment leaves the next start dispatching no role, and the card's next ambiguity goes to the owner
+// proves R-ESCALATE-37
+test('E13: through the card workflow, a stop after the routing comment leaves the next start dispatching no role, and the card\'s next ambiguity goes to the owner', SETTLES_WITHIN, async (t) => {
+  for (const [name, cause] of Object.entries(ROUTED_CAUSES)) await t.test(name, async (t) => {
+    const scene = await routedScene(t, cause, { holds: ['pm'] });
+    const { here } = scene;
+    await scene.premised();
+    const handle = await here.claim();
+    await until(() => existsSync(join(here.root, 'pm.preparing')), t);
+    assert.equal(routingsOf(here).length, 1, 'the premise: the routing comment was posted');
+    const { child } = here.engine;
+    const exited = new Promise((resolve) => { child.once('exit', resolve); });
+    child.kill('SIGKILL');
+    await exited;
+    // Nothing holds a role from here, so one wrongly dispatched runs, and is counted.
+    here.rewrite({ holds: [] });
+    await here.restart();
+    // The start that finds the stopped run open waits for the Service to end it by its heartbeat timeout.
+    await assert.rejects(started(scene).run(), 'the stopped run closes failed');
+    assert.equal((await here.ran(handle)).result.status, 'rejected');
+    await started(scene).run();
+    toOwner(here, 0);
+    assert.equal(routingsOf(here).length, 1, 'and no second routing comment');
+  });
+});
+
+// Host reason: wiring; a routing comment the forge refuses fails the `card-<n>` run, and the next start escalates from what that run recorded.
+// Ordinary decision counterpart: test/judge-dispatch.test.mjs :: for each cause a refused routing comment dispatches no role, and the next start escalates the card to the owner with the same category and reason
+// proves R-ESCALATE-37
+test('E14: through the card workflow, a refused routing comment dispatches no role, and the next start escalates the card to the owner with the same category and reason', SETTLES_WITHIN, async (t) => {
+  for (const [name, cause] of Object.entries(ROUTED_CAUSES)) await t.test(name, async (t) => {
+    const scene = await routedScene(t, cause, { refusesWrite: 'sends this card' });
+    const { here } = scene;
+    await scene.premised();
+    const { result, events } = await here.ran(await here.claim());
+    assert.equal(result.status, 'rejected', `the run failed at the refused comment:\n${traceOf(events)}`);
+    assert.equal(here.record('escalation.route-refused').length, 1, 'the premise: the routing comment was refused');
+    assert.equal(columnOf(here), cause.column);
+    assert.ok(!labelsOf(here).includes('rigger:escalated'), 'no escalation label');
+    const [{ category, reason }] = here.record('review.escalate');
+    await started(scene).run();
+    toOwner(here, 0);
+    const last = here.record('review.escalate').at(-1);
+    assert.deepEqual([last.category, last.reason], [category, reason], 'with the same category and reason');
+    assert.equal(routingsOf(here).length, 0);
+  });
 });
 
 /** When the usage limit the role double reports resets: its Unix seconds, 1798236000, as `date -u -r` writes them. */

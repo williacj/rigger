@@ -11,7 +11,7 @@ import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 
-import { manualClock } from './loop-clock.mjs';
+import { holdingRun, manualClock } from './loop-clock.mjs';
 import { controlJudgeCleanup, loopAgent } from './loop-agent.mjs';
 import { orderedSteps, withheldStep } from './judge-steps.mjs';
 import config from '../rigger.config.mjs';
@@ -2174,9 +2174,6 @@ test('for each cause the next start dispatches the maker or judge again, and the
     assert.equal(await columnOf(built), COLUMNS.owner);
   });
 });
-
-/** A clock trigger that never comes due within a test, which holds a run up. */
-const holdingRun = (clock) => ({ poll: 100, triggers: { later: { interval: 3_600_000, anchor: new Date(clock.now()).toISOString(), catchUp: 'skip', job: 'report' } } });
 
 // The counterexample is a run that sets the card aside as if a label were coming, and never takes it again.
 // proves R-ESCALATE-37
