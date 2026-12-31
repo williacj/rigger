@@ -1,8 +1,9 @@
 <!-- ABOUTME: Live dispatch interruption isolation, failure probes and cost for #2202. -->
 # Dispatch interruptions on the host
 
-The Service owns the heartbeat expiry, relay traffic, worker suspension,
-CLI cancellation and termination, and process death observations. Each
+These resilience tests use Service history for heartbeat expiry,
+cancellation and termination. The host supplies CLI calls, relay traffic,
+worker suspension and process death observations. Each
 combination has its own worker, run and process records. The four cut
 scenarios can wait together, as can the two recovery scenarios. The killed
 attempt still runs after recovery and supplies the second-attempt test.
@@ -88,5 +89,40 @@ original bytes after every command.
   all 44 row teardowns observed worker exit, relay closure where used,
   workspace removal and zero recorded jobs reachable by signal 0.
   Adding `|.*second attempt starts no process` to the selection confirmed
-  the same SIGKILL worker PID 77533 in both observations. Its workspace
+  the same SIGKILL worker identity in both observations. Its workspace
   was present at reuse and gone with its recorded jobs at file teardown.
+
+## Independent review corrections
+
+At 724d17b4 the focused command above passed despite filtering E3 out
+of the scheduled map and exchanging only the E7 and E8 destinations
+passed to the workers. Returning a wrong label and exchanging reader
+paths had not exercised those faults. The revision checks the settled
+inventory against the intended rows, and checks the queue and writer
+path from the actual child arguments against the workflow handle and
+the row's private root. With the same private edits it reported
+`E3: missing or repeated result`, `E7: writer contacts` and
+`E8: writer contacts`. Removing the edits restored both titles.
+
+The same Mini, commands and columns as above compare A with the
+revised staged tree c3a85ddf017e30153b27b2c5173ec95efe27e0f6.
+Three admissions deferred before A1 without running tests, each
+after 0.092 seconds queued. No suite or Actions overlap was observed
+in the six completed runs. All 17 titles passed each time without
+skips, retries, failures, cancellations or todos.
+
+| Run | Queue | Wall | User | System | Peak bytes | E3–6 | E7–8 with kill |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| A1 | 0.092 | 290.684 | 58.167 | 61.862 | 1418117120 | 61.182 | 35.065 |
+| B1 | 0.092 | 251.849 | 57.010 | 59.144 | 1386840064 | 23.414 | 23.679 |
+| A2 | 0.092 | 292.308 | 59.384 | 61.268 | 1370324992 | 61.134 | 35.051 |
+| B2 | 0.092 | 240.316 | 55.929 | 57.796 | 1408827392 | 23.136 | 23.498 |
+| A3 | 0.092 | 291.897 | 58.634 | 61.697 | 1558757376 | 60.422 | 35.083 |
+| B3 | 0.094 | 240.236 | 56.132 | 57.797 | 1436991488 | 23.223 | 23.577 |
+
+Median elapsed fell from 291.897 to 240.316 seconds and median total
+CPU from 120.331 to 113.929 seconds. Median maximum resident bytes
+fell from 1418117120 to 1408827392.
+
+Repeating the order, failure, abort and reuse probes on the revision
+observed all 56 row teardowns with no signal-reachable recorded jobs.

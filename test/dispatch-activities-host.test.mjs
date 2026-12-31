@@ -363,6 +363,14 @@ async function recordUnreadableAtCancel(t) {
   assert.equal(here.events().some((each) => each.event === 'dispatch.timeout'), false, 'the record unreadable at the cancel: L1 waited for the command\'s timeout');
 }
 
+// Check what the child received, independently of the reader's path.
+function checkWriter(row, here, handle) {
+  const writer = JSON.parse(here.child.spawnargs.at(-1));
+  assert.equal(writer.taskQueue, handle.workflowId, `${row}: writer queue`);
+  assert.equal(writer.contacts, join(here.root, 'contacts'), `${row}: writer contacts`);
+  assert.equal(here.contacts, writer.contacts, `${row}: reader contacts`);
+}
+
 // Each interruption owns its teardown. Drain even the hooks registered by
 // temporaryDirectory during cleanup, retaining failures from every peer.
 async function interruptions(testContext, rows, observe) {
@@ -384,9 +392,16 @@ async function interruptions(testContext, rows, observe) {
     for (const hook of hooks) {
       try { await hook(); } catch (error) { errors.push(error); }
     }
-    if (errors.length) throw new AggregateError(errors, `${row}: ${errors.join(', ')}`);
+    return { row, errors };
   }));
   const failures = results.filter(({ status }) => status === 'rejected').map(({ reason }) => reason);
+  for (const [row] of rows) {
+    const matches = results.filter(({ value }) => value?.row === row);
+    if (matches.length !== 1) failures.push(new Error(`${row}: missing or repeated result`));
+    for (const { value: { errors } } of matches) {
+      if (errors.length) failures.push(new AggregateError(errors, `${row}: ${errors.join(', ')}`));
+    }
+  }
   if (failures.length) throw new AggregateError(failures, failures.join('\n'));
 }
 
@@ -409,7 +424,7 @@ test('E3 to E6: a dispatch cut off from the Service, by a relay refusing or hold
     const here = await scene(t, `${row.toLowerCase()}-${cut}-${how}`, { relay: true });
     const { handle } = await started(here.options.taskQueue, stepping());
     assert.equal(handle.workflowId, `${row.toLowerCase()}-${cut}-${how}`);
-    assert.equal(here.contacts, join(here.root, 'contacts'));
+    checkWriter(row, here, handle);
     const event = historyOf(handle.workflowId, handle.firstExecutionRunId, t.signal);
     const pids = await ready(t, here.workspace, here.state);
     const cutAt = Date.now();
@@ -448,7 +463,7 @@ test('E7, E8 and a killed worker: the Service ends the dispatch by its heartbeat
     const here = await scene(t, row.toLowerCase(), { relay: row === 'E7' });
     const { handle } = await started(here.options.taskQueue, stepping());
     assert.equal(handle.workflowId, row.toLowerCase());
-    assert.equal(here.contacts, join(here.root, 'contacts'));
+    checkWriter(row, here, handle);
     const event = historyOf(handle.workflowId, handle.firstExecutionRunId, t.signal);
     const { heartbeat } = await scheduled(event, 'dispatchStep');
     assert.equal(heartbeat, HEARTBEAT.timeout, `${row}: the dispatch was scheduled under the heartbeat timeout decide read`);
