@@ -2138,8 +2138,10 @@ test('each of the two causes dispatches the named role once, with the card in it
     const built = cause.make();
     const failure = await causing(built, cause, options(built));
     // With the pull requests unreadable, the settle of the role cannot read them either, and says so, as after a maker's own escalation.
-    if (name.endsWith('unreadable')) assert.match(messagesOf(failure), /refuses readPullRequests/);
-    else assert.equal(failure, undefined, failure && messagesOf(failure));
+    if (name.endsWith('unreadable')) {
+      assert.ok(failure !== undefined, 'the settle of the role fails');
+      assert.match(messagesOf(failure), /refuses readPullRequests/);
+    } else assert.equal(failure, undefined, failure && messagesOf(failure));
     assert.deepEqual(rolesDispatched(built, 7), [...cause.before, 'pm']);
     assert.equal(await columnOf(built), cause.column);
     assert.ok(!(await boardCard(built)).labels.includes(ESCALATED), 'no escalation label');
