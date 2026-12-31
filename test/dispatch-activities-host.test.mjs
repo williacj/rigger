@@ -149,7 +149,12 @@ async function scene(t, name, { relay: relayed = false, slowKill, holdChanges, f
 /** A worker process over `options`, killed at the test's end, and a reader of what it says. */
 function startWorker(t, options) {
   const child = spawn(process.execPath, [WORKER, JSON.stringify(options)], { stdio: ['pipe', 'pipe', 'inherit'] });
-  t.after(() => { if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL'); });
+  t.after(async () => {
+    if (child.exitCode !== null || child.signalCode !== null) return;
+    const exited = t.joinWorker && once(child, 'exit');
+    child.kill('SIGKILL');
+    if (exited) await exited;
+  });
   const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
   return { child, says: async (line) => assert.equal((await lines.next()).value, line, 'the worker process says where it is') };
 }
@@ -183,11 +188,14 @@ async function goneAt(t, pids) {
 const lastContact = (contacts, by = Infinity) => Math.max(...readFileSync(contacts, 'utf8').split('\n').filter(Boolean).map(Number).filter((at) => at <= by));
 
 /** A run's history, as the Service writes it: `event(attributes, where)` is its first event carrying those attributes of which `where` holds, waited for on the Service's own long poll, or undefined where the run closes without one. */
-function historyOf(workflowId, runId) {
+function historyOf(workflowId, runId, signal) {
   return async (attributes, where = () => true) => {
     let nextPageToken;
     do {
-      const page = await connection.workflowService.getWorkflowExecutionHistory({ namespace, execution: { workflowId, runId }, waitNewEvent: true, nextPageToken });
+      const read = () => connection.workflowService.getWorkflowExecutionHistory({ namespace, execution: { workflowId, runId }, waitNewEvent: true, nextPageToken });
+      signal?.throwIfAborted();
+      const page = signal ? await connection.withAbortSignal(AbortSignal.any([signal]), read) : await read();
+      signal?.throwIfAborted();
       const found = page.history.events.find((each) => each[attributes] && where(each[attributes]));
       if (found) return { ...found[attributes], id: String(found.eventId), at: Number(found.eventTime.seconds) * 1_000 + found.eventTime.nanos / 1e6 };
       nextPageToken = page.nextPageToken;
@@ -210,9 +218,9 @@ async function scheduled(event, name) {
 }
 
 /** Waits `ms` by the Service's own clock: for it to end a run no worker takes, at that run's timeout. */
-async function elapsed(named, ms) {
+async function elapsed(named, ms, signal) {
   const handle = await new Client({ connection, namespace }).workflow.start('inTurn', { taskQueue: `${named}-clock`, workflowId: `${named}-clock`, args: [[]], workflowRunTimeout: ms });
-  assert.ok(await historyOf(handle.workflowId, handle.firstExecutionRunId)('workflowExecutionTimedOutEventAttributes'));
+  assert.ok(await historyOf(handle.workflowId, handle.firstExecutionRunId, signal)('workflowExecutionTimedOutEventAttributes'));
 }
 
 /** Ends the run of `handle` from the CLI, a second client that reaches the dev server directly. */
@@ -355,13 +363,69 @@ async function recordUnreadableAtCancel(t) {
   assert.equal(here.events().some((each) => each.event === 'dispatch.timeout'), false, 'the record unreadable at the cancel: L1 waited for the command\'s timeout');
 }
 
+// Check what the child received, independently of the reader's path.
+function checkWriter(row, here, handle) {
+  const writer = JSON.parse(here.child.spawnargs.at(-1));
+  assert.equal(writer.taskQueue, handle.workflowId, `${row}: writer queue`);
+  assert.equal(writer.contacts, join(here.root, 'contacts'), `${row}: writer contacts`);
+  assert.equal(here.contacts, writer.contacts, `${row}: reader contacts`);
+}
+
+// Each interruption owns its teardown. Drain even the hooks registered by
+// temporaryDirectory during cleanup, retaining failures from every peer.
+async function interruptions(testContext, rows, observe) {
+  const results = await Promise.allSettled(rows.map(async ([row, ...args]) => {
+    const hooks = [];
+    const errors = [];
+    const controller = new AbortController();
+    const scope = {
+      signal: AbortSignal.any([testContext.signal, controller.signal]),
+      after: (hook) => hooks.push(hook),
+      joinWorker: true,
+      cancel: () => controller.abort(),
+    };
+    try {
+      assert.equal(await observe(scope, row, ...args), row);
+    } catch (error) {
+      errors.push(error);
+    }
+    for (const hook of hooks) {
+      try { await hook(); } catch (error) { errors.push(error); }
+    }
+    return { row, errors };
+  }));
+  const failures = results.filter(({ status }) => status === 'rejected').map(({ reason }) => reason);
+  for (const [row] of rows) {
+    const matches = results.filter(({ value }) => value?.row === row);
+    if (matches.length !== 1) failures.push(new Error(`${row}: missing or repeated result`));
+    for (const { value: { errors } } of matches) {
+      if (errors.length) failures.push(new AggregateError(errors, `${row}: ${errors.join(', ')}`));
+    }
+  }
+  if (failures.length) throw new AggregateError(failures, failures.join('\n'));
+}
+
+// A failed clock must interrupt its sibling's Service long poll before
+// the worker and the relay go away.
+async function bothClocks(t, ...clocks) {
+  const results = await Promise.allSettled(clocks.map(async (clock) => {
+    try { return await clock; } catch (error) { t.cancel(); throw error; }
+  }));
+  const errors = results.filter(({ status }) => status === 'rejected').map(({ reason }) => reason);
+  if (errors.length) throw new AggregateError(errors, errors.join(', '));
+  return results[0].value;
+}
+
 // Host reason: wiring; a real worker cut off from the Service by a relay ends its dispatch's real groups by its own reads.
 // Ordinary decision counterpart: test/dispatch-activities.test.mjs :: a dispatch whose reads have not reached the Service for its heartbeat timeout has L1 end its group, and leaves only once the SDK delivers its end.
 // proves R-STATE-50
 test('E3 to E6: a dispatch cut off from the Service, by a relay refusing or holding, whose run is cancelled or terminated, leaves no process of its groups within its bound', SETTLES_WITHIN, async (t) => {
-  for (const [row, cut, how] of [['E3', 'refuse', 'cancel'], ['E4', 'refuse', 'terminate'], ['E5', 'hold', 'cancel'], ['E6', 'hold', 'terminate']]) {
+  await interruptions(t, [['E3', 'refuse', 'cancel'], ['E4', 'refuse', 'terminate'], ['E5', 'hold', 'cancel'], ['E6', 'hold', 'terminate']], async (t, row, cut, how) => {
     const here = await scene(t, `${row.toLowerCase()}-${cut}-${how}`, { relay: true });
-    const { handle, event } = await started(here.options.taskQueue, stepping());
+    const { handle } = await started(here.options.taskQueue, stepping());
+    assert.equal(handle.workflowId, `${row.toLowerCase()}-${cut}-${how}`);
+    checkWriter(row, here, handle);
+    const event = historyOf(handle.workflowId, handle.firstExecutionRunId, t.signal);
     const pids = await ready(t, here.workspace, here.state);
     const cutAt = Date.now();
     here.relay[cut]();
@@ -388,15 +452,19 @@ test('E3 to E6: a dispatch cut off from the Service, by a relay refusing or hold
       assert.ok(await event('activityTaskCompletedEventAttributes', ({ scheduledEventId }) => String(scheduledEventId) === id), `${row}: group ending ran`);
       assert.ok(await event('workflowExecutionCanceledEventAttributes'), `${row}: and the run closed cancelled`);
     }
-  }
+    return row;
+  });
 });
 
 // Host reason: a real deadline; the Service's heartbeat timeout ends a dispatch its worker cannot reach, stops or loses.
 // Ordinary decision counterpart: test/dispatch-activities.test.mjs :: each Dispatch activity is scheduled with one attempt and a cancellation that waits for it, a dispatch under the heartbeat timeout `decide` read and a start-to-close past its step's or role's, and group ending under a start-to-close past 60 seconds alone.
 test('E7, E8 and a killed worker: the Service ends the dispatch by its heartbeat timeout no later than that timeout, the interval and 60 seconds after its last contact, and the worker that comes back leaves no process of its groups within its bound', SETTLES_WITHIN, async (t) => {
-  for (const row of ['E7', 'E8']) {
+  await interruptions(t, [['E7'], ['E8']], async (t, row) => {
     const here = await scene(t, row.toLowerCase(), { relay: row === 'E7' });
-    const { event } = await started(here.options.taskQueue, stepping());
+    const { handle } = await started(here.options.taskQueue, stepping());
+    assert.equal(handle.workflowId, row.toLowerCase());
+    checkWriter(row, here, handle);
+    const event = historyOf(handle.workflowId, handle.firstExecutionRunId, t.signal);
     const { heartbeat } = await scheduled(event, 'dispatchStep');
     assert.equal(heartbeat, HEARTBEAT.timeout, `${row}: the dispatch was scheduled under the heartbeat timeout decide read`);
     const pids = await ready(t, here.workspace, here.state);
@@ -411,10 +479,10 @@ test('E7, E8 and a killed worker: the Service ends the dispatch by its heartbeat
     // Time the interruption from the established cut or stop, independently
     // of the dispatch's earlier last contact. Both Service events must arrive.
     const interrupted = performance.now();
-    const [contact] = await Promise.all([
+    const contact = await bothClocks(t,
       endedByHeartbeat(row, event, here.contacts, at),
-      elapsed(row.toLowerCase(), HEARTBEAT.timeout),
-    ]);
+      elapsed(row.toLowerCase(), HEARTBEAT.timeout, t.signal),
+    );
     assert.ok(performance.now() - interrupted > HEARTBEAT.timeout, `${row}: interruption must outlast the heartbeat timeout`);
     const back = Date.now();
     if (row === 'E7') {
@@ -431,7 +499,8 @@ test('E7, E8 and a killed worker: the Service ends the dispatch by its heartbeat
     const gone = await goneAt(t, Object.values(pids));
     if (row === 'E7') measured(row, gone - contact, HEARTBEAT.timeout + HEARTBEAT.interval + ENDING);
     else measured(row, gone - back, HEARTBEAT.interval + ENDING);
-  }
+    return row;
+  });
   // The killed worker's row observes the first attempt the second-attempt test observes, and starts none of its own.
   const killed = await firstAttemptKilled(t);
   assert.equal((await scheduled(killed.event, 'dispatchStep')).heartbeat, HEARTBEAT.timeout, 'SIGKILL: the dispatch was scheduled under the heartbeat timeout decide read');
