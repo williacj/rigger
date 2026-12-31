@@ -345,7 +345,7 @@ export function columnChanges({
     const evidence = {
       category: next.category, reason: next.reason, raiser: next.raiser ?? 'loop',
       ...(next.item === undefined ? {} : { item: next.item }),
-      ...Object.fromEntries(['class', 'pull', 'head', 'line', 'workspace', 'tip', 'tipUnread', 'destination', 'reads', 'elapsedMs'].filter((key) => next[key] !== undefined).map((key) => [key, next[key]])),
+      ...Object.fromEntries(['class', 'pull', 'head', 'line', 'workspace', 'tip', 'tipUnread', 'destination', 'route', 'reads', 'elapsedMs'].filter((key) => next[key] !== undefined).map((key) => [key, next[key]])),
     };
     try {
       sink.emitter({ layer: 'L2', card: card.number, dispatch: next.dispatch ?? null }).emit('review.escalate', evidence);
@@ -609,8 +609,11 @@ export function columnChanges({
       }
       if (outcome.status === 'rejected') return undefined;
       const reading = roleReads(card.number, dispatch);
-      const comments = await reading.readIssueComments(card.number);
-      const note = makerNote(comments, dispatch, acceptanceItems(card.body ?? '').length);
+      const [said] = await Promise.allSettled([reading.readIssueComments(card.number)]);
+      if (said.status === 'rejected' && said.reason?.code === EVENT_REFUSED) throw said.reason;
+      // Unread comments may hold the role's note, so the owner is told, whatever the role's exit (`R-ESCALATE-24`).
+      const note = said.status === 'rejected' ? { category: 'ambiguous', reason: `role ${next.destination} exited ${outcome.value.exit}, and its card's issue comments could not be read, so any escalation note it left there is not given here: ${said.reason.message}`, dispatch }
+        : makerNote(said.value, dispatch, acceptanceItems(card.body ?? '').length);
       const ended = note ?? (outcome.value.exit === 0 ? undefined : { category: 'ambiguous', reason: `role ${next.destination} exited ${outcome.value.exit}`, dispatch });
       const [read] = await Promise.allSettled([pullRequestsFrom(card.number, next.line ?? topicFor(topic, card.number), reading, false)]);
       // A role's note or failed exit goes to the owner though the pull requests cannot be read (`R-ESCALATE-21`), but never past a refused record (`R-RECORD-9`).
@@ -902,8 +905,11 @@ function deliveredNothing(card, line, held, { dispatch, tip, tipUnread, workspac
   return { ...answer, destination: escalationDestination({ ...answer, ...route() }) };
 }
 
-/** A role's unresolved card always returns through L2's one destination function as loop-raised, carrying neither cause, so to the owner. */
+/**
+ * A role's unresolved card always returns through L2's one destination function as loop-raised, carrying neither cause, so to the owner.
+ * `route` keeps the role `next` was for, by which a later start finishes the escalation in Review.
+ */
 function ownerEscalation({ loopCause, ...next }, fields) {
-  const answer = { ...next, ...fields, action: 'escalate', raiser: 'loop' };
+  const answer = { ...next, ...fields, action: 'escalate', raiser: 'loop', route: next.destination };
   return { ...answer, destination: escalationDestination(answer) };
 }

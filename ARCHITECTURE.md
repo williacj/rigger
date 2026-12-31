@@ -3083,8 +3083,9 @@ says. L2 takes the newest `review.escalate` and answers in this order:
    follows it. That one L2 escalates to the owner, because a pull starts no escalation role.
 3. Where no `transition` with cause `escalated` follows it, its comment or its move did not land.
    L2 escalates a card in Coding or Owner again. It escalates a card in Review again only for a
-   judge that failed twice. An escalation of a card in Coding for the forge's hold on its line of
-   work is answered afresh instead, because each pull reads the forge again.
+   judge that failed twice, or where the escalation's `route` names a role. An escalation of a card
+   in Coding for the forge's hold on its line of work is answered afresh instead, because each pull
+   reads the forge again.
 4. Where that `transition` follows it, only the label is in doubt, and the event record does not
    show it. L2 reads the issue's timeline, whatever its next action. Where a change of the label
    follows that escalation's comment, the escalation landed. Where none does, L2 escalates the card
@@ -3633,11 +3634,14 @@ the pull request and on what the forge holds of the card's line of work:
   `R-WORK-55` refuses the next attempt's start from the beginning, and `R-ESCALATE-12` sends the
   card to the owner.
 
-Two other ends of the role's dispatch escalate the card. L2 answers each with raiser `loop`, so
+Three other ends of the role's dispatch escalate the card. L2 answers each with raiser `loop`, so
 `R-ESCALATE-15` sends it to the owner:
 
 - **A note under the role's dispatch id** (`R-ESCALATE-24`). L2 keeps the note's category.
 - **A non-zero exit** (`R-ESCALATE-25`). L2 answers it as `ambiguous`.
+- **Issue comments Rigger cannot read, whatever the exit.** They may hold a note
+  (`R-ESCALATE-24`), so L2 answers `ambiguous`, giving the exit code and the failed read. A read that
+  failed because its event was refused stops the settle instead (`R-RECORD-9`).
 
 While L2 reads a continuing attempt's pull request at a head other than the tip L1 read, L3 has L2
 read it again under the same claim and slot, until the bound `R-WORK-58` sets has passed. Every wait for the forge to show a write runs this way:
@@ -5031,11 +5035,12 @@ absent. L2 reads it to count a maker for `R-LOOP-40`, and to finish a comment or
 land.
 
 **`review.escalate`.** Beside the fields "Escalation rate, and why" reads, `review.escalate`
-carries one more:
+carries two more:
 
 | Field | What it holds | Absent from the line |
 |---|---|---|
 | `class` | The class L2 gave the failure the escalation follows: `environment` or `card-local` | Where L2 raised the escalation from no failure it classed as not the work's, as for a maker's note or a judge's verdict |
+| `route` | The role L2 had routed the escalation to before sending it to the owner | Where L2 had routed it to no role, and on a retry after a refused routing comment |
 
 L2 records `class` at each of these sites, and at no other:
 
@@ -5632,13 +5637,13 @@ CLI and config row.
 |---|---|
 | L0 | 4,220 |
 | L1 | 2,120 |
-| L2 | 2,415 |
+| L2 | 2,420 |
 | The gate | 50 |
 | L3 | 3,300 |
 | L5 | 530 |
 | L6 | 0 |
 | CLI and config | 3,190 |
-| **Package** | **15,825** |
+| **Package** | **15,830** |
 
 The re-platform moves 250 lines to L0, for the Temporal adapter, and 300 to L3, for the workflows,
 the activities and the workers. Both come from L6's row, which no code spends yet. The sizes of the
@@ -5713,10 +5718,12 @@ lines at the merge base and 3,271 at the head, and `src/workflow/` without `gate
 both. Each row is the lesser of its row at the merge base and the smallest multiple of ten not below
 the layer's count at the head.
 
-Sending two loop-raised ambiguities to a role (#1802) raises L2's row and L3's by 20 each, and the
-package total by 40. The sizes are judgments. Their premise is the architect's sketch of that card,
+Sending two loop-raised ambiguities to a role (#1802) raises L2's row by 25 and L3's by 20, and the
+package total by 45. The sizes are judgments. Their premise is the architect's sketch of that card,
 measured with `npm run budget:package` on 2026-12-30 over `main` at `f46a198a`. It took L2 from 2,366
-lines to 2,378 and L3 from 3,149 to 3,157, and added none to any other row.
+lines to 2,378 and L3 from 3,149 to 3,157, and added none to any other row. The last 5 of L2's rise
+are for keeping a role's answer for the owner where the forge refuses a call. The architect's sketch
+of that, on 2026-12-31, added 3 lines to L2.
 
 #2056 deletes v0's path for a card's work, which the card workflow replaces. Its pull request lowers
 L3's row and the package total by the production lines it takes out of `src/scheduling/`, less those it

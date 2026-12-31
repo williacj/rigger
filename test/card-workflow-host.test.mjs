@@ -1965,8 +1965,9 @@ test('R1: the role an escalation is routed to, exiting non-zero after its provid
     const texts = statusTexts(here);
     assert.equal(texts.length, 1, `R1: notice given of the saved hold, the read failing after it:\n${traceOf(events)}`);
     assert.ok(texts[0].includes(rigger.roles.pm.provider) && texts[0].includes(RESETS), `R1: naming the provider and the reset time: ${texts[0]}`);
-    assert.equal(result.status, 'rejected', 'R1: the claim\'s run reports the read failed');
-    assert.equal(failedWith(result), 'activity-failed', `R1: as the settle's failed step: ${result.reason?.cause?.message}`);
+    assert.equal(result.status, 'fulfilled', `R1: the run returned:\n${traceOf(events)}`);
+    settled(here, events, 'R1');
+    assert.match(here.record('review.escalate').at(-1).reason, /^role pm exited 1, and its card's issue comments could not be read/, 'R1: the owner told of the exit and the failed read');
   });
   await t.test('the closer saved, its admission.close record refused', async (t) => {
     const here = await limited(t, 'r1-unrecorded', { refuses: [{ event: 'admission.close', times: 1 }] });

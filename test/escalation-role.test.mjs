@@ -110,14 +110,17 @@ test('a role exiting non-zero goes to the owner as a loop ambiguity without movi
   assert.deepEqual(here.fake.writes(), []);
 });
 
-// The break: the settle goes on past a pull-request read whose event the sink refused, so the refusal that halts Rigger is lost; or it answers a role that exited 0 with no note though that read failed.
+// The break: the settle goes on past a read whose event the sink refused, so the refusal that halts Rigger is lost; or it answers a role that exited 0 with no note though its pull requests could not be read.
 // proves R-RECORD-9
-test('a pull-request read that fails fails the settle of a role that exited 0 with no note, and of any role where the event sink refused the read\'s record', async () => {
+test('a role\'s settle fails where the event sink refused the record of its comments read or its pull-request read, whatever the role\'s exit, and where the forge refused the pull-request read of a role that exited 0 with no note', async () => {
   const here = await escalationWorld({ pull: true });
   const refusal = Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'EVENT_REFUSED' });
-  for (const [exit, failure] of [[0, new Error('the forge refuses the read')], [0, refusal], [7, refusal]]) {
-    const l2 = columnChanges({ config: here.settings, sink: here.sink, items: here.fake.operations, repositoryWrites: here.repository, roleReads: () => ({ ...here.repository.operations, readPullRequests: async () => { throw failure; } }) });
-    await assert.rejects(l2.roleSettled(here.card, here.next, { status: 'fulfilled', value: { exit } }, { dispatch: DISPATCH }), ({ cause }) => cause === failure, `exit ${exit}, ${failure.message}`);
+  for (const [read, exit, failure] of [
+    ['readIssueComments', 0, refusal], ['readIssueComments', 7, refusal],
+    ['readPullRequests', 0, refusal], ['readPullRequests', 7, refusal], ['readPullRequests', 0, new Error('the forge refuses the read')],
+  ]) {
+    const l2 = columnChanges({ config: here.settings, sink: here.sink, items: here.fake.operations, repositoryWrites: here.repository, roleReads: () => ({ ...here.repository.operations, [read]: async () => { throw failure; } }) });
+    await assert.rejects(l2.roleSettled(here.card, here.next, { status: 'fulfilled', value: { exit } }, { dispatch: DISPATCH }), (thrown) => thrown === failure || thrown.cause === failure, `${read}, exit ${exit}, ${failure.message}`);
   }
   assert.deepEqual(here.fake.writes(), []);
 });

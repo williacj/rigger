@@ -291,7 +291,7 @@ function judgeFailure(escalation, before) {
 const forLineHeld = ({ raiser, class: kind, line, reason }) => raiser === 'loop' && kind === 'card-local' && line !== undefined && String(reason).startsWith('the forge holds ');
 
 /** The fields of a recorded escalation a retry of it carries, beside its destination, the owner. */
-const REPEATED = ['category', 'reason', 'raiser', 'class', 'item', 'pull', 'head', 'line', 'workspace', 'tip', 'tipUnread', 'reads', 'elapsedMs', 'dispatch'];
+const REPEATED = ['category', 'reason', 'raiser', 'class', 'item', 'pull', 'head', 'line', 'workspace', 'tip', 'tipUnread', 'route', 'reads', 'elapsedMs', 'dispatch'];
 
 /**
  * What `events`, a card's events in the record, show of its newest escalation, the card carrying no
@@ -299,7 +299,8 @@ const REPEATED = ['category', 'reason', 'raiser', 'class', 'item', 'pull', 'head
  * escalation"): `{ retry }`, the answer that escalates it again, where it is unfinished; `{ retry,
  * labelUnread: true }` where only its label is in doubt, which the issue's timeline decides;
  * `judgeFailure` beside `retry` where a Review card's is a judge-failure one; and nothing where
- * it is finished, gone past, or answered afresh.
+ * it is finished, gone past, or answered afresh, or is a Review card's that is no judge-failure one
+ * and whose `route` names no role.
  */
 export function pendingEscalation(events, stage) {
   const at = events.findLastIndex((event) => event.layer === 'L2' && event.event === 'review.escalate');
@@ -312,7 +313,8 @@ export function pendingEscalation(events, stage) {
     return since.some((event) => event.layer === 'L2' && event.event === 'escalation.route-refused') ? { retry } : undefined;
   }
   if (since.some((event) => event.layer === 'L2' && event.event === 'transition' && event.cause === 'escalated')) return { retry, labelUnread: true };
-  if (stage === 'review') return judgeFailure(escalation, events.slice(0, at)) ? { retry, judgeFailure: true } : undefined;
+  if (stage === 'review' && judgeFailure(escalation, events.slice(0, at))) return { retry, judgeFailure: true };
+  if (stage === 'review') return retry.route === undefined ? undefined : { retry };
   return stage === 'coding' && forLineHeld(escalation) ? undefined : { retry };
 }
 
