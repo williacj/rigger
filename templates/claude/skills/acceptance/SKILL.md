@@ -74,6 +74,9 @@ open-ended input: each round of judges can find another case.
 compatibility or another threshold, name the value and how it is measured. Never invent a number
 to look precise — derive it from the card, or from a source you cite.
 
+**List the breaks the card's tests must catch.** A break they miss blocks only where the card lists
+it (code-review skill, "What blocks").
+
 **Say what done means, never how to do it.** The maker chooses the mechanism. An item that names
 one bars a better route and is not a statement about done.
 
@@ -141,13 +144,16 @@ test of the invariant it broke, where one exists, and otherwise as one test of t
 
 **Split work into cards.** An acceptance holds at most 30 items, as `R-CARD-12` counts them;
 split work needing more into cards judged separately, mapping every part to an acceptance item,
-not merely a title or description.
+not merely a title or description. Aim for about 12.
 
 **Name dependencies.** In the dependent card, name the prerequisite card and its required result.
 Its acceptance covers its own work.
 
 **Cover every axis.** Satisfying one axis leaves others unchecked: commands can exit zero yet
 write to the wrong path. Give each axis the card varies on its own item (`R-CARD-2`).
+
+**Once a maker starts, only narrow it.** Work it missed gets its own card, and this card's request
+narrows to match.
 
 **Changing it after admission is expensive, and it stays yours.** Only its author changes an
 acceptance after admission, never the maker it is judged against (`R-CARD-5`), and every change
@@ -205,8 +211,7 @@ Justify exclusions and equivalences with evidence for independent review, not la
 unrelated axes and unbounded external states. Bound absolutes by the map and scope edge.
 
 Observe fixture readiness before timing behaviour that assumes it; time startup when it
-belongs to the contract. The `tdd` skill gives procedures; "Have it attacked before dispatch"
-governs independent review.
+belongs to the contract. The `tdd` skill gives procedures.
 
 ## What is checked, and what is not
 
@@ -216,8 +221,7 @@ counts, by name and reason (`R-CARD-7`), or one whose counted items only restate
 
 So the bar being right is yours. `D2`'s notes say what that buys and what it does not: no check
 proves an acceptance adequate, and a green marker is never a warranty that the card asked for
-the right things. A judge rules on whether the acceptance covered what the card asked, and
-returns the card to you with the reason rather than rewriting it (`R-LOOP-6`).
+the right things.
 
 ## Have it attacked before dispatch
 
@@ -254,28 +258,6 @@ You revise the acceptance before any maker starts. This review is part of filing
 
 ## Before you file
 
-1. Did you start from the outcome, the proof, the constraints and the failure states that apply?
-2. Did you write every citation as `AGENTS.md`, "Documents own their facts", requires?
-3. Can a judge rule on each item without asking you (`R-CARD-2`)?
-4. Is each one condition (`R-CARD-2`)?
-5. Does each stand on its own?
-6. Does each name the concrete thing that would prove it false?
-7. Does each say what done means rather than how to reach it?
-8. Where an item lists instances of a class, does it ask for the positive check instead?
-9. Where the card turns on a threshold, is the value named and its source cited?
-10. Does the set cover everything this card is asking for (`R-CARD-10`, `R-CARD-42`)?
-11. Does the set name every axis this card varies on, rather than exhausting one of them?
-12. For a spike: does it describe a complete answer rather than the answer (`R-CARD-9`)?
-13. When splitting work, is each part mapped to an acceptance item?
-14. Are each dependency's card and required result named?
-15. Must a maker state an outside-system action before acting if undo is unclear?
-16. Does each algorithmic claim have controlled proof and each external contract retain host proof?
-17. Does each external boundary have a finite contract-state map naming each cell's proof and
-    evidence for exclusions or equivalences?
-18. Does every absolute stay within that map and its stated scope edge?
-19. Did the second agent chosen under "Have it attacked before dispatch" review for missing cells
-    and unbounded absolutes, and did you revise before dispatch?
-20. Did you name each test fault class the card fixes (`R-CARD-44`)?
-21. Where the repository defines them, before maker edits, did `npm run check:card` read the draft
-    body, and `npm run preflight -- --body-file <body-file>` run in a clean checkout with
-    origin/main and a merge base? Resolve or report failures before maker admission.
+Check the draft against every section above. Where the repository defines them, before maker edits,
+run `npm run check:card` on the draft body, and `npm run preflight -- --body-file <body-file>` in a
+clean checkout with origin/main and a merge base. Resolve or report failures before maker admission.

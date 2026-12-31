@@ -94,6 +94,12 @@ const madeOf = (failure) => {
   }
 };
 
+/**
+ * Each step a limit's reset left undone of `notice.close`'s answer, its `left` and `unread`, as L3
+ * records a failed notice's step: the listing of the labelled issues, then each issue left open.
+ */
+export const closeFailures = ({ left = [], unread }) => [...(unread === undefined ? [] : [{ step: `read the open issues labelled ${FIXED_LABELS.status}`, why: unread }]), ...left.map(({ issue, why }) => ({ issue, why, step: issue === undefined ? 'close the status issues' : `close the status issue #${issue}` }))];
+
 /** The hold's id the body or comment `text` names, or null where it names none. */
 export const holdOf = (text) => /^Hold: `([0-9a-z]+)`$/m.exec(String(text ?? ''))?.[1] ?? null;
 
