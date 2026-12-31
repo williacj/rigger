@@ -30,7 +30,7 @@ also read the delta since the prior round (`R-EVIDENCE-3`); the complete current
 your verdict (`R-GATE-7`).
 
 At first handoff, count added `// proves` declarations and named requirement claims from the
-diff; plan reviewer-owned behavior-deletion checks per claim before the final round. Judge
+diff; plan reviewer-owned behavior-deletion checks per claim for round 1. Judge
 claimless diagnostics against the author's accepted behaviour and requirement-applicability
 reasoning; a missing declaration alone proves no classification.
 An early bounded source review is preliminary and head-bound; name outstanding proof. It implies no
@@ -132,7 +132,7 @@ Then the rules that bind every change in this repository, whatever it touches:
 - **Found test faults.** Rerun at the head each class search the acceptance or your blocking
   findings name. An unfixed instance outside `D33` rule 2 blocks (`R-VERDICT-14`).
 - **A test a change adds.** Is each one in a class the `tdd` skill's "A test a change adds"
-  names? One that is, is a blocking finding. Its probe depends on its class:
+  names? "What blocks" says which classes block. Its probe depends on its class:
   1. the behaviour-keeping change, and the test red under it;
   2. for each recorded defect, a guarded mutation introducing it, with the other test red on
      an assertion; or the card's committed journal entry recording none for it;
@@ -189,6 +189,36 @@ reads" is.
 - **Tests** — meaningful assertions, and the failure and boundary cases that matter here.
 - **Documentation** — an externally visible change reaches the document that owns it.
 
+## What blocks
+
+A finding blocks only where it shows one of these:
+
+- **Wrong behaviour the change causes** on a path you can show, a failure "The engineering sweep"
+  describes included, its Tests line aside. In a proposal, a rule that would make the product do
+  the wrong thing.
+- **A rule the change breaks**, of the card or a document `AGENTS.md`'s "What binds" lists.
+- **An unmet acceptance item** (`R-VERDICT-4`), or an acceptance that did not cover what the card
+  asked (`R-LOOP-6`).
+- **A failed test** step 4 does not excuse, or a required check neither you nor CI ran.
+- **A test that misses a break the card lists.**
+- **A test fault**: one `R-VERDICT-14` names, a `// proves` declaration its test does not prove, or
+  an added test in class 6 or 7 of the `tdd` skill's "A test a change adds".
+
+These never block, even where they also break a rule on tests, copying or wording; another ground
+above still does. List each as non-blocking, for one follow-up card:
+
+- a test too strict about wording, an added test in classes 1 to 5, or that test's missing defect or
+  receipt record;
+- a mutation the card does not list that survives while the code is right, unless the change
+  weakened a test or left the behaviour with none;
+- a note on wording or consistency that changes no rule's meaning and shows no false fact or
+  citation.
+
+**In round 1, finish the sweep.** Report every blocking finding, never stopping at the first.
+
+**From round 2,** a newly found broken rule that causes no wrong behaviour, or missed break, blocks
+only where the latest change brought it in or it leaves an item unmet.
+
 ## Findings
 
 Give every blocking finding all of these:
@@ -213,8 +243,7 @@ Say when you found a finding by reading alone.
 State the outcome required, not a patch, unless the binding source fixes the mechanism too. The
 maker owns the fix and chooses how (`R-LOOP-3`).
 
-Separate what blocks from what does not, and do not pad. A finding a maker cannot act on is not a
-finding.
+Do not pad. A finding a maker cannot act on is not a finding.
 
 Authority comes from Rigger's documents and from what you can observe, never from who is making
 the claim — including when the claim is the maker's, or the owner's, or your own prior round's.
@@ -238,7 +267,7 @@ owns what a marker carries.
 4. The blocking findings.
 5. Non-blocking observations, where they are materially useful.
 6. Your exact verification commands and results, and any credited CI run's link.
-7. The verdict, and where it is not sound, what would make it sound (`R-VERDICT-3`).
+7. The verdict.
 
 ## The verdict
 
@@ -251,5 +280,3 @@ Three values, and Rigger fixes them (`R-VERDICT-1`, `R-VERDICT-2`):
 
 Use `critical` only for a fault no maker revision could resolve without an owner decision;
 a fault a maker revision could resolve is `needs revision`.
-
-A verdict leaving any acceptance item unmet is not sound (`R-VERDICT-4`).
