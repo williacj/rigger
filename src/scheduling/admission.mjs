@@ -14,10 +14,10 @@ const ID = /^[0-9a-z]+$/;
 
 /**
  * A closer's name, by its kind; a hold's may carry the number after `after-`, 0 for a repository
- * that held no issue or pull request, or the positive number after `issue-`.
+ * that held no issue or pull request, or the positive number after `issue-` or `beside-`.
  */
 const OWNER = /^owner-([0-9a-z]+)\.json$/;
-const HOLD = /^hold-([0-9a-z]+)(?:-after-(0|[1-9][0-9]*)|-issue-([1-9][0-9]*))?\.json$/;
+const HOLD = /^hold-([0-9a-z]+)(?:-after-(0|[1-9][0-9]*)|-(issue|beside)-([1-9][0-9]*))?\.json$/;
 
 /** The admission directory inside state directory `directory`. */
 export const admissionPath = (directory) => join(directory, 'admission');
@@ -37,14 +37,15 @@ const randomId = () => randomBytes(16).toString('hex');
 
 /**
  * What a closer's name says of it, or undefined where the name is of no closer form. A hold's
- * number is the string of digits its name writes, so a number of any length reads back exactly.
+ * number is the string of digits its name writes, so a number of any length reads back exactly; a
+ * `beside-` name also says `beside`, that the notices of the other holds naming its issue stand for its own.
  */
 function parseName(name) {
   const owner = OWNER.exec(name);
   if (owner) return { kind: 'owner', id: owner[1] };
   const hold = HOLD.exec(name);
   if (!hold) return undefined;
-  return { kind: 'hold', id: hold[1], ...(hold[2] !== undefined && { after: hold[2] }), ...(hold[3] !== undefined && { issue: hold[3] }) };
+  return { kind: 'hold', id: hold[1], ...(hold[2] !== undefined && { after: hold[2] }), ...(hold[4] !== undefined && { issue: hold[4] }), ...(hold[3] === 'beside' && { beside: true }) };
 }
 
 /** The first wait for a trial after a usage limit with no reset time, and the longest (`R-SCHED-181`). */
@@ -71,29 +72,48 @@ const isCloser = (content) => isContent(content) && (content.limit === undefined
 export const heldAs = (card, limit) => `${card}:${limit === undefined ? 'failures' : 'limit'}`;
 
 /**
- * Whether `closer` is a trial's refused dispatch after another of its provider's among `closers`,
- * whose notice then links it to the status issue without a comment (`R-SCHED-176`).
+ * Whether `closer` doubles its provider's wait among `closers` (`R-SCHED-181`): a trial's refusal
+ * with no reset time, after an earlier closer of its provider's with none, so the earliest never does.
  */
-export const refusedAgain = ({ id, time, limit }, closers) => limit?.trial === true
-  && closers.some((other) => other.id !== id && other.limit?.trial && other.limit.provider === limit.provider && other.time <= time);
+const doubles = ({ id, time, limit }, closers) => limit?.trial === true && limit.resetsAt === undefined
+  && closers.some((other) => other.id !== id && other.limit?.provider === limit.provider && other.limit.resetsAt === undefined && other.time <= time);
+
+/**
+ * Whether `closer` is a trial's refusal that doubles the wait after another among `closers` that
+ * did, whose notice then links it to the status issue without a comment (`R-SCHED-176`).
+ */
+export const refusedAgain = (closer, closers) => doubles(closer, closers)
+  && closers.some((other) => other.id !== closer.id && other.time <= closer.time && doubles(other, closers));
+
+/** When the wait of `its`, one provider's closers with no reset time, has run: an hour, doubled for each that doubles it, never more than 24 hours, from the latest. */
+const waited = (its) => Math.max(...its.map(({ time }) => time)) + Math.min(HOUR * 2 ** its.filter((closer) => doubles(closer, its)).length, LONGEST);
+
+/**
+ * When the trial card a trial's refusal `closer` with a reset time leaves is due among `closers`
+ * (`R-SCHED-177`): the latest of that time, each other reset time, and each provider's wait. Undefined
+ * for any other closer, and where no limit with no reset time is left to hold admission past them.
+ */
+export function trialAt(closer, closers) {
+  const others = closers.filter(({ id }) => id !== closer.id);
+  const undated = others.filter(({ limit }) => limit?.resetsAt === undefined);
+  if (closer.limit?.trial !== true || closer.limit.resetsAt === undefined || undated.length === 0 || undated.some(({ limit }) => limit === undefined)) return undefined;
+  const ends = [closer, ...others].filter(({ limit }) => limit.resetsAt !== undefined).map(({ limit }) => Date.parse(limit.resetsAt));
+  for (const provider of new Set(undated.map(({ limit }) => limit.provider))) ends.push(waited(undated.filter(({ limit }) => limit.provider === provider)));
+  return new Date(Math.max(...ends)).toISOString();
+}
 
 /**
  * What admission's `closers` answer at `time` after a usage limit ("Admission after a usage limit"):
  * `reset`, each limit's closer whose reset time has passed; and `due`, whether a trial is, every
- * closer left being a limit's with no reset time and each provider's wait having run. A provider's
- * wait is an hour, doubled for each of its closers a trial's dispatch met, and never more than 24
- * hours, from its latest closer. `providers` names those providers.
+ * closer left being a limit's with no reset time and each provider's wait having run, as `waited`
+ * gives it. `providers` names those providers.
  */
 export function limitsAt(closers, time) {
   const reset = closers.filter(({ limit }) => limit?.resetsAt !== undefined && time >= Date.parse(limit.resetsAt));
   const left = closers.filter((closer) => !reset.includes(closer));
   const providers = [...new Set(left.map(({ limit }) => limit?.provider))];
   if (left.length === 0 || left.some(({ limit }) => limit === undefined || limit.resetsAt !== undefined)) return { reset, due: false, providers };
-  const due = providers.every((provider) => {
-    const its = left.filter(({ limit }) => limit.provider === provider);
-    const wait = Math.min(HOUR * 2 ** its.filter(({ limit }) => limit.trial).length, LONGEST);
-    return time >= Math.max(...its.map((closer) => closer.time)) + wait;
-  });
+  const due = providers.every((provider) => time >= waited(left.filter(({ limit }) => limit.provider === provider)));
   return { reset, due, providers };
 }
 
@@ -351,13 +371,13 @@ export function admission({ directory, run, now, sink, ids = randomId, fs = node
 
   /**
    * Renames the hold closer `name` to attach where its notice can be, as L2's notice answered:
-   * `rename` is `after` or `issue`, and `number` the number the new name carries beside the hold's
+   * `rename` is `after`, `issue` or `beside`, and `number` the number the new name carries beside the hold's
    * id, which may be 0 after `after` alone. Answers `{ name }`, the new name, and records one `admission.rename` event; or `{ gone }`
    * where the closer was gone, recording nothing.
    */
   function rename(name, { rename: to, number }) {
     const named = parseName(name);
-    if (named?.kind !== 'hold' || !['after', 'issue'].includes(to) || !Number.isSafeInteger(number) || number < (to === 'after' ? 0 : 1)) {
+    if (named?.kind !== 'hold' || !['after', 'issue', 'beside'].includes(to) || !Number.isSafeInteger(number) || number < (to === 'after' ? 0 : 1)) {
       throw new Error(`admission renames only a hold closer to after or issue a number, not ${JSON.stringify(name)} to ${JSON.stringify({ to, number })}`);
     }
     const renamed = `hold-${named.id}-${to}-${number}.json`;

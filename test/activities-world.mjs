@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import rigger from '../rigger.config.mjs';
 import { openSink, readEvents, streamPath } from '../src/observation/sink.mjs';
 import { activities, configNames, dispatchActivities } from '../src/scheduling/activities.mjs';
-import { admission as admissionOver } from '../src/scheduling/admission.mjs';
+import { admission as admissionOver, trialAt } from '../src/scheduling/admission.mjs';
 import { repositoryReads } from '../src/substrate/forge/read.mjs';
 import { readSide } from '../src/substrate/forge/read.mjs';
 import { factsCall } from '../src/workflow/facts.mjs';
@@ -124,3 +124,34 @@ export const noticeQueue = (admission = '/state/admission') => ({
   },
   close: ({ issues, notice }) => notice(issues),
 });
+
+/**
+ * The engine's queue of L2's notice calls over the admission handle `handle()` answers, as `notify`
+ * and `follow` in `src/scheduling/loop.mjs` drive them: each rename a call asks for is made through
+ * that handle, and its outcome handed back. A hold's call is handed its closer; a follow of issue
+ * `issue` is handed the closer naming it, the state `open`, the ids of the other closers naming it
+ * and `trialAt`, and its closer is removed where L2 answers the notice closed for it.
+ */
+export const sharedQueue = (handle, admission = '/state/admission') => {
+  const driven = async (closer, steps) => {
+    let { name } = closer;
+    let step = await steps.next();
+    while (!step.done) {
+      const [outcome] = await Promise.allSettled([(async () => handle().rename(name, step.value))()]);
+      if (outcome.status === 'fulfilled') ({ name } = outcome.value);
+      step = await steps.next(outcome);
+    }
+    if (step.value?.closed) await handle().open(name, { issue: step.value.issue });
+    return step.value;
+  };
+  return {
+    hold: ({ answer, closer, notice }) => driven(closer, notice({ closer, others: [], hold: answer, admission })),
+    follow: ({ issue, notice }) => {
+      const listed = handle().read().closers ?? [];
+      const closer = listed.find((each) => each.issue === String(issue));
+      const beside = listed.filter((each) => each.issue === closer.issue && each.id !== closer.id).map(({ id }) => id);
+      return driven(closer, notice({ closer, others: [], state: 'open', beside, trialAt: trialAt(closer, listed) }));
+    },
+    close: ({ issues, notice }) => notice(issues),
+  };
+};

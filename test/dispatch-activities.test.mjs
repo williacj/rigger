@@ -24,6 +24,9 @@ import { runUntilStopped } from '../src/substrate/process.mjs';
 import { NOT_STARTED } from '../src/substrate/process.mjs';
 import { activitiesWorld, CARD, NOW } from './activities-world.mjs';
 import { noticeQueue } from './activities-world.mjs';
+import { sharedQueue } from './activities-world.mjs';
+import { recordEvent } from './fake-repository.mjs';
+import { limitsAt } from '../src/scheduling/admission.mjs';
 import { fsWith, moduleOver, recordingSink, seed, stateOf } from './admission-world.mjs';
 import { manualClock } from './clock-report-world.mjs';
 import { trackerWorld, turn } from './process-fixtures.mjs';
@@ -1317,5 +1320,114 @@ test('a maker\'s and a judge\'s settle of a dispatch that met the limit again ma
     assert.equal(state, 'closed');
     assert.deepEqual(closers.map(({ limit }) => limit).sort((a, b) => (a.trial ? 1 : 0) - (b.trial ? 1 : 0)).at(-1), { provider: 'claude', ...(resetsAt && { resetsAt }), ...(trial && { trial: true }) });
     assert.equal(scene.admission.trial(), undefined, 'no trial is held');
+  });
+});
+
+// Card #2213: what a settle of a trial's refusal answers on one admission handle shared with the
+// engine, whose queue of notice calls makes each rename through it and follows the status issue.
+
+/** A later reset time than `RESETS`, as a second refusal gives it once the first has passed. */
+const RESETS_LATER = '2026-12-25T23:00:00.000Z';
+
+/** The status issue, opened at an earlier hold, and closed and reopened by the owner since where `reopened` is set. */
+const statusIssue = (reopened) => ({ ...STATUS_ISSUE, ...(reopened && { events: [{ kind: 'closed', actor: 'the-owner' }, { kind: 'reopened', actor: 'the-owner' }] }) });
+
+/** Whether `args`, a forge call's, posts a comment on the status issue. */
+const commenting = (args) => args.includes(`repos/williacj/rigger/issues/${STATUS_ISSUE.number}/comments`);
+
+/**
+ * `trialScene` for `judges` and `role`, its trial's dispatch ending as `end`, with the engine's queue
+ * of notice calls over the admission handle the settle shares, and the status issue `reopened`
+ * as `statusIssue` gives it. Where `refused` is set, each comment on that issue is refused until
+ * `refused.lifted` is set. Answers the scene, its refusal's closer and the status issue as held now.
+ */
+async function sharedTrial({ judges, role, end, closers, reopened = false, refused }) {
+  let state;
+  const before = async ({ args }) => { if (refused !== undefined && !refused.lifted && commenting(args)) throw new Error('HTTP 502 refusing the comment'); };
+  const scene = await trialScene({ judges, role, end, closers, notices: sharedQueue(() => moduleOver(state)), settling: (at) => { state = at; }, world: { repository: { ...(judges === undefined ? {} : pushed), issues: [statusIssue(reopened)] }, before } });
+  const refusal = () => scene.read().closers?.find(({ time }) => time === NOW);
+  const issue = () => scene.here.held().repository.issues.find(({ number }) => number === STATUS_ISSUE.number);
+  const told = (id) => (issue().comments ?? []).filter(({ body }) => body.includes(`Hold: \`${id}\``));
+  const follow = () => scene.env.run(scene.here.acts.statusNotice, { issue: STATUS_ISSUE.number });
+  return { ...scene, refusal, issue, told, follow };
+}
+
+/** What the status issue says of the trial a reset time `at` admits. */
+const trialSaid = (at) => new RegExp(`one trial card at ${at.replace(/[.]/g, '\\.')}`);
+
+/** Card #2213's undated limit, closed `first` hours before the trial, and `trials`, its refused trials, an hour apart after it. */
+const undatedBefore = (first, trials = 0) => [{ provider: 'claude', at: first * HOUR }, ...Array.from({ length: trials }, (_, at) => ({ provider: 'claude', at: (first - at - 1) * HOUR, trial: true }))];
+
+// The break: a settle of a trial's refusal made after the owner closed and reopened the status issue
+// links it without its comment, or counts it toward the wait once the closers before it are gone.
+// proves R-SCHED-175, R-SCHED-176, R-SCHED-181
+test('row 1a: a maker\'s and a judge\'s settle of a trial refused after the owner closed and reopened the status issue comments on it, and its limit waits an hour once the closers before it are gone', async (t) => {
+  for (const [whose, judges, role] of SETTLED) await t.test(whose, async () => {
+    const scene = await sharedTrial({ judges, role, end: limitedExit(), closers: undatedBefore(1), reopened: true });
+    const refusal = scene.refusal();
+    assert.equal(refusal?.limit?.trial, true, 'the premise: the trial\'s refusal');
+    assert.equal(scene.told(refusal.id).length, 1, 'its comment is made');
+    for (const closer of scene.read().closers.filter(({ id }) => id !== refusal.id)) await scene.admission.open(closer.name);
+    assert.equal(limitsAt(scene.read().closers, NOW + HOUR - 1).due, false, 'no trial short of the hour');
+    assert.equal(limitsAt(scene.read().closers, NOW + HOUR).due, true, 'a trial at the hour');
+  });
+});
+
+// The break: a settle of a trial refused with a reset time after one refused with none links it
+// without a comment, so the status issue never names that time, or says cards come back at it.
+// proves R-SCHED-177
+test('rows 6 and 6b: a maker\'s and a judge\'s settle of a trial refused with a reset time, after one refused with none, names that time and one trial card then', async (t) => {
+  for (const [whose, judges, role] of SETTLED) for (const [row, resets] of [['6', RESETS], ['6b', RESETS_LATER]]) await t.test(`${whose}, row ${row}`, async () => {
+    const scene = await sharedTrial({ judges, role, end: limitedExit(resets), closers: undatedBefore(5, 1) });
+    const [comment] = scene.told(scene.refusal().id);
+    assert.match(comment?.body ?? '', trialSaid(resets));
+  });
+});
+
+// The break: a refused comment naming a reset time is not made again when the engine follows the issue.
+// proves R-SCHED-177
+test('row 6f: a maker\'s and a judge\'s settle whose comment naming a reset time was refused leaves it to the engine\'s next follow of the issue, which makes it', async (t) => {
+  for (const [whose, judges, role] of SETTLED) await t.test(whose, async () => {
+    const refused = {};
+    const scene = await sharedTrial({ judges, role, end: limitedExit(RESETS), closers: undatedBefore(5, 1), refused });
+    const { id } = scene.refusal();
+    assert.equal(scene.told(id).length, 0, 'the premise: the comment was refused');
+    refused.lifted = true;
+    await scene.follow();
+    assert.match(scene.told(id)[0]?.body ?? '', trialSaid(RESETS));
+  });
+});
+
+// The break: a second trial refused with no reset time comments again, or is attached as an issue's own notice.
+// proves R-SCHED-177
+test('row 8: a maker\'s and a judge\'s settle of a second trial refused with no reset time attaches it beside the issue\'s notices, with no comment', async (t) => {
+  for (const [whose, judges, role] of SETTLED) await t.test(whose, async () => {
+    const scene = await sharedTrial({ judges, role, end: limitedExit(), closers: undatedBefore(3, 1) });
+    const refusal = scene.refusal();
+    assert.equal(scene.told(refusal.id).length, 0, 'no comment');
+    assert.equal(refusal.name, `hold-${refusal.id}-beside-${STATUS_ISSUE.number}.json`);
+  });
+});
+
+// The break: a trial's refusal after the owner's close and reopen, whose comment was refused, is
+// taken for one linked without a comment, so the close before it lifts it, or its comment is never made.
+// proves R-SCHED-175, R-SCHED-176, R-SCHED-181
+test('rows 9 and 9c: a maker\'s and a judge\'s settle of a trial refused after the owner\'s close and reopen, its comment refused, keeps its hold until a close after the comment the engine\'s follow makes', async (t) => {
+  for (const [whose, judges, role] of SETTLED) await t.test(whose, async () => {
+    const refused = {};
+    const scene = await sharedTrial({ judges, role, end: limitedExit(), closers: undatedBefore(3, 1), reopened: true, refused });
+    const { id } = scene.refusal();
+    assert.equal(scene.told(id).length, 0, 'the premise: the comment was refused');
+    assert.equal(scene.read().state, 'closed');
+    refused.lifted = true;
+    await scene.follow();
+    assert.equal(scene.told(id).length, 1, 'row 9: the follow comments');
+    assert.ok(scene.refusal() !== undefined, 'row 9: the close before the comment lifts nothing');
+    scene.here.alter((repository) => {
+      recordEvent(repository.issues.find(({ number }) => number === STATUS_ISSUE.number), 'closed', { actor: 'the-owner' });
+      (repository.issueStates ??= {})[STATUS_ISSUE.number] = 'closed';
+    });
+    await scene.follow();
+    assert.equal(scene.refusal(), undefined, 'row 9c: the close after the comment lifts the hold');
   });
 });

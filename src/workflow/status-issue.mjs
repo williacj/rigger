@@ -34,13 +34,13 @@ export const limitReason = ({ card, role, dispatch, limit: { provider, resetsAt 
  * Where no `hold` answer is at hand, as at a later trigger, the closer's usage limit `limit` says
  * the same of the limit (`R-SCHED-177`). It names no home directory (`R-SAFE-13`).
  */
-export function holdBody({ id, reason, run, hold, admission, limit: linked }) {
+export function holdBody({ id, reason, run, hold, admission, limit: linked, trialAt }) {
   const limit = hold?.limit ?? linked;
   const attempts = hold === undefined || limit !== undefined ? [] : [hold.firstFailure, hold.failure];
   const dispatches = (limit === undefined ? attempts : [hold]).map((failure) => failure?.dispatch).filter((dispatch) => dispatch !== undefined);
   const lines = [
     ...(hold === undefined ? [] : [`- Card: #${hold.card}`]),
-    ...(limit === undefined ? [] : [`- Provider: ${limit.provider}`, `- Limit resets: ${limit.resetsAt ?? 'not known'}`, `- ${admitsAgain(limit)}`]),
+    ...(limit === undefined ? [] : [`- Provider: ${limit.provider}`, `- Limit resets: ${limit.resetsAt ?? 'not known'}`, `- ${admitsAgain(limit, trialAt)}`]),
     ...attempts.map((failure, at) => `- Attempt ${at + 1}: ${failure.class}, ${failedPart(failure)}`),
     ...(dispatches.length === 0 ? [] : [`- Dispatch ids: ${dispatches.join(', ')}`]),
     `- Run: ${run}`,
@@ -51,18 +51,21 @@ export function holdBody({ id, reason, run, hold, admission, limit: linked }) {
 
 /**
  * When Rigger admits cards again after usage limit `limit` (`R-SCHED-177`, `R-SCHED-178`): at its
- * reset time where its CLI gave one, and otherwise once a trial card's dispatch meets no limit.
+ * reset time where its CLI gave one, and otherwise once a trial card's dispatch meets no limit. A
+ * trial's refusal with a reset time that leaves a limit with none says when its trial card comes, `trialAt`.
  */
-const admitsAgain = ({ provider, resetsAt }) => (resetsAt === undefined
+const admitsAgain = ({ provider, resetsAt }, trialAt) => (trialAt !== undefined
+  ? `Rigger admits one trial card at ${trialAt}, and admits cards again once that card's dispatch on ${provider} meets no usage limit`
+  : resetsAt === undefined
   ? `Rigger admits cards again once a trial card's dispatch on ${provider} meets no usage limit; it admits one an hour after this close, and doubles that wait, up to 24 hours, for each trial the limit refuses`
   : `Rigger admits cards again at ${resetsAt}, when the limit resets`);
 
 /**
  * The comment for hold `id` on a status issue already open (`R-SCHED-25`): its closer's `reason`,
  * the failing `card` where the hold names one, and, for a usage limit `limit`, when Rigger admits
- * cards again. A trial's refused dispatch says so. It names no home directory (`R-SAFE-13`).
+ * cards again, as `admitsAgain` says with `trialAt`. A trial's refused dispatch says so. It names no home directory (`R-SAFE-13`).
  */
-export const holdComment = ({ id, reason, card, limit }) => withoutHome(`${limit?.trial ? 'Rigger\'s trial card met the usage limit again, so admission stays closed' : 'Rigger closed admission again'}: ${reason}\n\n${card === undefined ? '' : `- Card: #${card}\n`}${limit === undefined ? '' : `- ${admitsAgain(limit)}\n`}${card === undefined && limit === undefined ? '' : '\n'}${holdLine(id)}\n`);
+export const holdComment = ({ id, reason, card, limit, trialAt }) => withoutHome(`${limit?.trial ? 'Rigger\'s trial card met the usage limit again, so admission stays closed' : 'Rigger closed admission again'}: ${reason}\n\n${card === undefined ? '' : `- Card: #${card}\n`}${limit === undefined ? '' : `- ${admitsAgain(limit, trialAt)}\n`}${card === undefined && limit === undefined ? '' : '\n'}${holdLine(id)}\n`);
 
 /** The comment Rigger leaves on each status issue it closes once usage limits reset (`R-SCHED-180`). */
 const RESET = 'Rigger reopened admission: the usage limit that closed it has reset.\n';
@@ -156,10 +159,13 @@ function closedSince(status, timeline) {
  * follows the notice there, as `ARCHITECTURE.md`, "Failure model", says: it answers `{ issue,
  * closed: true }` where the notice closed for that hold, for L3 to remove its closer; places the
  * issue in Owner where it is still the notice, first commenting where the notice never reached it;
- * and otherwise finds or opens another, as the hold's steps 2 to 6 do. A trial's closer, which a
- * `quiet` refusal links without a comment, follows the notice of the holds `beside`, the ids of the
- * other closers naming that issue, as well as its own, where its own never reached the issue. Any
- * other closer follows its own notice alone, and comments where that notice never reached the issue.
+ * and otherwise finds or opens another, as the hold's steps 2 to 6 do. A `beside-` closer follows
+ * the notice of the holds `beside`, the ids of the other closers naming that issue, where its own
+ * never reached the issue; any other closer follows its own alone. Either comments where no notice
+ * it follows reached the issue. A trial's refusal reads the timeline of the issue it picks before
+ * L3 attaches it, and, `quiet` with no close since the notice there was written, is attached
+ * `beside` it with no comment. `trialAt` is when a trial's refusal with a reset time leaves its
+ * trial card due, for its comment or body to say.
  *
  * The function also carries `close`, `rigger resume`'s third step.
  */
@@ -167,7 +173,7 @@ export function statusNotice({ reads, writes, board, items, columns, sink }) {
   const status = FIXED_LABELS.status;
   /** Whether `issue`, as `readIssue` answers it, is open and carries the status label. */
   const isStatus = (issue) => issue !== null && issue.state === 'open' && issue.labels.includes(status);
-  async function* notice({ closer, others = [], hold, admission, state, quiet = false, beside = [] }) {
+  async function* notice({ closer, others = [], hold, admission, state, quiet = false, beside = [], trialAt }) {
     let at;
     // Whether the step that failed read the issue the closer names, so that issue counts as unreadable.
     let reading = false;
@@ -205,15 +211,15 @@ export function statusNotice({ reads, writes, board, items, columns, sink }) {
       /** Where the notice of the holds `ids` stands on the issue, as `noticeIn` says. */
       const standing = async (ids) => noticeIn(ids, status, ids.includes(holdOf(issue.body)) && issue.author !== null
         && WRITERS.includes(await step(`read ${issue.author}'s permission`, () => reads.readPermission(issue.author))), timeline);
-      // A refusal L3 calls `quiet`, linked without a comment, has as its notice that of the holds
-      // beside it on the issue; one its own notice reached, or any other, has only that, so no close
-      // before it counts, and a notice it still owes is made below.
+      // A `beside-` closer, linked without a comment, has as its notice that of the holds beside it on
+      // the issue; one its own notice reached, or any other, has only that, so no close before it
+      // counts, and a notice it still owes is made below.
       const own = await standing([closer.id]);
-      const { closed, reached } = own.reached || !quiet ? own : await standing([closer.id, ...beside]);
+      const { closed, reached } = own.reached || !closer.beside ? own : await standing([closer.id, ...beside]);
       reading = false;
       if (closed) return 'closed';
       if (!isStatus(issue)) return 'gone';
-      if (!reached && !quiet) await step(`comment on issue #${number}`, () => writes.postIssueComment(number, holdComment({ id: closer.id, reason: closer.reason, card: hold?.card, limit: closer.limit })));
+      if (!reached) await step(`comment on issue #${number}`, () => writes.postIssueComment(number, holdComment({ id: closer.id, reason: closer.reason, card: hold?.card, limit: closer.limit, trialAt })));
       return 'notice';
     };
     try {
@@ -266,15 +272,16 @@ export function statusNotice({ reads, writes, board, items, columns, sink }) {
       }
       number ??= (await step(`read the open issues labelled ${status}`, () => reads.readLabelledIssues(status)))[0];
       if (number !== undefined) {
-        // A refusal linked without a comment follows the notice standing on the issue, so where that
-        // notice was closed since it was written, as by the owner's close and reopen, it comments.
-        // The read comes before the closer names the issue, so one that fails leaves it naming none.
-        const silent = quiet && !closedSince(status, await step(`read issue #${number}'s timeline`, () => reads.readIssueTimeline(number)));
-        yield* renamed('issue', number);
-        if (!silent) await step(`comment on issue #${number}`, () => writes.postIssueComment(number, holdComment({ id: closer.id, reason: closer.reason, card: hold?.card, limit: closer.limit })));
+        // A trial's refusal reads the timeline first; a quiet one whose notice standing there was not
+        // closed since it was written is attached beside it, with no comment (`R-SCHED-176`). The read
+        // comes before the closer names the issue, so one that fails leaves it naming none.
+        const timeline = closer.limit?.trial === true ? await step(`read issue #${number}'s timeline`, () => reads.readIssueTimeline(number)) : undefined;
+        const silent = quiet && !closedSince(status, timeline);
+        yield* renamed(silent ? 'beside' : 'issue', number);
+        if (!silent) await step(`comment on issue #${number}`, () => writes.postIssueComment(number, holdComment({ id: closer.id, reason: closer.reason, card: hold?.card, limit: closer.limit, trialAt })));
       } else {
         yield* renamed('after', await step('read the newest number', () => reads.readNewestNumber()));
-        number = await step('open the status issue', () => writes.openIssue(TITLE, holdBody({ id: closer.id, reason: closer.reason, run: closer.run, hold, admission, limit: closer.limit }), status));
+        number = await step('open the status issue', () => writes.openIssue(TITLE, holdBody({ id: closer.id, reason: closer.reason, run: closer.run, hold, admission, limit: closer.limit, trialAt }), status));
         yield* renamed('issue', number);
       }
       return number;

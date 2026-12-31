@@ -3235,6 +3235,9 @@ A hold runs in this order:
 4. Where L2 picked an issue `<n>`, L3 has `admission.mjs` attach its number by renaming the closer
    to `hold-<id>-issue-<n>.json`. L2 then comments on it as `R-SCHED-25` requires, naming the
    hold's id.
+   For a trial's refusal, L2 first reads `<n>`'s timeline. Where the refusal owes no comment
+   (`R-SCHED-176`), L3 attaches `<n>` by renaming the closer to `hold-<id>-beside-<n>.json` in
+   place of `hold-<id>-issue-<n>.json`, and L2 writes nothing.
 5. Where L2 picked none, it reads the number `<k>` of the repository's newest issue or pull request.
    L3 renames the closer to `hold-<id>-after-<k>.json`. L2 then opens issue `<n>`, its body naming
    the hold's id, and L3 attaches `<n>` by renaming the closer to `hold-<id>-issue-<n>.json`.
@@ -3247,8 +3250,10 @@ a rename finds its closer gone, L3 ends that call, and L2 writes nothing more fo
 acts on the closer under the name L3 lists when that call starts.
 
 Each name the closer takes says where its notice can be: `hold-<id>.json` that L2 has written
-none, `hold-<id>-after-<k>.json` that an issue numbered above `<k>` may hold it, and
-`hold-<id>-issue-<n>.json` that issue `<n>` holds it. A crash between any two steps therefore
+none, `hold-<id>-after-<k>.json` that an issue numbered above `<k>` may hold it,
+`hold-<id>-issue-<n>.json` that issue `<n>` holds it, and `hold-<id>-beside-<n>.json` that the
+notices of the other holds naming `<n>` stand for its own. A closer names issue `<n>` under either
+of the last two. A crash between any two steps therefore
 leaves a name from which L2 finds the notice by the hold's id, whatever labels or state that issue
 then has. One module under `src/workflow/` composes the comment and the body, and parses the hold's
 id back from them, as `escalation.mjs` does for notes. L2 reads only those written by an account
@@ -3262,7 +3267,8 @@ earlier one attached, and reads that issue by number. One engine works a reposit
 A rename needs no temporary file. Where `resume` already removed that file, the rename fails, so the
 hold does not come back. Where the issue a hold's closer names is deleted or transferred, or is
 otherwise no longer that hold's notice, L2's notice finds or opens another, `<m>`. L3 then has
-`admission.mjs` rename `hold-<id>-issue-<n>.json` to `hold-<id>-issue-<m>.json`. Where L2 opens
+`admission.mjs` rename `hold-<id>-issue-<n>.json` or `hold-<id>-beside-<n>.json` to
+`hold-<id>-issue-<m>.json`. Where L2 opens
 `<m>`, the closer passes through `hold-<id>-after-<k>.json` first, as step 5 says. Every name a rename
 gives carries the hold's id, so no other write reuses it. No write touches another closer's file.
 
@@ -3327,7 +3333,10 @@ stays closed, and the next trigger reads again. At each trigger, after it lists 
   applies. Otherwise the hold's steps 2 to 6 run again.
 - For a hold's closer naming an issue whose state L3 read, L3 hands L2's notice function the hold's
   id and that number. Where neither the issue's opening nor a comment on it names the hold's id, as
-  after a crash in step 4, the notice never reached it. L2 then comments as step 4 says where the
+  after a crash in step 4, the notice never reached it.
+  For `hold-<id>-beside-<n>.json`, where its own notice never reached the issue, its notice is the
+  first notice of the holds whose closers name `<n>` as that trigger lists them. Where none of
+  those reached it either, its notice never reached it. L2 then comments as step 4 says where the
   issue is open and labelled, and otherwise answers that it is no longer the notice. L2 answers one
   of three things:
   - the notice closed for that hold, and L3 removes that hold's closer;
@@ -3464,8 +3473,13 @@ of admission, often enough to matter.
 time from the clock it is handed, and `admission.mjs` answers from the closers and that time which
 limits have reset and whether a trial is due. A limit with a reset time has reset once that time has
 passed. For each provider whose closers give no reset time, the wait is an hour, doubled for each of
-those closers a trial's dispatch met, and never more than 24 hours. It runs from the latest of those
-closers. Where every closer is a limit's, a trial is due once every reset time given has passed and
+those closers a trial's dispatch met after an earlier one of them, and never more than 24 hours.
+It runs from the latest of those closers. The earliest of them never doubles the wait. Where the
+owner's close of the status issue removed the closers before it, the limit it records is the
+provider's first since the owner reopened admission (`R-SCHED-181`). A trial's refusal adds no
+comment to the status issue only where it doubles the wait and gives no reset time
+(`R-SCHED-176`, `R-SCHED-177`).
+Where every closer is a limit's, a trial is due once every reset time given has passed and
 each such wait has run. The record holds the wait, so it outlives the invocation, and no workflow,
 Schedule or activity holds it.
 
@@ -5615,11 +5629,11 @@ CLI and config row.
 | L1 | 2,120 |
 | L2 | 2,395 |
 | The gate | 50 |
-| L3 | 3,280 |
+| L3 | 3,285 |
 | L5 | 530 |
 | L6 | 0 |
 | CLI and config | 3,190 |
-| **Package** | **15,785** |
+| **Package** | **15,790** |
 
 The re-platform moves 250 lines to L0, for the Temporal adapter, and 300 to L3, for the workflows,
 the activities and the workers. Both come from L6's row, which no code spends yet. The sizes of the
@@ -5693,6 +5707,12 @@ the package total by 5, on 2026-12-30. `npm run budget:package` measures `src/sc
 lines at the merge base and 3,271 at the head, and `src/workflow/` without `gate.mjs` at 2,392 at
 both. Each row is the lesser of its row at the merge base and the smallest multiple of ten not below
 the layer's count at the head.
+
+Waiting an hour for the first limit after the owner reopens admission during a trial (#2213) raises
+L3's row and the package total by 5 each, on 2026-12-31, on the owner's ruling at 2213#8255246183.
+`npm run budget:package` measures `src/scheduling/` at 3,281 lines at the head, and `src/workflow/`
+without `gate.mjs` at 2,395. L3's row is its count rounded up to the next five, L2's row is not
+raised, and the package total is the sum of the rows.
 
 #2056 deletes v0's path for a card's work, which the card workflow replaces. Its pull request lowers
 L3's row and the package total by the production lines it takes out of `src/scheduling/`, less those it
