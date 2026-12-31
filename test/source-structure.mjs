@@ -31,6 +31,9 @@ function namesTaken(node) {
   return [];
 }
 
+/** Every name `node` puts in code: an identifier's own, or those it takes from something else. */
+const namesUsed = (node) => (node.type === 'Identifier' ? [node.name] : namesTaken(node));
+
 /** Whether `source` imports each of `names` from `from`, under its own name. */
 export function importBindings(source, from, names) {
   const specifiers = moduleProgram(source).body.filter((node) => node.type === 'ImportDeclaration' && node.source.value === from)
@@ -38,17 +41,17 @@ export function importBindings(source, from, names) {
   return names.every((name) => specifiers.some(({ imported, local }) => spelled(imported) === name && local.name === name));
 }
 
-/** Each way `source` loads another module, and the module where the source names it. */
+/**
+ * Each way `source` loads another module, and the module where the source names it. Any use of the
+ * name `require` or `createRequire` counts as a load, called or not, so no shape of call hides one.
+ */
 export function moduleLoads(source) {
   const loads = [];
   for (const node of nodesOf(moduleProgram(source))) {
     if (node.type === 'ImportDeclaration') loads.push(['import', node.source.value]);
     if (node.type === 'ImportExpression') loads.push(['dynamic import']);
     if ((node.type === 'ExportNamedDeclaration' || node.type === 'ExportAllDeclaration') && node.source) loads.push(['re-export', node.source.value]);
-    if (node.type === 'CallExpression' && (
-      node.callee.name === 'require' || node.callee.name === 'createRequire' ||
-      (node.callee.type === 'MemberExpression' && (node.callee.property.name === 'require' || node.callee.property.value === 'require'))
-    )) loads.push(['require']);
+    if (namesUsed(node).some((name) => name === 'require' || name === 'createRequire')) loads.push(['require']);
   }
   return loads;
 }
@@ -63,7 +66,7 @@ export function gateDependency(source) {
 /** Whether any code in `source` names `Date` or `performance`. */
 export function clockReads(source) {
   const isClock = (name) => name === 'Date' || name === 'performance';
-  return [...nodesOf(moduleProgram(source))].some((node) => (node.type === 'Identifier' && isClock(node.name)) || namesTaken(node).some(isClock));
+  return [...nodesOf(moduleProgram(source))].some((node) => namesUsed(node).some(isClock));
 }
 
 /** Whether `source` takes anything named `env` from an object or a module. */

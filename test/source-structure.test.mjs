@@ -44,6 +44,14 @@ test('the gate import check accepts the marker reader however it is spelled, and
     ['a dynamic import', "import { readMarkers } from './marker.mjs';\nconst load = () => import('./extra.mjs');", false],
     ['a re-export', "import { readMarkers } from './marker.mjs';\nexport { other } from './extra.mjs';", false],
     ['a require', "import { readMarkers } from './marker.mjs';\nconst load = () => require('./extra.mjs');", false],
+    ['a require member by a template key', "import { readMarkers } from './marker.mjs';\nconst load = (m) => m[`require`]('node:fs');", false],
+    ['a parenthesized optional require member', "import { readMarkers } from './marker.mjs';\nconst load = (m) => (m?.require)('node:path');", false],
+    ['an optional call of require', "import { readMarkers } from './marker.mjs';\nconst load = () => require?.('./extra.mjs');", false],
+    ['require under another name', "import { readMarkers } from './marker.mjs';\nconst load = require;\nload('./extra.mjs');", false],
+    ['require through call', "import { readMarkers } from './marker.mjs';\nconst load = () => require.call(null, './extra.mjs');", false],
+    ['require destructured by a quoted key', "import { readMarkers } from './marker.mjs';\nconst load = (m) => { const { 'require': r } = m; return r('node:fs'); };", false],
+    ['a createRequire member', "import { readMarkers } from './marker.mjs';\nconst load = (m) => m.createRequire(import.meta.url)('node:fs');", false],
+    ['the word require in a comment and a string', "import { readMarkers } from './marker.mjs';\n// no require here\nexport const words = ['require', 'createRequire'];", true],
   ]));
 
 test('the clock check accepts the words in a comment or a string, and refuses either name in code', (t) => answers(t,
