@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { upgradeEngine } from '../tools/coordinator/upgrade-engine.mjs';
+import { gitIn } from './git-repository.mjs';
 import { acts, upgrading } from './release-commands-world.mjs';
 
 const UID = process.getuid();
@@ -72,6 +73,91 @@ for (const [name, options, arrange, meet, why] of [
     assert.deepEqual(steps(where), [BOOTOUT, INSTALL, PULL, DOCTOR, 'load']);
   });
 }
+
+const OLD = 'a'.repeat(40);
+/** Texts of the gate's workflow in which no top-level `env` value is the version's commit, by what each holds. */
+const NOT_THE_PIN = {
+  "an old pin, with the commit in a job's env": (commit) => `env:\n  RIGGER_COMMIT: "${OLD}"\njobs:\n  other:\n    env:\n      RIGGER_COMMIT: ${commit}\n`,
+  "an old pin with a comment, and the commit in a script's text": (commit) => `env:\n  RIGGER_COMMIT: ${OLD} # old\njobs:\n  build:\n    steps:\n      - run: |\n          RIGGER_COMMIT: ${commit}\n`,
+  'the commit in a comment alone': (commit) => `env:\n  # RIGGER_COMMIT: ${commit}\n  NODE_MAJOR: '24'\n`,
+  'the key twice': (commit) => `env:\n  RIGGER_COMMIT: ${commit}\n  RIGGER_COMMIT: ${OLD}\n`,
+  'two top-level env mappings': (commit) => `env:\n  RIGGER_COMMIT: ${commit}\nenv:\n  RIGGER_COMMIT: ${OLD}\n`,
+  'a value that runs onto the next line': (commit) => `env:\n  RIGGER_COMMIT: ${commit}\n    more\n`,
+  'a merge key': (commit) => `env:\n  <<: *others\n  RIGGER_COMMIT: ${commit}\n`,
+  'a quoted key': (commit) => `env:\n  RIGGER_COMMIT: ${commit}\n  "RIGGER_COMMIT": ${OLD}\n`,
+  'a quoted value left open': (commit) => `env:\n  OTHER: "open\n  RIGGER_COMMIT: ${commit}\n  end"\n`,
+  'two documents': (commit) => `env:\n  RIGGER_COMMIT: ${commit}\n---\nenv:\n  RIGGER_COMMIT: ${OLD}\n`,
+  'a carriage return': (commit) => `env:\r\n  RIGGER_COMMIT: ${commit}\r\n`,
+};
+for (const [holds, text] of Object.entries(NOT_THE_PIN)) {
+  test(`while the gate's workflow holds ${holds}, it waits and changes nothing`, async () => {
+    const where = upgrading();
+    where.merge({ [GATE]: text(where.commit) });
+    where.slept = () => {
+      assert.deepEqual(acts(where), []);
+      where.promote([GATE]);
+    };
+
+    assert.equal(await upgradeEngine(where.args, where), 0, where.text);
+
+    assert.equal(where.calls.filter((line) => line.startsWith('sleep ')).length, 1);
+  });
+}
+
+for (const [holds, path, text] of [
+  ['the pin in double quotes, with a comment', GATE, (commit) => `on: push\nenv: # shared\n  # the pin\n  RIGGER_COMMIT: "${commit}" # moved\n  NODE_MAJOR: '24'\njobs:\n  one:\n    env:\n      RIGGER_COMMIT: ${OLD}\n`],
+  ['the pin in single quotes, deeper', CHECK, (commit) => `env:\n    NODE_MAJOR: '24'\n    SELF_HOSTING_COMMIT: '${commit}'\n`],
+  ['compact JSON', CONFIG, (commit) => JSON.stringify({ config: commit })],
+]) {
+  test(`${path} holding ${holds} names the commit, so it does not wait`, async () => {
+    const where = upgrading();
+    where.merge({ [path]: text(where.commit) });
+
+    assert.equal(await upgradeEngine(where.args, where), 0, where.text);
+
+    assert.ok(!where.calls.some((line) => line.startsWith('sleep ')));
+  });
+}
+
+test('while the config pin holds another key too, it waits', async () => {
+  const where = upgrading();
+  where.merge({ [CONFIG]: JSON.stringify({ config: where.commit, other: 1 }) });
+  where.slept = () => where.promote([CONFIG]);
+
+  assert.equal(await upgradeEngine(where.args, where), 0, where.text);
+
+  assert.equal(where.calls.filter((line) => line.startsWith('sleep ')).length, 1);
+});
+
+test('a read of the job that failed is no answer, whatever it printed', async () => {
+  const where = upgrading();
+  const { run } = where;
+  let failing = true;
+  where.run = (command, args, options) => {
+    const ran = run(command, args, options);
+    return failing && args[0] === 'print' ? { ...ran, status: 1 } : ran;
+  };
+  where.slept = () => {
+    assert.deepEqual(acts(where), []);
+    failing = false;
+  };
+
+  assert.equal(await upgradeEngine(where.args, where), 0, where.text);
+
+  assert.equal(failing, false);
+});
+
+test('where the pull succeeds without bringing the promotion, it is a failed fast-forward', async () => {
+  const where = upgrading();
+  gitIn(where.checkout, 'push', '-q', 'origin', 'main:old');
+  gitIn(where.checkout, 'config', 'branch.main.merge', 'refs/heads/old');
+
+  assert.equal(await upgradeEngine(where.args, where), 1);
+
+  assert.deepEqual(steps(where), [BOOTOUT, INSTALL, PULL, RESTORE, DOCTOR, 'load']);
+  assert.equal(where.installed(), '1.1.0');
+  assert.match(where.text, /the fast-forward of the checkout did not bring the promotion/);
+});
 
 for (const [name, arrange, tried] of [
   ['the install', (where) => where.fail.push(INSTALL), [INSTALL]],

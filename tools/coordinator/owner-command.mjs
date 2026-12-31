@@ -13,12 +13,14 @@ export const PACKAGE = '@williacj/rigger';
 
 /**
  * Runs a program to its end. With `show` it has this command's own terminal, so a program that asks
- * its user something can. Otherwise its output is captured and it is given no input.
+ * its user something can. Otherwise its output is captured and it is given no input. A program still
+ * running after `timeout` milliseconds, where that is given, is ended, and has no status.
  */
-function run(command, args, { cwd, show = false } = {}) {
+function run(command, args, { cwd, show = false, timeout } = {}) {
   const ran = spawnSync(command, args, {
     cwd, env: gitEnvironment(), encoding: 'utf8', maxBuffer: 64 * 1024 * 1024,
     stdio: show ? 'inherit' : ['ignore', 'pipe', 'pipe'],
+    ...(timeout === undefined ? {} : { timeout: Math.ceil(timeout), killSignal: 'SIGKILL' }),
   });
   return { status: ran.status, stdout: ran.stdout ?? '', stderr: ran.stderr || (ran.error?.message ?? '') };
 }

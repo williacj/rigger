@@ -15,13 +15,13 @@
 // to five minutes for npm to serve what it packed.
 //
 // Run it again with the same arguments after it stops. It skips each of the three that already exists
-// at the commit. A tag or npm version at another commit stops it.
+// at the commit. A tag or npm version at another commit stops it, and so does a prerelease of the tag.
 //
 // It never touches the promotion pull request that the GitHub release opens.
 //
 // Exit status: 0 when all three exist at the commit; 1 when it stopped, after naming why.
 
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -29,9 +29,9 @@ import { PACKAGE, REPO, confirm, must, runDirectly, say } from './owner-command.
 
 const REMOTE = `https://github.com/${REPO}.git`;
 
-/** How long npm has to serve a version it accepted, and how often it is asked. */
+/** How long npm has to serve a version it accepted, its answers included, and how often it is asked. */
 const SERVED_WITHIN_MS = 5 * 60_000;
-const ASK_AGAIN_S = '10';
+const ASK_AGAIN_S = 10;
 
 class Release {
   constructor([version, commit, notes], world, folder) {
@@ -90,8 +90,9 @@ class Release {
   checkCommit() {
     this.must('the clone', 'git', ['clone', '--quiet', this.world.remote ?? REMOTE, this.clone]);
     this.git(`the commit: the check that main reaches ${this.commit}`, 'merge-base', '--is-ancestor', this.commit, 'origin/main');
-    const state = this.must('the commit: the read of its main run', 'gh', ['api', `repos/${REPO}/commits/${this.commit}/status`, '--jq', '[.statuses[] | select(.context == "ci/main-run")] | first | .state']);
-    if (state !== 'success') throw new Error(`the commit: its latest ci/main-run status is ${state || 'missing'}, not success`);
+    const { statuses } = JSON.parse(this.must('the commit: the read of its main run', 'gh', ['api', `repos/${REPO}/commits/${this.commit}/status`]));
+    const state = statuses.find(({ context }) => context === 'ci/main-run')?.state;
+    if (state !== 'success') throw new Error(`the commit: its latest ci/main-run status is ${state ?? 'missing'}, not success`);
     this.passed(`main reaches ${this.commit}, and its main run succeeded`);
   }
 
@@ -102,7 +103,10 @@ class Release {
     this.passed(`package.json at the commit says ${version}`);
   }
 
-  /** Which of the three acts are already done, refusing a tag or npm version at another commit. */
+  /**
+   * Which of the three acts are already done, refusing a tag or npm version at another commit, and a
+   * prerelease, which publishes nothing (`D47` rule 1).
+   */
   readExisting() {
     this.tagged = this.git('the read of the tags', 'tag', '--list', this.tag) !== '';
     if (this.tagged) {
@@ -114,7 +118,10 @@ class Release {
       const at = this.must(`the read of ${this.spec}`, 'npm', ['view', this.spec, 'gitHead']);
       if (at !== this.commit) throw new Error(`${this.spec} is on npm at another commit, ${at || 'which npm does not name'}`);
     }
-    this.released = this.must('the read of the GitHub releases', 'gh', ['api', '--paginate', `repos/${REPO}/releases`, '--jq', '.[] | select(.draft | not) | .tag_name']).split('\n').includes(this.tag);
+    const releases = JSON.parse(this.must('the read of the GitHub releases', 'gh', ['api', '--paginate', '--slurp', `repos/${REPO}/releases`])).flat();
+    const release = releases.find((each) => each.tag_name === this.tag && !each.draft);
+    if (release?.prerelease) throw new Error(`the GitHub release ${this.tag} is a prerelease`);
+    this.released = release !== undefined;
   }
 
   checkClone() {
@@ -144,13 +151,19 @@ class Release {
     if (!text.includes(this.commit)) throw new Error(`the notes: they do not name ${this.commit}`);
     const unfinished = /\[GAP|ABOUTME/.exec(text);
     if (unfinished) throw new Error(`the notes: they still hold ${unfinished[0]}`);
+    // What is sent later is what was checked here, whatever happens to the file meanwhile.
+    this.notes = join(this.folder, 'notes.md');
+    writeFileSync(this.notes, text);
     this.passed('the notes name the commit and are finished');
   }
 
   checkAccount() {
     // Without a terminal the first question would stop this command, so it does not sign in first.
     if (this.world.input.isTTY !== true) throw new Error('the npm account: signing in and publishing need a terminal, and standard input is not one');
-    if (this.world.run('npm', ['whoami']).status !== 0) {
+    const identity = this.world.run('npm', ['whoami']);
+    if (identity.status !== 0) {
+      // npm gives this code where it holds no sign-in. Any other failure says nothing about one.
+      if (!/^npm error code ENEEDAUTH$/m.test(identity.stderr)) throw new Error(`the npm account: npm whoami failed: ${identity.stderr.trim()}`);
       this.must('the npm account: npm login', 'npm', ['login'], { show: true });
       this.signedIn = true;
     }
@@ -162,26 +175,41 @@ class Release {
     this.passed(`the npm account owns ${PACKAGE} and has a second factor on`);
   }
 
-  /** What npm does not serve as this commit packed it, or null. */
-  unserved() {
-    const { world, spec } = this;
-    const field = (name) => world.run('npm', ['view', spec, name]).stdout.trim();
-    const gitHead = field('gitHead');
-    if (gitHead !== this.commit) return `npm's gitHead for ${spec} is ${gitHead || 'missing'}, not ${this.commit}`;
-    const shasum = field('dist.shasum');
-    if (shasum !== this.shasum) return `npm's dist.shasum for ${spec} is ${shasum || 'missing'}, not the dry run's ${this.shasum}`;
+  /** What a program printed, or a throw where it failed or did not answer before the wait ended. */
+  inTime(what, command, args, options) {
+    const timeout = this.end - this.world.now();
+    if (timeout <= 0) throw new Error(`${what} was not reached`);
+    return this.must(what, command, args, { ...options, timeout });
+  }
+
+  /** Throws where npm does not serve the version as this commit packed it. */
+  checkServed() {
+    const { spec } = this;
+    for (const [field, expected] of [['gitHead', this.commit], ['dist.shasum', this.shasum]]) {
+      const served = this.inTime(`the read of npm's ${field} for ${spec}`, 'npm', ['view', spec, field]);
+      if (served !== expected) throw new Error(`npm's ${field} for ${spec} is ${served || 'missing'}, not ${expected}`);
+    }
     // In a folder that holds the package's own source, npx looks for the program there and finds none.
-    const help = world.run('npx', ['--yes', '--prefer-online', spec, '--help'], { cwd: mkdtempSync(join(this.folder, 'npx-')) });
-    if (help.status !== 0 || help.stdout.trim() === '') return `npx ${spec} --help printed no help: ${help.stderr.trim()}`;
-    return null;
+    const help = this.inTime(`npx ${spec} --help`, 'npx', ['--yes', '--prefer-online', spec, '--help'], { cwd: mkdtempSync(join(this.folder, 'npx-')) });
+    if (!help.startsWith('Usage: rigger ')) throw new Error(`npx ${spec} --help printed no help`);
   }
 
   waitUntilServed() {
-    const end = this.world.now() + SERVED_WITHIN_MS;
-    for (let failing = this.unserved(); failing; failing = this.unserved()) {
-      if (this.world.now() >= end) throw new Error(`after five minutes, ${failing}`);
-      say(this.world, `waiting for npm: ${failing}`);
-      this.must('the wait for npm', 'sleep', [ASK_AGAIN_S]);
+    this.end = this.world.now() + SERVED_WITHIN_MS;
+    for (;;) {
+      let failing;
+      try {
+        this.checkServed();
+        break;
+      } catch (error) {
+        failing = error.message;
+      }
+      const left = this.end - this.world.now();
+      if (left > 0) {
+        say(this.world, `waiting for npm: ${failing}`);
+        this.must('the wait for npm', 'sleep', [String(Math.min(ASK_AGAIN_S, left / 1000))]);
+      }
+      if (this.world.now() >= this.end) throw new Error(`after five minutes, ${failing}`);
     }
     this.passed(`npm serves ${this.spec} from the commit with the dry run's shasum, and npx prints its help`);
   }

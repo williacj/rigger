@@ -3,7 +3,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { appendFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
 
 import { publishRelease } from '../tools/coordinator/publish-release.mjs';
 import { gitIn } from './git-repository.mjs';
@@ -32,7 +32,7 @@ test('it asks before the tag, npm and the GitHub release, naming the version eac
   assert.match(done[3], RELEASE);
   assert.equal(where.tagAt(), where.commit);
   assert.equal(where.npm.versions['1.2.0'].gitHead, where.commit);
-  assert.deepEqual(where.forge.releases, ['v1.1.0', 'v1.2.0']);
+  assert.deepEqual(where.forge.releases.map((each) => each.tag_name), ['v1.1.0', 'v1.2.0']);
   assert.equal(where.pushed(), 1, "the clone's own hook ran on the push");
 });
 
@@ -82,6 +82,32 @@ for (const [at, act, done] of [[0, 'the tag', []], [1, 'npm publish', [PUSH]], [
   }
 }
 
+test('where npm cannot say who is signed in, it stops, naming the read, and leaves the sign-in there was', async () => {
+  const where = publishing();
+  where.npm.signedIn = true;
+  where.fail.push('npm whoami');
+
+  await stops(where, /npm whoami failed: npm was told to fail/);
+
+  assert.deepEqual(where.asked, []);
+  assert.deepEqual(acts(where), []);
+  assert.equal(where.npm.signedIn, true);
+});
+
+test('the notes it sends are the notes it checked', async () => {
+  const where = publishing();
+  const checked = readFileSync(where.notes, 'utf8');
+  const { run } = where;
+  where.run = (command, args, options) => {
+    if (command === 'npm' && args.join(' ') === 'publish') writeFileSync(where.notes, '[GAP]');
+    return run(command, args, options);
+  };
+
+  assert.equal(await publishRelease(where.args, where), 0, where.text);
+
+  assert.equal(where.forge.sent, checked);
+});
+
 test('without a terminal it stops before it signs in or publishes anything', async () => {
   const where = publishing({ terminal: false });
 
@@ -116,7 +142,7 @@ for (const [name, arrange, why, done] of [
 
 test('where the GitHub release fails, it exits non-zero, signed out', async () => {
   const where = publishing();
-  where.fail.push(`gh release create v1.2.0 --repo williacj/rigger --verify-tag --title v1.2.0 --notes-file ${where.notes} --latest`);
+  where.fail.push(RELEASE);
 
   await stops(where, /gh release create failed/);
 
@@ -136,9 +162,9 @@ for (const [name, arrange, why] of [
   ['no gitHead', (where) => {
     where.slept = () => {};
     where.npm.serving = 1;
-  }, /after five minutes, npm's gitHead for @williacj\/rigger@1\.2\.0 is missing/],
-  ["a shasum that is not the dry run's", (where) => { where.npm.serves = '3'.repeat(40); }, /after five minutes, npm's dist\.shasum for @williacj\/rigger@1\.2\.0 is 3{40}, not the dry run's/],
-  ['no help through npx', (where) => { where.fail.push('npx --yes --prefer-online @williacj/rigger@1.2.0 --help'); }, /after five minutes, npx @williacj\/rigger@1\.2\.0 --help printed no help/],
+  }, /after five minutes, the read of npm's gitHead for @williacj\/rigger@1\.2\.0 failed/],
+  ["a shasum that is not the dry run's", (where) => { where.npm.serves = '3'.repeat(40); }, /after five minutes, npm's dist\.shasum for @williacj\/rigger@1\.2\.0 is 3{40}, not cb3a6e45/],
+  ['no help through npx', (where) => { where.fail.push('npx --yes --prefer-online @williacj/rigger@1.2.0 --help'); }, /after five minutes, npx @williacj\/rigger@1\.2\.0 --help failed/],
 ]) {
   test(`where npm still serves ${name} after five minutes, it stops without asking about the GitHub release`, async () => {
     const where = publishing();
@@ -151,6 +177,62 @@ for (const [name, arrange, why] of [
     assert.deepEqual(acts(where), ['npm login', PUSH, 'npm publish', 'npm logout']);
   });
 }
+
+for (const [name, isRead, shown] of [
+  ["npm's gitHead", (line) => line === 'npm view @williacj/rigger@1.2.0 gitHead', /after five minutes, .*gitHead.* failed/],
+  ["npm's shasum", (line) => line === 'npm view @williacj/rigger@1.2.0 dist.shasum', /after five minutes, .*dist\.shasum.* failed/],
+]) {
+  test(`a read of ${name} that failed is no answer, whatever it printed`, async () => {
+    const where = publishing();
+    const { run } = where;
+    where.run = (command, args, options) => {
+      const ran = run(command, args, options);
+      return isRead([command, ...args].join(' ')) ? { ...ran, status: 1, stderr: 'npm error code ECONNRESET' } : ran;
+    };
+
+    await stops(where, shown);
+
+    assert.equal(where.asked.length, 2);
+  });
+}
+
+test("output that is not Rigger's usage text is no help", async () => {
+  const where = publishing();
+  const { run } = where;
+  where.run = (command, args, options) => (command === 'npx' ? { status: 0, stdout: '1.2.0\n', stderr: '' } : run(command, args, options));
+
+  await stops(where, /after five minutes, npx @williacj\/rigger@1\.2\.0 --help printed no help/);
+
+  assert.equal(where.asked.length, 2);
+});
+
+for (const [program, took, serving] of [['npx', 295_000, 1], ['npm', 400_000, 0], ['npm', 300_000, 0]]) {
+  test(`with ${program} taking ${took} ms to answer, the wait still ends at five minutes, and no later answer counts`, async () => {
+    const where = publishing();
+    where.npm.serving = serving;
+    const { run } = where;
+    let start;
+    where.run = (command, args, options) => {
+      // Only the wait is slow: it starts once npm has the version, and ends before the sign-out.
+      if (where.npm.versions['1.2.0']) start ??= where.now();
+      where.takes[program] = start !== undefined && args[0] !== 'logout' ? took : 0;
+      return run(command, args, options);
+    };
+
+    await stops(where, /after five minutes, /);
+
+    assert.equal(where.now() - start, 300_000);
+    assert.equal(where.asked.length, 2);
+  });
+}
+
+test('an answer inside the five minutes counts, however long it took', async () => {
+  const where = publishing();
+  where.npm.serving = 1;
+  where.takes.npx = 280_000;
+
+  assert.equal(await publishRelease(where.args, where), 0, where.text);
+});
 
 test('it leaves an npm sign-in it did not make', async () => {
   const where = publishing();
@@ -203,6 +285,18 @@ test('where the tag exists at another commit, it stops and names it', async () =
   await stops(where, new RegExp(`the tag v1\\.2\\.0 exists at another commit, ${other}`));
 
   assert.deepEqual(acts(where), []);
+});
+
+test('where the GitHub release is a prerelease, it stops and names it, claiming nothing', async () => {
+  const where = publishing();
+  gitIn(where.remote, 'tag', 'v1.2.0', where.commit);
+  where.npm.versions['1.2.0'] = { gitHead: where.commit, 'dist.shasum': where.npm.packs };
+  where.forge.releases.push({ tag_name: 'v1.2.0', draft: false, prerelease: true });
+
+  await stops(where, /the GitHub release v1\.2\.0 is a prerelease/);
+
+  assert.deepEqual(acts(where), []);
+  assert.doesNotMatch(where.text, /is published/);
 });
 
 test('where the npm version exists at another commit, it stops and names it', async () => {

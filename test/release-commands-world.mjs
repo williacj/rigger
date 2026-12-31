@@ -25,8 +25,10 @@ const refused = (stderr, status = 1) => answer('', status, stderr);
 /**
  * What both commands' worlds share. `calls` holds each program started, as one line. `asked` holds
  * each question, answered in turn from `answers`. `programs` maps a program to its stand-in, and
- * `fail` holds lines whose program exits 1 before its stand-in is reached. Git is real, started as
- * the commands start it.
+ * `fail` holds lines, or patterns of them, whose program exits 1 before its stand-in is reached.
+ * `takes` holds the milliseconds each program takes, by its name, and one that takes longer than the
+ * `timeout` it was given is ended there, as `spawnSync` ends one. Git is real, started as the commands
+ * start it.
  */
 function world({ answers = [], terminal = true, programs, fail = [] }) {
   const input = Object.assign(new PassThrough(), { isTTY: terminal || undefined });
@@ -34,8 +36,9 @@ function world({ answers = [], terminal = true, programs, fail = [] }) {
   const asked = [];
   const pending = [...answers];
   let clock = 0;
+  let waits = 0;
   const made = {
-    input, calls, asked, text: '', fail,
+    input, calls, asked, text: '', fail, takes: {},
     output: { write(text) {
       made.text += text;
       if (!text.endsWith(' Type yes to go on: ')) return;
@@ -46,19 +49,26 @@ function world({ answers = [], terminal = true, programs, fail = [] }) {
       else input.write(`${given}\n`);
     } },
     now: () => clock,
-    run(command, args, { cwd } = {}) {
+    run(command, args, { cwd, timeout } = {}) {
       const program = command.split('/').at(-1);
       const line = [program, ...args].join(' ');
       calls.push(line);
-      if (made.fail.includes(line)) return refused(`${program} was told to fail`);
+      if (made.fail.some((each) => (each instanceof RegExp ? each.test(line) : each === line))) return refused(`${program} was told to fail`);
       if (command === 'git') return HOST.run(command, [...LOCAL_ONLY, ...args], { cwd });
       if (command === 'sleep') {
+        waits += 1;
+        if (waits > 100) throw new Error('the command never stops waiting');
         clock += Number(args[0]) * 1000;
         made.slept?.();
         return answer();
       }
       if (!Object.hasOwn(programs, program)) throw new Error(`no stand-in for ${line}`);
-      return programs[program](args, cwd, line) ?? refused(`no answer for ${line}`);
+      const took = made.takes[program] ?? 0;
+      // As for `spawnSync`, a timeout of 0 is none.
+      const bound = timeout || Infinity;
+      clock += Math.min(took, bound);
+      if (took > bound) return refused(`spawnSync ${program} ETIMEDOUT`, null);
+      return programs[program](args, cwd, line, command) ?? refused(`no answer for ${line}`);
     },
   };
   return made;
@@ -92,7 +102,7 @@ export function publishing({ answers = ['yes', 'yes', 'yes'], ...options } = {})
 
   // `serving` is how many waits npm takes to serve what it accepted.
   const npm = { versions: { '1.1.0': { gitHead: '1'.repeat(40), 'dist.shasum': '2'.repeat(40) } }, signedIn: false, owners: [ACCOUNT, 'another'], factor: 'auth-and-writes', packs: SHASUM, serves: SHASUM, serving: 0, dirties: false };
-  const forge = { status: 'success', releases: ['v1.1.0'] };
+  const forge = { status: 'success', releases: [{ tag_name: 'v1.1.0', draft: false, prerelease: false }], sent: null };
   const served = (version) => (npm.serving > 0 && version === '1.2.0' ? undefined : npm.versions[version]);
 
   const programs = {
@@ -125,17 +135,23 @@ export function publishing({ answers = ['yes', 'yes', 'yes'], ...options } = {})
       }
     },
     // What npx did in the v0.4.0 release: `command not found` in a folder holding the package's own
-    // source, and the verbs in an empty one.
+    // source, and `rigger --help`'s own text (src/cli/verbs.mjs) in an empty one.
     npx(args, cwd) {
       const spec = args.find((arg) => arg.startsWith(PACKAGE));
       if (readdirSync(cwd).length > 0) return refused('sh: rigger: command not found', 127);
-      return served(spec.slice(PACKAGE.length + 1)) ? answer('rigger <verb>') : refused('npm error code ETARGET');
+      return served(spec.slice(PACKAGE.length + 1)) ? answer('Usage: rigger <verb>\n\nVerbs:\n  init  write the core') : refused('npm error code ETARGET');
     },
-    // Forms as gh 2.105.0 answered for williacj/rigger on 2026-12-30, after each call's own --jq.
+    // The fields read here, in the form GitHub's REST reference gives a commit's combined status, which
+    // holds each context's latest, and a list of releases, whose pages `--slurp` wraps in one array.
     gh(args, cwd, line) {
-      if (args[1] === `repos/williacj/rigger/commits/${commit}/status`) return answer(forge.status);
-      if (line.startsWith('gh api --paginate repos/williacj/rigger/releases ')) return answer(forge.releases.join('\n'));
-      if (line.startsWith('gh release create ')) { forge.releases.push(args[2]); return answer(`https://github.com/williacj/rigger/releases/tag/${args[2]}`); }
+      const contexts = [{ context: 'rigger/gate', state: 'success' }, ...(forge.status ? [{ context: 'ci/main-run', state: forge.status }] : [])];
+      if (line === `gh api repos/williacj/rigger/commits/${commit}/status`) return answer(JSON.stringify({ state: 'success', statuses: contexts }));
+      if (line === 'gh api --paginate --slurp repos/williacj/rigger/releases') return answer(JSON.stringify(forge.releases.map((release) => [release])));
+      if (line.startsWith('gh release create ')) {
+        forge.releases.push({ tag_name: args[2], draft: false, prerelease: false });
+        forge.sent = readFileSync(args[args.indexOf('--notes-file') + 1], 'utf8');
+        return answer(`https://github.com/williacj/rigger/releases/tag/${args[2]}`);
+      }
     },
   };
   const where = Object.assign(world({ answers, programs, ...options }), {
@@ -165,38 +181,50 @@ export function upgrading({ answers = ['yes'], promoted = true, ...options } = {
   gitIn(source, 'tag', 'v1.2.0');
   const remote = bareCloneInto(source, join(directory, 'origin.git'));
   const checkout = cloneInto(remote, join(directory, 'checkout'));
-  /** Merges a commit in which each file `which` names pins the version's commit. */
-  const promote = (which = Object.keys(pins(commit))) => {
-    for (const path of which) writeFileSync(join(source, path), pins(commit)[path]);
-    gitIn(source, 'commit', '-qam', 'promote');
+  /** Merges a commit that gives each file in `files` its text. */
+  const merge = (files) => {
+    for (const [path, text] of Object.entries(files)) writeFileSync(join(source, path), text);
+    gitIn(source, 'commit', '-qam', 'merge');
     gitIn(source, 'push', '-q', remote, 'main');
   };
+  /** Merges a commit in which each file `which` names pins the version's commit. */
+  const promote = (which = Object.keys(pins(commit))) => merge(Object.fromEntries(which.map((path) => [path, pins(commit)[path]])));
   if (promoted) promote();
 
   const engine = join(directory, 'engine');
-  const manifest = join(engine, 'node_modules', PACKAGE, 'package.json');
-  mkdirSync(join(engine, 'node_modules', PACKAGE), { recursive: true });
-  writeFileSync(manifest, JSON.stringify({ version: '1.1.0' }));
-  const installed = () => JSON.parse(readFileSync(manifest, 'utf8')).version;
+  const modules = (folder) => join(folder, 'node_modules', PACKAGE);
+  /** Installs `version` in `folder`, as `npm install` run there does. */
+  const install = (folder, version) => {
+    mkdirSync(modules(folder), { recursive: true });
+    writeFileSync(join(modules(folder), 'package.json'), JSON.stringify({ version }));
+  };
+  const installed = (folder = engine) => JSON.parse(readFileSync(join(modules(folder), 'package.json'), 'utf8')).version;
+  install(engine, '1.1.0');
   const job = { loaded: true, state: 'not running' };
   const host = { processes: ['  101 /sbin/launchd'], sick: [] };
 
   const programs = {
-    npm(args) {
+    npm(args, cwd) {
       const version = /^install --save-exact @williacj\/rigger@(.+)$/.exec(args.join(' '))?.[1];
       if (!version) return undefined;
-      writeFileSync(manifest, JSON.stringify({ version }));
+      install(cwd, version);
       return answer('changed 1 package');
     },
-    // `rigger doctor` exits 1 where a check fails (src/cli/doctor.mjs).
-    rigger: () => (host.sick.includes(installed()) ? refused('a check failed') : answer('checks passed')),
+    // `rigger doctor` exits 1 where a check fails (src/cli/doctor.mjs). The version that answers is the
+    // one installed around the executable named, about the checkout it is run in.
+    rigger(args, cwd, line, command) {
+      if (!command.endsWith('/node_modules/.bin/rigger')) return refused(`${command}: command not found`, 127);
+      if (cwd !== checkout) return refused('no rigger.config.mjs here');
+      return host.sick.includes(installed(command.slice(0, -'/node_modules/.bin/rigger'.length))) ? refused('a check failed') : answer('checks passed');
+    },
     // Forms as gh 2.105.0 answered for williacj/rigger on 2026-12-30: the commit of a tag, HTTP 422
     // for a missing one, and a file's own bytes under the raw media type.
-    gh(args) {
-      if (args[1] === 'repos/williacj/rigger/commits/tags/v1.2.0') return answer(commit);
-      if (args[1].startsWith('repos/williacj/rigger/commits/tags/')) return refused('gh: No commit found for SHA (HTTP 422)');
-      const path = /^repos\/williacj\/rigger\/contents\/(.+)\?ref=main$/.exec(args[1])?.[1];
-      return path ? { status: 0, stdout: gitIn(remote, 'show', `main:${path}`), stderr: '' } : undefined;
+    gh(args, cwd, line) {
+      if (line === 'gh api repos/williacj/rigger/commits/tags/v1.2.0 --jq .sha') return answer(commit);
+      if (line === 'gh api repos/williacj/rigger/commits/heads/main --jq .sha') return answer(gitIn(remote, 'rev-parse', 'main').trim());
+      if (line.startsWith('gh api repos/williacj/rigger/commits/tags/')) return refused('gh: No commit found for SHA (HTTP 422)');
+      const [, path, ref] = /^gh api repos\/williacj\/rigger\/contents\/(.+)\?ref=(\S+) -H Accept: application\/vnd\.github\.raw$/.exec(line) ?? [];
+      return path ? { status: 0, stdout: gitIn(remote, 'show', `${ref}:${path}`), stderr: '' } : undefined;
     },
     // `print`'s form as macOS 27.2 gave it on 2026-12-30: the job's own state one tab deep, others
     // deeper. Its 113 and `bootstrap`'s 5 are README.md's, "Installing the launchd job".
@@ -212,7 +240,7 @@ export function upgrading({ answers = ['yes'], promoted = true, ...options } = {
     ps: () => answer(host.processes.join('\n')),
   };
   return Object.assign(world({ answers, programs, ...options }), {
-    engine, checkout, commit, installed, job, host, promote, args: ['1.2.0'],
+    engine, checkout, commit, installed, job, host, promote, merge, args: ['1.2.0'],
     refs: () => gitIn(checkout, 'for-each-ref') + gitIn(checkout, 'rev-parse', 'HEAD'),
     current: () => gitIn(checkout, 'rev-parse', 'HEAD') === gitIn(remote, 'rev-parse', 'main'),
   });

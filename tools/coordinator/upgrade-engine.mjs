@@ -25,15 +25,17 @@ import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
+import { PIN, parsePin } from '../../src/config/pin.mjs';
 import { PACKAGE, REPO, confirm, must, runDirectly, say } from './owner-command.mjs';
+import { workflowPin } from './workflow-pin.mjs';
 
 const LABEL = 'com.williacj.rigger';
 
-/** The commit each pin names, by the file that holds it (`D47` rule 2). */
+/** How the commit each pin names is read, by the file that holds the pin (`D47` rule 2). */
 const PINS = {
-  '.github/workflows/rigger-gate.yml': /^\s*RIGGER_COMMIT: '?([0-9a-f]{40})'?\s*$/m,
-  '.github/workflows/self-hosting.yml': /^\s*SELF_HOSTING_COMMIT: '?([0-9a-f]{40})'?\s*$/m,
-  'rigger.pin.json': /"config": "([0-9a-f]{40})"/,
+  '.github/workflows/rigger-gate.yml': (text) => workflowPin(text, 'RIGGER_COMMIT'),
+  '.github/workflows/self-hosting.yml': (text) => workflowPin(text, 'SELF_HOSTING_COMMIT'),
+  [PIN]: (text) => parsePin(text).commit,
 };
 
 /** The process check in docs/host-bootstrap.md, "Run the coordinator launchers". */
@@ -67,6 +69,8 @@ class Upgrade {
     try {
       this.install(this.version);
       this.must('the fast-forward of the checkout', 'git', ['pull', '--ff-only'], { cwd: this.checkout, show: true });
+      // A pull follows the branch's own upstream, which may not be the forge's main.
+      this.must('the fast-forward of the checkout did not bring the promotion: git merge-base', 'git', ['merge-base', '--is-ancestor', this.promoted, 'HEAD'], { cwd: this.checkout });
       this.doctor(this.version);
     } catch (error) {
       say(this.world, `upgrade-engine: ${error.message}. Putting ${before} back.`);
@@ -109,6 +113,7 @@ class Upgrade {
   job() {
     const ran = this.world.run('launchctl', ['print', `${this.domain}/${LABEL}`]);
     if (ran.status === 113) return null;
+    if (ran.status !== 0) return 'unreadable';
     return /^\tstate = (.+)$/m.exec(ran.stdout)?.[1] ?? 'unreadable';
   }
 
@@ -119,10 +124,13 @@ class Upgrade {
     const tag = read(`commits/tags/v${this.version}`, '--jq', '.sha');
     if (tag.status !== 0) return `the commit v${this.version} tags cannot be read: ${tag.stderr.trim()}`;
     const commit = tag.stdout.trim();
-    for (const [path, pin] of Object.entries(PINS)) {
-      const file = read(`contents/${path}?ref=main`, '-H', 'Accept: application/vnd.github.raw');
+    const main = read('commits/heads/main', '--jq', '.sha');
+    if (main.status !== 0) return `main cannot be read: ${main.stderr.trim()}`;
+    this.promoted = main.stdout.trim();
+    for (const [path, pinIn] of Object.entries(PINS)) {
+      const file = read(`contents/${path}?ref=${this.promoted}`, '-H', 'Accept: application/vnd.github.raw');
       if (file.status !== 0) return `${path} on main cannot be read: ${file.stderr.trim()}`;
-      if (pin.exec(file.stdout)?.[1] !== commit) return `${path} on main does not name ${commit}, which v${this.version} tags`;
+      if (pinIn(file.stdout) !== commit) return `${path} on main does not name ${commit}, which v${this.version} tags`;
     }
     const processes = world.run('ps', ['-axo', 'pid=,command=']);
     if (processes.status !== 0) return `the processes cannot be read: ${processes.stderr.trim()}`;
