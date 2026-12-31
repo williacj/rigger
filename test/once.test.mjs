@@ -605,7 +605,7 @@ async function routedOnce({ cause, ending, refused }) {
     const { spawn } = host;
     host.spawn = (command, args, options) => {
       if (command === 'claude' && options.cwd.includes('/escalations/')) throw Object.assign(new Error('spawn claude ENOENT'), { code: 'ENOENT' });
-      return spawn(command, args, options);
+      return spawn(command, args, { ...options, env: options.env });
     };
   };
   const built = onceWithAgent(agent, { items: [card(10, cause === 'a judge' ? 'Review' : 'Ready', { labels })] }, {
