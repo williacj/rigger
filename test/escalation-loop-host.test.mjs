@@ -23,7 +23,7 @@ import { escalationWorld, postedNote, HEAD } from './escalation-world.mjs';
  */
 async function world(options = {}) {
   const here = await escalationWorld(options);
-  const agent = standInAgent({ 12: { engineer: { exit: 7 }, pm: { exit: options.exit ?? 0 } } });
+  const agent = standInAgent({ 12: { engineer: { exit: options.nothing ? 0 : 7 }, pm: { exit: options.exit ?? 0 } } });
   const roles = new Map();
   const order = [];
   const sink = { emitter: (context) => {
@@ -39,7 +39,7 @@ async function world(options = {}) {
       if (context.layer === 'L1' && event === 'dispatch.end' && roles.get(context.dispatch) === 'engineer') {
         if (options.openPull) here.repository.open({ number: 77, head: 'rigger-12', sha: HEAD, comments: [{ body: 'PRIVATE JUDGE VERDICT' }] });
         options.afterMaker?.(here);
-        here.repository.postIssueComment(12, postedNote(context.dispatch).body);
+        if (!options.nothing) here.repository.postIssueComment(12, postedNote(context.dispatch).body);
       }
     } };
   } };
@@ -60,7 +60,7 @@ async function world(options = {}) {
     options.beforeDispatch?.(made, count, here);
     return made;
   };
-  const decide = (card, outcomes, extra) => nextAction(card, here.settings.kinds, undefined, { roles: here.settings.roles, provisioning: {}, sink, outcomes, ...extra });
+  const decide = (card, outcomes, extra) => nextAction(card, here.settings.kinds, undefined, { roles: here.settings.roles, escalate: here.settings.escalate, provisioning: {}, sink, outcomes, ...extra });
   const handed = { config: here.settings, board: handleOn(here.fake, { columns: here.settings.board.columns, beforeRead: options.beforeRead }), decide,
     facts: factsCall({ config: here.settings, reads: here.repository.operations, decide }), l2, sink,
     kill: async () => {}, workspace: workspaces, judgeDirectory: async () => { assert.fail('judges must not run in the escalation role slot'); },
@@ -91,6 +91,17 @@ test('L3 posts the route then makes both directories and dispatches the role in 
   assert.equal(here.directories.made.length, 1);
   assert.equal(events.filter((event) => event.event === 'pull').length, 1);
   assert.equal(events.filter((event) => event.event === 'slot.release').length, 1);
+  assert.equal((await here.fake.operations.readItems())[0].column, here.settings.board.columns.coding);
+  assert.deepEqual(here.repository.held().issues[0].labels, []);
+});
+
+// The counterexample is the owner path for a maker that exited 0 having opened no pull request.
+// proves R-ESCALATE-37
+test('a maker that delivered nothing sends the card once to the role under the same claim', { timeout: 20000 }, async () => {
+  const here = await world({ nothing: true });
+  await here.run();
+  assert.deepEqual(here.order.filter((event) => event.layer === 'L3' && event.event === 'dispatch').map((event) => event.role), ['engineer', 'pm']);
+  assert.equal(here.events().filter((event) => event.event === 'slot.release').length, 1);
   assert.equal((await here.fake.operations.readItems())[0].column, here.settings.board.columns.coding);
   assert.deepEqual(here.repository.held().issues[0].labels, []);
 });
