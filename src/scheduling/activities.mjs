@@ -741,10 +741,11 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
   const notified = (card) => {
     const hold = holds.get(card);
     // A trial's refused dispatch is noticed as v0's `noticed` has it: without a comment where it
-    // doubles the wait after another, and naming when its trial card comes where it gives a reset time.
+    // doubles the wait after another, and naming when its trial card comes where it gives a reset time;
+    // `beside`, the other closers' ids, are the holds whose notice it would follow without one.
     const quietly = (notice, closer) => (asked) => {
       const listed = closer?.limit?.trial === true ? admission.read().closers ?? [] : undefined;
-      return notice({ ...asked, ...(listed && { quiet: refusedAgain(closer, listed), trialAt: trialAt(closer, listed) }) });
+      return notice({ ...asked, ...(listed && { quiet: refusedAgain(closer, listed), trialAt: trialAt(closer, listed), beside: listed.filter(({ id }) => id !== closer.id).map(({ id }) => id) }) });
     };
     hold.notice ??= hold.closer.then((closer) => noticed((notice) => notices.hold({ card, answer: hold.answer, closer, notice: quietly(notice, closer) })));
     hold.notice.catch(() => {});

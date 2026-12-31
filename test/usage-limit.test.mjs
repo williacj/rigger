@@ -1505,11 +1505,11 @@ const names = (issue, id) => [issue.body, ...issue.comments].some((text) => text
  * Card 7's trial after a limit with no reset time and `refused` trials it refused, each at its wait,
  * the clock first moved to `start` where given. While the trial runs, the owner reopens admission:
  * by closing the status issue, reopened unless `left`, or by `rigger resume` where `resume` is set.
- * The trial's dispatch then meets a limit with no reset time, the notice's forge call `failing`
- * refused where given. Answers the world, its refusals, the status issue, the refusal's closer and
+ * `between(world, issue)` runs after the reopening, before the trial's dispatch meets a limit with no
+ * reset time, the notice's forge call `failing` refused where given. Answers the world, its refusals, the status issue, the refusal's closer and
  * `invocation`, the loop whose pull ran the trial and settled its refusal.
  */
-async function reopenedDuringTrial({ refused = 0, left = false, resume = false, failing, start } = {}) {
+async function reopenedDuringTrial({ refused = 0, left = false, resume = false, failing, start, between = () => {} } = {}) {
   const refuse = {};
   const world = followingWorld({ refuse });
   if (start !== undefined) await world.clock.advance(start);
@@ -1528,6 +1528,7 @@ async function reopenedDuringTrial({ refused = 0, left = false, resume = false, 
     issue.timeline.push({ kind: 'reopened', actor: 'the-owner', createdAt: issue.timeline.at(-1).createdAt });
     issue.state = 'open';
   }
+  await between(world, issue);
   if (failing !== undefined) refuse[failing] = 'HTTP 502 refusing the notice';
   world.agent.release(7, 'reviewer');
   await pulling;
@@ -1561,6 +1562,21 @@ test('rows 1a to 4b: a limit a trial meets after the owner reopened admission wh
     const told = given.left || given.resume ? world.statusIssues().find((each) => names(each, refusal.id)) : issue;
     assert.ok(told !== undefined && names(told, refusal.id), 'the refusal\'s notice is made');
     if (given.left) assert.equal(told.state ?? 'open', 'open', 'on a new status issue');
+    await trialAfter(world, refusal.time);
+  });
+  // Row 2 with a second provider: Codex's limit, met by a card of its own, comments on the status
+  // issue after the reopening, a second before the trial meets Claude's limit.
+  await t.test('row 2: {"refused":1}, a second provider\'s notice made between the reopening and the refusal', async () => {
+    const { world, issue, refusal } = await reopenedDuringTrial({ refused: 1, between: async (world, issue) => {
+      closedBy(world, `hold-x-issue-${issue.number}.json`, world.clock.now(), { provider: 'codex' });
+      await world.issues.writes.postIssueComment(issue.number, 'Another limit on codex\n\nHold: `x`\n');
+      await world.clock.advance(world.clock.now() + 1000);
+    } });
+    assert.equal(refusal.limit.provider, 'claude', 'the premise: the refusal is on Claude');
+    assert.ok(names(issue, refusal.id), 'the refusal\'s own notice is made');
+    world.agent.plan(7, 'reviewer', { exit: 0 });
+    assert.equal(await pullAt(world, refusal.time + 1), 3, 'no trial just after the refusal');
+    assert.deepEqual(world.admission().closers.map(({ id }) => id).sort(), [refusal.id, 'x'].sort(), 'the closers before the reopening are removed, and the refusal and Codex\'s hold remain');
     await trialAfter(world, refusal.time);
   });
   // Row 4a: the refusal and the triggers after it, before the hour and at it, are one invocation's,

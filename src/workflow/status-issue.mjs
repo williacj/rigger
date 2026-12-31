@@ -127,22 +127,6 @@ function noticeIn(ids, status, opened, timeline) {
 }
 
 /**
- * Whether the notice standing on an issue L2 read was closed since it was last written: the
- * timeline shows a close made while the issue carried the status label `status`, after every
- * comment naming a hold that counts as `noticeIn` says.
- */
-function closedSince(status, timeline) {
-  let labelled = false;
-  let closed = false;
-  for (const entry of timeline) {
-    if (entry.label === status) labelled = entry.kind === 'labeled';
-    if (entry.kind === 'comment' && holdOf(entry.body) !== null && WRITERS.includes(entry.permission) && !entry.edited) closed = false;
-    if (entry.kind === 'closed' && labelled) closed = true;
-  }
-  return closed;
-}
-
-/**
  * L2's notice function, over the forge adapter's `reads`, repository `writes`, `board` reads and
  * item writes `items`, placing by `columns` and recording through `sink`. It answers, for one hold's
  * `closer` as L3 listed it, an async generator L3 drives (the architect's placement ruling on
@@ -163,8 +147,8 @@ function closedSince(status, timeline) {
  * the notice of the holds `beside`, the ids of the other closers naming that issue, where its own
  * never reached the issue; any other closer follows its own alone. Either comments where no notice
  * it follows reached the issue. A trial's refusal reads the timeline of the issue it picks before
- * L3 attaches it, and, `quiet` with no close since the notice there was written, is attached
- * `beside` it with no comment. `trialAt` is when a trial's refusal with a reset time leaves its
+ * L3 attaches it, and, `quiet` where the notice there of the holds `beside`, then the ids of the
+ * other closers, was not closed, is attached `beside` it with no comment, so no close before it lifts it. `trialAt` is when a trial's refusal with a reset time leaves its
  * trial card due, for its comment or body to say.
  *
  * The function also carries `close`, `rigger resume`'s third step.
@@ -182,6 +166,9 @@ export function statusNotice({ reads, writes, board, items, columns, sink }) {
       at = named;
       return act();
     };
+    /** Where the notice of the holds `ids` stands on `issue`, whose timeline is `timeline`, as `noticeIn` says. */
+    const standing = async (ids, issue, timeline) => noticeIn(ids, status, ids.includes(holdOf(issue?.body)) && issue.author !== null
+      && WRITERS.includes(await step(`read ${issue.author}'s permission`, () => reads.readPermission(issue.author))), timeline);
     /** Answers the rename to `rename` `number`, for L3 to make; the outcome L3 hands back failing it fails the call. */
     async function* renamed(rename, number) {
       const outcome = yield { rename, number };
@@ -208,14 +195,11 @@ export function statusNotice({ reads, writes, board, items, columns, sink }) {
       const issue = await step(`read issue #${number}`, () => reads.readIssue(number));
       if (issue === null) return 'gone';
       const timeline = await step(`read issue #${number}'s timeline`, () => reads.readIssueTimeline(number));
-      /** Where the notice of the holds `ids` stands on the issue, as `noticeIn` says. */
-      const standing = async (ids) => noticeIn(ids, status, ids.includes(holdOf(issue.body)) && issue.author !== null
-        && WRITERS.includes(await step(`read ${issue.author}'s permission`, () => reads.readPermission(issue.author))), timeline);
       // A `beside-` closer, linked without a comment, has as its notice that of the holds beside it on
       // the issue; one its own notice reached, or any other, has only that, so no close before it
       // counts, and a notice it still owes is made below.
-      const own = await standing([closer.id]);
-      const { closed, reached } = own.reached || !closer.beside ? own : await standing([closer.id, ...beside]);
+      const own = await standing([closer.id], issue, timeline);
+      const { closed, reached } = own.reached || !closer.beside ? own : await standing([closer.id, ...beside], issue, timeline);
       reading = false;
       if (closed) return 'closed';
       if (!isStatus(issue)) return 'gone';
@@ -272,11 +256,11 @@ export function statusNotice({ reads, writes, board, items, columns, sink }) {
       }
       number ??= (await step(`read the open issues labelled ${status}`, () => reads.readLabelledIssues(status)))[0];
       if (number !== undefined) {
-        // A trial's refusal reads the timeline first; a quiet one whose notice standing there was not
-        // closed since it was written is attached beside it, with no comment (`R-SCHED-176`). The read
-        // comes before the closer names the issue, so one that fails leaves it naming none.
+        // A trial's refusal reads the timeline first; a quiet one where the notice of the other holds
+        // standing there was not closed is attached beside it, with no comment (`R-SCHED-176`). The reads
+        // come before the closer names the issue, so one that fails leaves it naming none.
         const timeline = closer.limit?.trial === true ? await step(`read issue #${number}'s timeline`, () => reads.readIssueTimeline(number)) : undefined;
-        const silent = quiet && !closedSince(status, timeline);
+        const silent = quiet && !(await standing(beside, await step(`read issue #${number}`, () => reads.readIssue(number)), timeline)).closed;
         yield* renamed(silent ? 'beside' : 'issue', number);
         if (!silent) await step(`comment on issue #${number}`, () => writes.postIssueComment(number, holdComment({ id: closer.id, reason: closer.reason, card: hold?.card, limit: closer.limit, trialAt })));
       } else {
