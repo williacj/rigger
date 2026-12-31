@@ -1620,6 +1620,32 @@ test('row 6g: a trial refused with a reset time after the owner\'s close, the li
     await pullAt(world, Date.parse(RESETS));
     assert.equal(world.admission().state, 'open', 'admission reopens at the reset time');
   });
+  // As row 9, with the owner's close after the refused comment, so the trigger that lifts the limit
+  // before the refusal also makes the refusal's comment.
+  await t.test('as row 9, the owner closing and reopening the issue after the refusal', async () => {
+    const refuse = {};
+    const world = followingWorld({ refuse });
+    await world.clock.advance(Date.parse(RESETS) - 5 * HOUR);
+    await limitedUndated(world);
+    const [issue] = openStatus(world);
+    refuse.postIssueComment = 'HTTP 502 refusing the notice';
+    world.agent.plan(7, 'reviewer', { print: REFUSED, exit: 1 });
+    // The pull reports the refused comment.
+    await world.clock.advance(world.clock.now() + HOUR);
+    await world.pull();
+    delete refuse.postIssueComment;
+    const refusal = world.admission().closers.find(({ limit }) => limit.resetsAt === RESETS);
+    assert.ok(refusal !== undefined && !names(issue, refusal.id), 'the premise: the refusal\'s comment was refused');
+    await world.issues.writes.closeIssue(issue.number);
+    issue.timeline.push({ kind: 'reopened', actor: 'the-owner', createdAt: issue.timeline.at(-1).createdAt });
+    issue.state = 'open';
+    world.agent.plan(7, 'reviewer', { exit: 0 });
+    await pullAt(world, refusal.time + 1);
+    assert.deepEqual(world.admission().closers.map(({ id }) => id), [refusal.id], 'the premise: the owner\'s close lifted the limit before the refusal');
+    const said = issue.comments.filter((text) => text.includes(`Hold: \`${refusal.id}\``)).join('\n');
+    assert.doesNotMatch(said, trialSaid(RESETS), 'no trial card is said to come at the reset time');
+    assert.match(said, new RegExp(`admits cards again at ${RESETS.replace(/[.]/g, '\\.')}`));
+  });
 });
 
 // The break: once the owner's reopening is past, a trial refused after the new limit does not double

@@ -5632,11 +5632,11 @@ CLI and config row.
 | L1 | 2,125 |
 | L2 | 2,400 |
 | The gate | 45 |
-| L3 | 3,295 |
+| L3 | 3,290 |
 | L5 | 530 |
 | L6 | 0 |
 | CLI and config | 3,190 |
-| **Package** | **15,805** |
+| **Package** | **15,800** |
 
 The re-platform moves 250 lines to L0, for the Temporal adapter, and 300 to L3, for the workflows,
 the activities and the workers. Both come from L6's row, which no code spends yet. The sizes of the
@@ -5712,8 +5712,8 @@ both. Each row is the lesser of its row at the merge base and the smallest multi
 the layer's count at the head.
 
 Waiting an hour for the first limit after the owner reopens admission during a trial (#2213) raises
-L2's row by 5, L3's by 15 and the package total by 20, on 2026-12-31, on the owner's ruling at
-2213#8255246183. `npm run budget:package` measures `src/scheduling/` at 3,291 lines at the head,
+L2's row by 5, L3's by 10 and the package total by 15, on 2026-12-31, on the owner's ruling at
+2213#8255246183. `npm run budget:package` measures `src/scheduling/` at 3,290 lines at the head,
 and `src/workflow/` without `gate.mjs` at 2,397. Each of the two rows is its count rounded up to
 the next five, and the package total is the sum of the rows. On 2026-12-31, on the owner's ruling at
 2213#8263127714, the gate's row gives 5 lines to L1's, where `npm run budget:package` measures
