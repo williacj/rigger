@@ -19,13 +19,12 @@ import { EVENT_REFUSED, NOT_STARTED, whenElapsed } from '../substrate/process.mj
 import { judgeIdentity } from '../workflow/judges.mjs';
 import { actionIdentity, makerAction } from '../workflow/next-action.mjs';
 import { dispatchedEscalation } from '../workflow/escalation.mjs';
-import { causeOf, limitReason } from '../workflow/status-issue.mjs';
+import { causeOf, closeFailures, limitReason } from '../workflow/status-issue.mjs';
 import { limitCleared, usageLimitAnswer } from '../workflow/transitions.mjs';
-import { admission, admissionPath, admissions, limitsAt, refusedAgain } from './admission.mjs';
+import { admission, admissionPath, admissions, heldAs, limitsAt, refusedAgain } from './admission.mjs';
 import { lane } from './lane.mjs';
 import { boardHeld, pullOrder } from './pull-order.mjs';
-import { DEFAULT_CONCURRENCY } from '../config/validate.mjs';
-import { FIXED_LABELS, schedule } from '../config/validate.mjs';
+import { DEFAULT_CONCURRENCY, schedule } from '../config/validate.mjs';
 import { report as deriveReport } from '../observation/report.mjs';
 import { clockWakes } from './clock.mjs';
 
@@ -940,7 +939,6 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
    * its own closer, so a hold after two failures never answers by it (`R-FAIL-8`, `R-SCHED-176`).
    */
   const holds = new Map();
-  const heldAs = (number, limit) => `${number}:${limit === undefined ? 'failures' : 'limit'}`;
 
   /**
    * The failure of a hold's close, once one has rejected: from then on no pull of this loop claims
@@ -1045,6 +1043,20 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
   };
 
   /**
+   * Records `notice.failed` for hold `id`'s notice, whose `step` failed with `cause`, naming `issue`
+   * where there is one, and answers the failed notice as `{ id, step, cause }`, its cause also saying
+   * where the sink refused that record.
+   */
+  const failedNotice = (id, issue, step, cause) => {
+    try {
+      record('notice.failed', { hold: id, ...(issue === undefined ? {} : { issue }), step, cause });
+      return { id, step, cause };
+    } catch (refusal) {
+      return { id, step, cause: `${cause}; and the sink refused its notice.failed event: ${causeOf(refusal)}` };
+    }
+  };
+
+  /**
    * Has `reset`, an admission handle's removal of limits' closers by reset, remove them (`R-SCHED-176`),
    * and where admission is then open, has L2's notice function close every status issue, saying the
    * limit reset, in the order of the notices. Answers `notices`, each issue left open as a failed
@@ -1061,16 +1073,7 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
     // A write the forge made whose record the sink refused stands as made, and is reported unrecorded (`R-RECORD-9`).
     for (const { issue, write, why } of unwritten) unrecorded.push(new Error(`the status issue #${issue}'s ${write} was made once its limit reset, and the sink refused its record: ${why}`));
     // A listing of the labelled issues that failed leaves the sweep incomplete, which is reported as a failed step (`R-SCHED-180`).
-    const failures = [...(unread === undefined ? [] : [{ step: `read the open issues labelled ${FIXED_LABELS.status}`, why: unread }]), ...left];
-    for (const { issue, why, step } of failures) {
-      const failed = { id: opened[0].id, step: step ?? (issue === undefined ? 'close the status issues' : `close the status issue #${issue}`), cause: why };
-      try {
-        record('notice.failed', { hold: failed.id, ...(issue === undefined ? {} : { issue }), step: failed.step, cause: why });
-      } catch (refusal) {
-        failed.cause = `${why}; and the sink refused its notice.failed event: ${causeOf(refusal)}`;
-      }
-      notices.push(failed);
-    }
+    for (const { issue, why, step } of closeFailures({ left, unread })) notices.push(failedNotice(opened[0].id, issue, step, why));
     return { notices, unrecorded };
   };
 
@@ -1093,9 +1096,9 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
    * issue numbers the other hold closers name. L3 makes each rename L2 answers through `admission.mjs`
    * and hands L2 the outcome unread, as `Promise.allSettled` records it, before L2 writes again.
    * A closer naming an issue is followed only where L3 read that issue's state, `issueState`, as `{
-   * issue, state, beside, quiet }`, `beside` the ids of the other closers naming it and `quiet` whether
-   * `refusedAgain` calls the closer a silent refusal, each as the trigger listed
-   * them, and only while the closer still names the issue that state was read for: a
+   * issue, state, listed }`, `listed` the closers as the trigger listed them, from which L3 hands L2
+   * `beside`, the ids of the other closers naming the issue, and `quiet`, whether `refusedAgain` calls
+   * the closer a silent refusal, and only while the closer still names the issue that state was read for: a
    * call queued behind another that renamed the closer hands L2 nothing, and the next trigger reads
    * the issue it now names. L3 hands L2 that state; where L2 answers that the notice closed for that
    * hold, L3 removes its closer through `admission.mjs`, the event naming the issue's close as what
@@ -1116,7 +1119,10 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
     // Each action L3 makes whose record the sink refused, kept by L3 whatever L2 does next.
     const unrecorded = [];
     try {
-      const steps = l2.notice({ closer, others, hold, admission: admissionPath(state), quiet: issueState?.quiet ?? refusedAgain(closer, closers), ...(issueState === undefined ? {} : { state: issueState.state, beside: issueState.beside }) });
+      // A trigger's call reads the closers as the trigger listed them, so that the closers it removed
+      // first do not make a silent link look like a notice owed.
+      const listed = issueState?.listed ?? closers;
+      const steps = l2.notice({ closer, others, hold, admission: admissionPath(state), quiet: refusedAgain(closer, listed), ...(issueState === undefined ? {} : { state: issueState.state, beside: listed.filter((each) => each.issue === closer.issue && each.id !== id).map((each) => each.id) }) });
       let { done, value } = await steps.next();
       while (!done) {
         const asked = value;
@@ -1189,21 +1195,10 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
       const { ok, read, failure } = await states.get(issue);
       if (!ok) {
         unread = true;
-        const failed = { step: `read issue #${issue}'s state`, cause: failure };
-        try {
-          record('notice.failed', { hold: id, issue: Number(issue), ...failed });
-          notices.push({ id, ...failed });
-        } catch (refusal) {
-          notices.push({ id, ...failed, cause: `${failed.cause}; and the sink refused its notice.failed event: ${causeOf(refusal)}` });
-        }
+        notices.push(failedNotice(id, Number(issue), `read issue #${issue}'s state`, failure));
         continue;
       }
-      // The ids of the other closers naming the issue as the trigger listed them, whose notice a trial's closer follows.
-      const beside = listed.closers.filter((each) => each.issue === issue && each.id !== id).map((each) => each.id);
-      // Whether the refusal was linked without a comment, as the trigger listed the closers, so that
-      // the closers this trigger removes first do not make a silent link look like a notice owed.
-      const quiet = refusedAgain(listed.closers.find((each) => each.id === id), listed.closers);
-      const ended = await notify(id, undefined, { issue, state: read, beside, quiet });
+      const ended = await notify(id, undefined, { issue, state: read, listed: listed.closers });
       if (ended?.failed !== undefined) notices.push({ id, ...ended.failed });
       // L2 could not read the issue or its timeline, so the issue counts as unreadable, as a failed state read does.
       if (ended?.unread) unread = true;

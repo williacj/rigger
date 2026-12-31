@@ -5615,11 +5615,11 @@ CLI and config row.
 | L1 | 2,120 |
 | L2 | 2,395 |
 | The gate | 50 |
-| L3 | 3,285 |
+| L3 | 3,280 |
 | L5 | 530 |
 | L6 | 0 |
 | CLI and config | 3,190 |
-| **Package** | **15,790** |
+| **Package** | **15,785** |
 
 The re-platform moves 250 lines to L0, for the Temporal adapter, and 300 to L3, for the workflows,
 the activities and the workers. Both come from L6's row, which no code spends yet. The sizes of the
@@ -5687,6 +5687,12 @@ their sum. `npm run budget:package` measures `src/scheduling/` there at 3,273 li
 10 more, on the owner's ruling at 2133#8230465199. L6's row gives the 10, which it does not spend, so
 the package total does not change. `npm run budget:package` measures `src/scheduling/` there at 3,283
 lines.
+
+Simplifying L3 and L2 with no change in behaviour (#2218) lowers L3's row by 5, L2's row by none and
+the package total by 5, on 2026-12-30. `npm run budget:package` measures `src/scheduling/` at 3,283
+lines at the merge base and 3,271 at the head, and `src/workflow/` without `gate.mjs` at 2,392 at
+both. Each row is the lesser of its row at the merge base and the smallest multiple of ten not below
+the layer's count at the head.
 
 #2056 deletes v0's path for a card's work, which the card workflow replaces. Its pull request lowers
 L3's row and the package total by the production lines it takes out of `src/scheduling/`, less those it

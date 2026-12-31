@@ -8,7 +8,7 @@ import { inspect } from 'node:util';
 
 import { activityInfo, ApplicationFailure, CancelledFailure, cancellationSignal, heartbeat, log } from '@temporalio/activity';
 
-import { CATEGORIES, FIXED_LABELS, OWNER, stepTimeout } from '../config/validate.mjs';
+import { CATEGORIES, OWNER, stepTimeout } from '../config/validate.mjs';
 import { SIGN_STOPPED } from '../execution/groups.mjs';
 import { keepOutput } from '../execution/kept-output.mjs';
 import { roleDispatch } from '../execution/role.mjs';
@@ -17,11 +17,11 @@ import { stepDispatch } from '../execution/step.mjs';
 import { LINE_DELETED, LINE_MOVED, SCRATCH_REFUSED } from '../execution/workspace.mjs';
 import { EVENT_REFUSED, NOT_STARTED, READ_TIMEOUT, whenElapsed } from '../substrate/process.mjs';
 import { dispatchedEscalation } from '../workflow/escalation.mjs';
-import { admissions, refusedAgain } from './admission.mjs';
+import { admissions, heldAs, refusedAgain } from './admission.mjs';
 import { judgeIdentity } from '../workflow/judges.mjs';
 import { FAILURE_TYPES, MARKS } from './failures.mjs';
 import { CODES, coded, recoded } from '../workflow/next-action.mjs';
-import { limitReason } from '../workflow/status-issue.mjs';
+import { closeFailures, limitReason } from '../workflow/status-issue.mjs';
 import { REVIEW_WITHHELD, limitCleared, unrecordedNamed, usageLimitAnswer } from '../workflow/transitions.mjs';
 import { eligible, labelsUnread, scratchEnded } from './loop.mjs';
 import { mergeWaits } from './merge-wait.mjs';
@@ -485,9 +485,8 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
   const kept = (card) => keptIn(answers, card);
   // Each card's latest close for a hold under this run's claim, with the hold it closed for.
   const holds = new Map();
-  // The same closes by card and cause, a usage limit's or two failures', so a limit's reset lifts only its own (`R-FAIL-8`, `R-SCHED-176`).
+  // The same closes by card and cause, as `heldAs` keys them.
   const causes = new Map();
-  const heldAs = (card, limit) => `${card}:${limit === undefined ? 'failures' : 'limit'}`;
   /**
    * Whether `hold`, a card's close under this run's claim, still answers for the card, as v0's
    * `stands` says: its close failed, admission cannot be read, or its closer is listed. A closer the
@@ -582,9 +581,7 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
     const [closing] = await Promise.allSettled([notices.close({ issues, notice })]);
     const { left = [], unrecorded = [], unread } = closing.status === 'rejected' ? { left: [{ why: reading(() => `${closing.reason.message}`, `a thrown ${typeof closing.reason}`) }] } : closing.value;
     for (const { issue, write, why } of unrecorded) logged(`card #${card}'s status issue #${issue}'s ${write} once its limit reset, made, and its record`, new Error(`the sink refused its record: ${why}`));
-    const failures = [...(unread === undefined ? [] : [{ step: `read the open issues labelled ${FIXED_LABELS.status}`, why: unread }]), ...left];
-    for (const { issue, why, step: named } of failures) {
-      const step = named ?? (issue === undefined ? 'close the status issues' : `close the status issue #${issue}`);
+    for (const { issue, why, step } of closeFailures({ left, unread })) {
       let said = why;
       try {
         sink.emitter({ layer: 'L3', card }).emit('notice.failed', { hold: opened[0].id, ...(issue === undefined ? {} : { issue }), step, cause: why });
