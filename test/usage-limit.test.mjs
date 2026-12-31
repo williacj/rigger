@@ -1734,6 +1734,29 @@ test('row 6f: a trial refused with a reset time whose comment was refused names 
     assert.ok(!(world.admission().closers ?? []).some(({ id }) => id === dated.id), 'the reset applied');
     assert.match(world.statusIssues().flatMap((issue) => [issue.body, ...issue.comments]).join(' '), trialSaid(RESETS));
   });
+  // The closer attached to none crosses its reset time while the trigger reads another limit's issue,
+  // a limit whose reset was due when the trigger began, or falls at the same time.
+  for (const offset of [0, 1000]) await t.test(`the next trigger ${offset} ms before the reset time, which passes while it reads the issue's state`, async () => {
+    const { world, dated } = await datedAfterUndated({ failing: 'readIssueTimeline' });
+    const end = Date.parse(RESETS);
+    const [issue] = openStatus(world);
+    assert.equal(dated.issue, undefined, 'the premise: the closer is attached to none');
+    assert.ok(!names(issue, dated.id), 'the premise: no issue names the closer');
+    await world.clock.advance(end - 2000);
+    closedBy(world, `hold-x-issue-${issue.number}.json`, end - 2000, { provider: 'claude', resetsAt: iso(end - 1000) });
+    await world.issues.writes.postIssueComment(issue.number, `another limit at ${iso(end - 1000)}\n\nHold: \`x\`\n`);
+    const read = world.handed.board.readIssueState;
+    world.handed.board.readIssueState = async (number) => {
+      assert.equal(world.clock.now(), end - offset, 'the premise: the read starts before the reset time');
+      await world.clock.advance(end);
+      return read(number);
+    };
+    const before = world.dispatched('reviewer').length;
+    assert.equal(await pullAt(world, end - offset), before + 1, 'the trial at the reset time');
+    assert.ok(recorded(world, 'L3', 'admission.open').some((event) => event.id === dated.id && event.by === 'reset'), 'the reset applied');
+    assert.ok(names(issue, dated.id), 'the reset removed the closer without its notice');
+    assert.match(issue.comments.join(' '), trialSaid(RESETS));
+  });
 });
 
 // The break: a second trial refused with no reset time comments on the status issue again.

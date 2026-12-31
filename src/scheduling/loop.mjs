@@ -1186,7 +1186,10 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
   const follow = async () => {
     let listed = admissionRecord.read();
     if (listed.state !== 'closed') return { notices: [], unrecorded: [] };
-    const due = limitsAt(listed.closers, now()).reset.map(({ id }) => id);
+    // One clock reading decides which closers are followed and which reset, so none crosses its reset
+    // time during the reads below and is removed without the notice it owes.
+    const at = now();
+    const due = limitsAt(listed.closers, at).reset.map(({ id }) => id);
     const notices = [];
     const unrecorded = [];
     const states = new Map();
@@ -1210,7 +1213,7 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
     // It is listed again, as following may have renamed or removed it.
     if (due.length > 0) listed = admissionRecord.read();
     if (due.length === 0 || listed.state !== 'closed') return { notices, unrecorded, unread };
-    const resetting = await reopened(() => admissionRecord.reset(limitsAt(listed.closers, now()).reset));
+    const resetting = await reopened(() => admissionRecord.reset(limitsAt(listed.closers, at).reset));
     return { notices: [...notices, ...resetting.notices], unrecorded: [...unrecorded, ...resetting.unrecorded], unread };
   };
 
