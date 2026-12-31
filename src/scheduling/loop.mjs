@@ -1170,8 +1170,9 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
   };
 
   /**
-   * L3's act at a trigger on each hold's closer naming an issue, after it lists admission: it reads
-   * each issue those closers name by its number, once whatever number of closers name it, through
+   * L3's act at a trigger on each hold's closer naming an issue, after it lists admission and before
+   * it removes each limit's closer that has reset: it reads each issue those closers name by its
+   * number, once whatever number of closers name it, through
    * `board.readIssueState`, and hands L2's notice function each closer's hold and that state, as
    * `noticed` says. A read that fails or times out counts as unreadable: L3 hands L2 nothing for that
    * closer, records `notice.failed` naming the issue, and the next trigger reads again. Answers
@@ -1183,11 +1184,9 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
   const follow = async () => {
     let listed = admissionRecord.read();
     if (listed.state !== 'closed') return { notices: [], unrecorded: [] };
-    // Each limit's closer whose reset time has passed is removed first ("Admission after a usage limit").
-    const { reset } = limitsAt(listed.closers, now());
-    const { notices, unrecorded } = await reopened(() => admissionRecord.reset(reset));
-    if (reset.length > 0) listed = admissionRecord.read();
-    if (listed.state !== 'closed') return { notices, unrecorded };
+    const resets = limitsAt(listed.closers, now()).reset.length > 0;
+    const notices = [];
+    const unrecorded = [];
     const states = new Map();
     let unread = false;
     for (const { kind, id, issue } of listed.closers) {
@@ -1205,7 +1204,13 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
       if (ended?.unread) unread = true;
       unrecorded.push(...(ended?.unrecorded ?? []));
     }
-    return { notices, unrecorded, unread };
+    // Each limit's closer whose reset time has passed is removed once its notice is followed, so a
+    // notice it owes reaches the issue at the trigger that resets it ("Admission after a usage limit").
+    // It is listed again, as following may have renamed or removed it.
+    if (resets) listed = admissionRecord.read();
+    if (!resets || listed.state !== 'closed') return { notices, unrecorded, unread };
+    const resetting = await reopened(() => admissionRecord.reset(limitsAt(listed.closers, now()).reset));
+    return { notices: [...notices, ...resetting.notices], unrecorded: [...unrecorded, ...resetting.unrecorded], unread };
   };
 
   /**

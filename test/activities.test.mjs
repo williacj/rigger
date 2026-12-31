@@ -1264,39 +1264,65 @@ test('a routed role\'s settle of a trial\'s dispatch that met the limit again co
  * Card #12's maker escalating as ambiguous to the role `pm`, the engine's trial, whose dispatch
  * meets a usage limit of Claude Code's with the reset time `resetsAt`, or none, while admission is
  * closed by Claude Code's limit with no reset time, linked `first` hours before, and `trials` refused
- * trials of it an hour apart after it. The status issue #30 was opened at that limit, and closed and
- * reopened by the owner since where `reopened` is set; where `refused` is set, each comment on it is
- * refused until `refused.lifted` is set. The engine's queue of notice calls works over the admission
- * handle the activities share. Answers the handle, the refusal's closer, the comments on the issue
- * naming a hold, the engine's follow of the issue, and a means to close it as the owner does.
+ * trials of it an hour apart after it. Where `linked` is set, those closers are attached to the status
+ * issue #30, which holds their notices. The issue was opened at that limit, and closed and reopened
+ * by the owner since, after those notices, where `reopened` is set; where `refused` is set, each
+ * comment on it is refused until `refused.lifted` is set, and `refused.tried` counts those refused.
+ * The engine's queue of notice calls works over the admission handle the activities share. Answers
+ * the handle, the refusal's closer, the comments on the issue naming a hold, the engine's follow of
+ * the issue, a means to close it as the owner does, and `again(at, later)`: once the closers reset by
+ * `at` are gone, the next trial, a later routed run's on the same issue and handle, its dispatch
+ * refused with the reset time `later`.
  */
-async function routedShared({ resetsAt, first, trials = 0, reopened = false, refused }) {
+async function routedShared({ resetsAt, first, trials = 0, linked = false, reopened = false, refused }) {
   let time;
+  let limit = { provider: 'claude', ...(resetsAt && { resetsAt }) };
   const state = stateOf();
   const admission = moduleOver(state, { now: () => time });
+  const ids = [];
   for (let at = 0; at <= trials; at += 1) {
     time = NOW - (first - at) * 3_600_000;
     if (at > 0) admission.admit(CARD, ['claude']);
-    await admission.close({ kind: 'hold', reason: 'a usage limit', limit: { provider: 'claude' }, card: CARD });
+    ids.push((await admission.close({ kind: 'hold', reason: 'a usage limit', limit: { provider: 'claude' }, card: CARD })).id);
   }
+  if (linked) for (const closer of admission.read().closers) await admission.rename(closer.name, { rename: 'issue', number: 30 });
   time = NOW;
   admission.admit(CARD, ['claude']);
-  const issue = { number: 30, title: 'Rigger closed admission', body: 'Rigger closed admission: a usage limit.\n\nHold: `abc123`\n', labels: [STATUS], ...(reopened && { events: [{ kind: 'closed', actor: 'the-owner' }, { kind: 'reopened', actor: 'the-owner' }] }) };
-  const before = async ({ args }) => { if (refused !== undefined && !refused.lifted && args.includes('repos/williacj/rigger/issues/30/comments')) throw new Error('HTTP 502 refusing the comment'); };
-  const here = activitiesWorld({
-    escalate: { ambiguous: 'pm' }, ...makerLeaving(0), notices: sharedQueue(() => admission), admission, before, repository: { issues: [issue] },
-    dispatching: onL1({ routed: async () => exited(1, { provider: 'claude', usageLimit: { provider: 'claude', ...(resetsAt && { resetsAt }) } }) }),
-  });
-  const { env } = context();
-  const run = ranIn(env, here);
-  for (const [name, input] of [['decide'], ['changeColumn'], [note('ambiguous')], ['settleMaker'], ['escalate'], ['prepareWorkspace', { escalation: true }], ['dispatchRole', { escalation: true, interval: 1_000 }]]) {
-    if (typeof name === 'function') name(here);
-    else assert.ok('value' in await run(name, input), `the premise: ${name} answered`);
-  }
-  await env.run(here.acts.settleRole, { card: CARD }).catch(() => {});
+  const comments = linked ? ids.map((id) => ({ body: `Rigger closed admission again: a usage limit\n\nHold: \`${id}\`\n` })) : [];
+  const issue = { number: 30, title: 'Rigger closed admission', body: 'Rigger closed admission: a usage limit.\n\nHold: `abc123`\n', labels: [STATUS], comments, ...(reopened && { events: ['closed', 'reopened'].map((kind) => ({ kind, actor: 'the-owner', after: comments.length })) }) };
+  const before = async ({ args }) => {
+    if (refused === undefined || refused.lifted || !args.includes('repos/williacj/rigger/issues/30/comments')) return;
+    refused.tried = (refused.tried ?? 0) + 1;
+    throw new Error('HTTP 502 refusing the comment');
+  };
+  // A routed run of the card over `issues`, its role's dispatch settled, on the engine's one handle.
+  const routing = async (issues) => {
+    const world = activitiesWorld({
+      escalate: { ambiguous: 'pm' }, ...makerLeaving(0), notices: sharedQueue(() => admission), admission, before, repository: { issues },
+      dispatching: onL1({ routed: async () => exited(1, { provider: 'claude', usageLimit: limit }) }),
+    });
+    const { env } = context();
+    const run = ranIn(env, world);
+    for (const [name, input] of [['decide'], ['changeColumn'], [note('ambiguous')], ['settleMaker'], ['escalate'], ['prepareWorkspace', { escalation: true }], ['dispatchRole', { escalation: true, interval: 1_000 }]]) {
+      if (typeof name === 'function') name(world);
+      else assert.ok('value' in await run(name, input), `the premise: ${name} answered`);
+    }
+    await env.run(world.acts.settleRole, { card: CARD }).catch(() => {});
+    return { here: world, env };
+  };
+  let { here, env } = await routing([issue]);
   const held = () => here.held().repository.issues.find(({ number }) => number === 30);
+  const again = async (at, later) => {
+    time = at;
+    await admission.reset(limitsAt(admission.read().closers, at).reset);
+    admission.admit(CARD, ['claude']);
+    limit = { provider: 'claude', resetsAt: later };
+    ({ here, env } = await routing([held()]));
+    return admission.read().closers.find((closer) => closer.limit.resetsAt === later);
+  };
   return {
     admission,
+    again,
     refusal: () => admission.read().closers?.find((closer) => closer.time === NOW),
     told: (id) => (held().comments ?? []).filter(({ body }) => body.includes(`Hold: \`${id}\``)),
     follow: () => env.run(here.acts.statusNotice, { issue: 30 }),
@@ -1325,9 +1351,12 @@ test('rows 1a, 6, 6b, 6f, 8, 9 and 9c: a routed role\'s settle of a trial\'s ref
     assert.equal(limitsAt(scene.admission.read().closers, NOW + 3_600_000 - 1).due, false, 'no trial short of the hour');
     assert.equal(limitsAt(scene.admission.read().closers, NOW + 3_600_000).due, true, 'a trial at the hour');
   });
-  for (const [row, resetsAt] of [['6', '2026-12-25T22:00:00.000Z'], ['6b', '2026-12-25T23:00:00.000Z']]) await t.test(`row ${row}: a refusal with a reset time after one with none names that time and one trial card then`, async () => {
-    const scene = await routedShared({ resetsAt, first: 5, trials: 1 });
-    assert.match(scene.told(scene.refusal().id)[0]?.body ?? '', trialSaid(resetsAt));
+  await t.test('rows 6 and 6b: a refusal with a reset time after one with none names that time and one trial card then, and once it has passed, the next refusal names its later time on the same issue', async () => {
+    const scene = await routedShared({ resetsAt: '2026-12-25T22:00:00.000Z', first: 5, trials: 1 });
+    assert.match(scene.told(scene.refusal().id)[0]?.body ?? '', trialSaid('2026-12-25T22:00:00.000Z'), 'row 6');
+    const second = await scene.again(Date.parse('2026-12-25T22:00:00.000Z') + 1, '2026-12-25T23:00:00.000Z');
+    assert.equal(second?.limit.trial, true, 'the premise: the next trial refused with the later time');
+    assert.match(scene.told(second.id)[0]?.body ?? '', trialSaid('2026-12-25T23:00:00.000Z'), 'row 6b');
   });
   await t.test('row 6f: its comment refused, the engine\'s next follow of the issue names the time', async () => {
     const refused = {};
@@ -1346,13 +1375,18 @@ test('rows 1a, 6, 6b, 6f, 8, 9 and 9c: a routed role\'s settle of a trial\'s ref
   });
   await t.test('rows 9 and 9c: after the owner\'s close and reopen, its comment refused, the hold stands until a close after the comment the follow makes', async () => {
     const refused = {};
-    const scene = await routedShared({ first: 3, trials: 1, reopened: true, refused });
-    const { id } = scene.refusal();
-    assert.equal(scene.told(id).length, 0, 'the premise: the comment was refused');
+    const scene = await routedShared({ first: 3, trials: 1, linked: true, reopened: true, refused });
+    const { id, name } = scene.refusal();
+    assert.equal(name, `hold-${id}-issue-30.json`, 'row 9: the refusal owes its comment, so is attached as its own notice');
+    assert.equal(refused.tried, 1, 'row 9: its comment was tried, and refused');
+    assert.equal(scene.told(id).length, 0);
     refused.lifted = true;
     await scene.follow();
     assert.equal(scene.told(id).length, 1, 'row 9: the follow comments');
-    assert.ok(scene.refusal() !== undefined, 'row 9: the close before the comment lifts nothing');
+    const left = scene.admission.read().closers;
+    assert.deepEqual(left.map((closer) => closer.id), [id], 'row 9: the owner\'s close lifts the earlier holds, whose notices it followed, and not the refusal');
+    assert.equal(limitsAt(left, NOW + 3_600_000 - 1).due, false, 'row 9: no trial short of the hour');
+    assert.equal(limitsAt(left, NOW + 3_600_000).due, true, 'row 9: a trial at the hour, with no close after the comment');
     scene.close();
     await scene.follow();
     assert.equal(scene.refusal(), undefined, 'row 9c: the close after the comment lifts the hold');

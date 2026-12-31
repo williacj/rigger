@@ -128,9 +128,11 @@ export const noticeQueue = (admission = '/state/admission') => ({
 /**
  * The engine's queue of L2's notice calls over the admission handle `handle()` answers, as `notify`
  * and `follow` in `src/scheduling/loop.mjs` drive them: each rename a call asks for is made through
- * that handle, and its outcome handed back. A hold's call is handed its closer; a follow of issue
- * `issue` is handed the closer naming it, the state `open`, the ids of the other closers naming it
- * and `trialAt`, and its closer is removed where L2 answers the notice closed for it.
+ * that handle, and its outcome handed back. A hold's call is handed its closer. A follow of issue
+ * `issue` makes one call for each closer naming it, as the closers were listed as it started: each
+ * is handed the state `open`, the ids of the other closers naming it and `trialAt`, and its closer
+ * is removed where L2 answers the notice closed for it. The follow answers the last call's answer,
+ * or the first that failed.
  */
 export const sharedQueue = (handle, admission = '/state/admission') => {
   const driven = async (closer, steps) => {
@@ -146,11 +148,15 @@ export const sharedQueue = (handle, admission = '/state/admission') => {
   };
   return {
     hold: ({ answer, closer, notice }) => driven(closer, notice({ closer, others: [], hold: answer, admission })),
-    follow: ({ issue, notice }) => {
+    follow: async ({ issue, notice }) => {
       const listed = handle().read().closers ?? [];
-      const closer = listed.find((each) => each.issue === String(issue));
-      const beside = listed.filter((each) => each.issue === closer.issue && each.id !== closer.id).map(({ id }) => id);
-      return driven(closer, notice({ closer, others: [], state: 'open', beside, trialAt: trialAt(closer, listed) }));
+      let answer;
+      for (const closer of listed.filter((each) => each.issue === String(issue))) {
+        const beside = listed.filter((each) => each.issue === closer.issue && each.id !== closer.id).map(({ id }) => id);
+        answer = await driven(closer, notice({ closer, others: [], state: 'open', beside, trialAt: trialAt(closer, listed) }));
+        if (answer?.failed !== undefined) return answer;
+      }
+      return answer;
     },
     close: ({ issues, notice }) => notice(issues),
   };

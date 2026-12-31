@@ -1173,8 +1173,9 @@ const clearExit = (exit = 0, provider = 'claude') => ({ exit, stdout: Buffer.fro
  * the settle activities share, closed by a limit of each closer in `closers`, `{ provider, resetsAt,
  * at, trial }`, linked `at` milliseconds before the scene's clock, a trial's refusal where `trial`
  * is set; its maker, or judge `reviewer`, ending as `end`. Where `trial` is false, the card is no
- * trial's, as a claim admitted before the close is not. `world` and `notices` go to `limitScene`,
- * and `settling(state)` runs once the dispatch has ended, before its settle.
+ * trial's, as a claim admitted before the close is not. `world` and `notices`, or what `notices`
+ * answers given the handle where it is a function, go to `limitScene`, and `settling(state)` runs
+ * once the dispatch has ended, before its settle. `clock(at)` moves the handle's clock to `at`.
  */
 async function trialScene({ judges, role, end, closers = [{ provider: 'claude', at: HOUR }], trial = true, providers = ['claude'], world = {}, notices, settling = () => {} }) {
   const state = stateOf();
@@ -1187,13 +1188,13 @@ async function trialScene({ judges, role, end, closers = [{ provider: 'claude', 
   }
   time = NOW;
   if (trial) admission.admit(CARD, providers);
-  const scene = await limitScene({ judges, ends: { [role]: end }, admission, ...(notices && { notices }), world: { repository: { ...(judges === undefined ? {} : pushed), issues: [STATUS_ISSUE] }, ...world } });
+  const scene = await limitScene({ judges, ends: { [role]: end }, admission, ...(notices && { notices: typeof notices === 'function' ? notices(admission) : notices }), world: { repository: { ...(judges === undefined ? {} : pushed), issues: [STATUS_ISSUE] }, ...world } });
   await settling(state);
   const settled = await scene.settle(judges?.[0]);
   const issue = () => scene.here.held().repository.issues.find(({ number }) => number === STATUS_ISSUE.number);
   // The stand-in forge keeps an issue's close as an event on it.
   const closed = () => (issue().events ?? []).some(({ kind }) => kind === 'closed');
-  return { ...scene, admission, settled, closed, read: () => admission.read() };
+  return { ...scene, admission, settled, closed, read: () => admission.read(), clock: (at) => { time = at; } };
 }
 
 // The break: a trial's or another dispatch's settle on the card workflow leaves its provider's
@@ -1329,8 +1330,22 @@ test('a maker\'s and a judge\'s settle of a dispatch that met the limit again ma
 /** A later reset time than `RESETS`, as a second refusal gives it once the first has passed. */
 const RESETS_LATER = '2026-12-25T23:00:00.000Z';
 
-/** The status issue, opened at an earlier hold, and closed and reopened by the owner since where `reopened` is set. */
-const statusIssue = (reopened) => ({ ...STATUS_ISSUE, ...(reopened && { events: [{ kind: 'closed', actor: 'the-owner' }, { kind: 'reopened', actor: 'the-owner' }] }) });
+/**
+ * The status issue, opened at an earlier hold, with `comments`, and closed and reopened by the owner
+ * after them where `reopened` is set.
+ */
+const statusIssue = (reopened, comments = []) => ({ ...STATUS_ISSUE, comments, ...(reopened && { events: ['closed', 'reopened'].map((kind) => ({ kind, actor: 'the-owner', after: comments.length })) }) });
+
+/**
+ * Card #2213's limit with no reset time and the trial it refused, as `[id, at, trial]`, closed `at`
+ * before the trial, each attached to the status issue, which holds its notice.
+ */
+const LINKED = [['u1', 3 * HOUR, false], ['t1', 2 * HOUR, true]];
+
+/** Seeds `LINKED`'s closers into the admission of state directory `state`, each named for the status issue. */
+const linking = (state) => {
+  for (const [id, at, trial] of LINKED) seed(state, `hold-${id}-issue-${STATUS_ISSUE.number}.json`, JSON.stringify({ reason: 'a usage limit', time: NOW - at, run: 'r-earlier', card: CARD, limit: { provider: 'claude', ...(trial && { trial }) } }));
+};
 
 /** Whether `args`, a forge call's, posts a comment on the status issue. */
 const commenting = (args) => args.includes(`repos/williacj/rigger/issues/${STATUS_ISSUE.number}/comments`);
@@ -1338,13 +1353,19 @@ const commenting = (args) => args.includes(`repos/williacj/rigger/issues/${STATU
 /**
  * `trialScene` for `judges` and `role`, its trial's dispatch ending as `end`, with the engine's queue
  * of notice calls over the admission handle the settle shares, and the status issue `reopened`
- * as `statusIssue` gives it. Where `refused` is set, each comment on that issue is refused until
- * `refused.lifted` is set. Answers the scene, its refusal's closer and the status issue as held now.
+ * as `statusIssue` gives it. Where `linked` is set, the closers are `LINKED`'s, and the issue holds
+ * their notices. Where `refused` is set, each comment on that issue is refused until
+ * `refused.lifted` is set, and `refused.tried` counts those refused. Answers the scene, its
+ * refusal's closer and the status issue as held now.
  */
-async function sharedTrial({ judges, role, end, closers, reopened = false, refused }) {
-  let state;
-  const before = async ({ args }) => { if (refused !== undefined && !refused.lifted && commenting(args)) throw new Error('HTTP 502 refusing the comment'); };
-  const scene = await trialScene({ judges, role, end, closers, notices: sharedQueue(() => moduleOver(state)), settling: (at) => { state = at; }, world: { repository: { ...(judges === undefined ? {} : pushed), issues: [statusIssue(reopened)] }, before } });
+async function sharedTrial({ judges, role, end, closers, linked = false, reopened = false, refused }) {
+  const before = async ({ args }) => {
+    if (refused === undefined || refused.lifted || !commenting(args)) return;
+    refused.tried = (refused.tried ?? 0) + 1;
+    throw new Error('HTTP 502 refusing the comment');
+  };
+  const notices = linked ? LINKED.map(([id]) => ({ body: `Rigger closed admission again: a usage limit\n\nHold: \`${id}\`\n` })) : [];
+  const scene = await trialScene({ judges, role, end, closers: linked ? [] : closers, ...(linked && { settling: linking }), notices: (admission) => sharedQueue(() => admission), world: { repository: { ...(judges === undefined ? {} : pushed), issues: [statusIssue(reopened, notices)] }, before } });
   const refusal = () => scene.read().closers?.find(({ time }) => time === NOW);
   const issue = () => scene.here.held().repository.issues.find(({ number }) => number === STATUS_ISSUE.number);
   const told = (id) => (issue().comments ?? []).filter(({ body }) => body.includes(`Hold: \`${id}\``));
@@ -1377,10 +1398,22 @@ test('row 1a: a maker\'s and a judge\'s settle of a trial refused after the owne
 // without a comment, so the status issue never names that time, or says cards come back at it.
 // proves R-SCHED-177
 test('rows 6 and 6b: a maker\'s and a judge\'s settle of a trial refused with a reset time, after one refused with none, names that time and one trial card then', async (t) => {
-  for (const [whose, judges, role] of SETTLED) for (const [row, resets] of [['6', RESETS], ['6b', RESETS_LATER]]) await t.test(`${whose}, row ${row}`, async () => {
-    const scene = await sharedTrial({ judges, role, end: limitedExit(resets), closers: undatedBefore(5, 1) });
-    const [comment] = scene.told(scene.refusal().id);
-    assert.match(comment?.body ?? '', trialSaid(resets));
+  for (const [whose, judges, role] of SETTLED) await t.test(whose, async () => {
+    const end = limitedExit(RESETS);
+    const scene = await sharedTrial({ judges, role, end, closers: undatedBefore(5, 1) });
+    const first = scene.refusal();
+    assert.match(scene.told(first.id)[0]?.body ?? '', trialSaid(RESETS), 'row 6');
+    // Row 6b: once that time has passed, the engine's trigger removes its closer, and the next trial,
+    // on the same issue, is refused with a later reset time.
+    scene.clock(Date.parse(RESETS) + 1);
+    await scene.admission.reset([first]);
+    scene.admission.admit(CARD, ['claude']);
+    Object.assign(end, limitedExit(RESETS_LATER));
+    await scene.env.run(scene.here.dispatches.dispatchRole, { card: CARD, judge: judges?.[0], interval: READ.interval });
+    await scene.settle(judges?.[0]);
+    const second = scene.read().closers.find(({ limit }) => limit.resetsAt === RESETS_LATER);
+    assert.equal(second?.limit.trial, true, 'the premise: the next trial refused with the later time');
+    assert.match(scene.told(second.id)[0]?.body ?? '', trialSaid(RESETS_LATER), 'row 6b');
   });
 });
 
@@ -1415,14 +1448,18 @@ test('row 8: a maker\'s and a judge\'s settle of a second trial refused with no 
 test('rows 9 and 9c: a maker\'s and a judge\'s settle of a trial refused after the owner\'s close and reopen, its comment refused, keeps its hold until a close after the comment the engine\'s follow makes', async (t) => {
   for (const [whose, judges, role] of SETTLED) await t.test(whose, async () => {
     const refused = {};
-    const scene = await sharedTrial({ judges, role, end: limitedExit(), closers: undatedBefore(3, 1), reopened: true, refused });
+    const scene = await sharedTrial({ judges, role, end: limitedExit(), linked: true, reopened: true, refused });
     const { id } = scene.refusal();
-    assert.equal(scene.told(id).length, 0, 'the premise: the comment was refused');
+    assert.equal(scene.refusal().name, `hold-${id}-issue-${STATUS_ISSUE.number}.json`, 'row 9: the refusal owes its comment, so is attached as its own notice');
+    assert.equal(refused.tried, 1, 'row 9: its comment was tried, and refused');
+    assert.equal(scene.told(id).length, 0);
     assert.equal(scene.read().state, 'closed');
     refused.lifted = true;
     await scene.follow();
     assert.equal(scene.told(id).length, 1, 'row 9: the follow comments');
-    assert.ok(scene.refusal() !== undefined, 'row 9: the close before the comment lifts nothing');
+    assert.deepEqual(scene.read().closers.map((closer) => closer.id), [id], 'row 9: the owner\'s close lifts the earlier holds, whose notices it followed, and not the refusal');
+    assert.equal(limitsAt(scene.read().closers, NOW + HOUR - 1).due, false, 'row 9: no trial short of the hour');
+    assert.equal(limitsAt(scene.read().closers, NOW + HOUR).due, true, 'row 9: a trial at the hour, with no close after the comment');
     scene.here.alter((repository) => {
       recordEvent(repository.issues.find(({ number }) => number === STATUS_ISSUE.number), 'closed', { actor: 'the-owner' });
       (repository.issueStates ??= {})[STATUS_ISSUE.number] = 'closed';

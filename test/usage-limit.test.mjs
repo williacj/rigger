@@ -1506,7 +1506,8 @@ const names = (issue, id) => [issue.body, ...issue.comments].some((text) => text
  * the clock first moved to `start` where given. While the trial runs, the owner reopens admission:
  * by closing the status issue, reopened unless `left`, or by `rigger resume` where `resume` is set.
  * The trial's dispatch then meets a limit with no reset time, the notice's forge call `failing`
- * refused where given. Answers the world, its refusals, the status issue and the refusal's closer.
+ * refused where given. Answers the world, its refusals, the status issue, the refusal's closer and
+ * `invocation`, the loop whose pull ran the trial and settled its refusal.
  */
 async function reopenedDuringTrial({ refused = 0, left = false, resume = false, failing, start } = {}) {
   const refuse = {};
@@ -1516,7 +1517,8 @@ async function reopenedDuringTrial({ refused = 0, left = false, resume = false, 
   for (let at = 0; at < refused; at += 1) await pullAt(world, world.clock.now() + HOUR * 2 ** at);
   await world.clock.advance(world.clock.now() + HOUR * 2 ** refused);
   world.agent.plan(7, 'reviewer', { print: UNDATED, exit: 1, hold: true });
-  const pulling = world.pull();
+  const invocation = world.loop();
+  const pulling = Promise.allSettled([invocation.pull()]);
   await waitFor(() => world.agent.held(7, 'reviewer'), ADMITTED_WITHIN);
   assert.equal(pulled(world).at(-1).trial, true, 'the premise: a trial runs');
   const [issue] = openStatus(world);
@@ -1533,7 +1535,7 @@ async function reopenedDuringTrial({ refused = 0, left = false, resume = false, 
   const refusal = world.admission().closers.find(({ time }) => time === world.clock.now());
   assert.ok(refusal !== undefined, 'the premise: the trial met the limit after the owner reopened admission');
   world.agent.plan(7, 'reviewer', { exit: 0 });
-  return { world, refuse, issue, refusal };
+  return { world, refuse, issue, refusal, invocation };
 }
 
 /**
@@ -1561,11 +1563,11 @@ test('rows 1a to 4b: a limit a trial meets after the owner reopened admission wh
     if (given.left) assert.equal(told.state ?? 'open', 'open', 'on a new status issue');
     await trialAfter(world, refusal.time);
   });
-  // Row 4a: the triggers before the hour are one invocation's, which removes the closers before the refusal.
+  // Row 4a: the refusal and the triggers after it, before the hour and at it, are one invocation's,
+  // the one whose trial met the limit; its first trigger removes the closers before the refusal.
   await t.test('row 4a: a trigger of the same invocation before the hour', async () => {
-    const { world, refusal } = await reopenedDuringTrial();
+    const { world, refusal, invocation: engine } = await reopenedDuringTrial();
     world.agent.plan(7, 'reviewer', { exit: 0 });
-    const engine = world.loop();
     const before = world.dispatched('reviewer').length;
     for (const at of [1, HOUR / 2, HOUR - 1]) {
       await world.clock.advance(refusal.time + at);
@@ -1715,11 +1717,20 @@ test('row 6e: at the reset time, a trial refused with no reset time adds no comm
 // The break: a refused comment naming a reset time is never made again, so the status issue never
 // names the time.
 // proves R-SCHED-177
-test('row 6f: a trial refused with a reset time whose comment was refused names that time on the status issue at the next trigger', SETTLES_WITHIN, async () => {
-  const { world } = await datedAfterUndated({ failing: 'postIssueComment' });
-  assert.doesNotMatch(statusText(world), new RegExp(RESETS.replace(/[.]/g, '\\.')), 'the premise: the comment was refused');
-  await world.pull();
-  assert.match(statusText(world), trialSaid(RESETS));
+test('row 6f: a trial refused with a reset time whose comment was refused names that time on the status issue at the next trigger', SETTLES_WITHIN, async (t) => {
+  await t.test('the next trigger before the reset time', async () => {
+    const { world } = await datedAfterUndated({ failing: 'postIssueComment' });
+    assert.doesNotMatch(statusText(world), new RegExp(RESETS.replace(/[.]/g, '\\.')), 'the premise: the comment was refused');
+    await world.pull();
+    assert.match(statusText(world), trialSaid(RESETS));
+  });
+  await t.test('the next trigger at the reset time, which also removes the closer and admits the trial', async () => {
+    const { world, dated } = await datedAfterUndated({ failing: 'postIssueComment' });
+    const before = world.dispatched('reviewer').length;
+    assert.equal(await pullAt(world, Date.parse(RESETS)), before + 1, 'the trial at the reset time');
+    assert.ok(!(world.admission().closers ?? []).some(({ id }) => id === dated.id), 'the reset applied');
+    assert.match(world.statusIssues().flatMap((issue) => [issue.body, ...issue.comments]).join(' '), trialSaid(RESETS));
+  });
 });
 
 // The break: a second trial refused with no reset time comments on the status issue again.
