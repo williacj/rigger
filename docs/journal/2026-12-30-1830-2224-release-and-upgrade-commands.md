@@ -15,6 +15,8 @@ makes the "previously published versions" check whether or not the run is dry, a
 `--force`. A second run of the publish command would therefore stop at its dry run. Where npm serves
 the version already, the command runs `npm publish --dry-run --force`. The same file guards the
 upload with `if (!dryRun)`, so a forced dry run still publishes nothing.
+The hand run below shows the forced dry run succeed on a version npm serves, and npm's modified time for
+the package did not move. The refusal without `--force` was read in the source and not run.
 
 **An unloaded job counts as not running.** The engine command can leave the job unloaded, when the
 old version's `doctor` fails too. `launchctl print` then exits 113 (`README.md`, "Installing the
@@ -130,7 +132,8 @@ for a second argument replaced it.
 ## Runs at the change's commit
 
 At `d0a15ae0`, on macOS with Node v26.15.1 and npm 11.21.3, `npm test` exited 0. Only this entry
-follows that commit.
+and a merge of `main` at `b36eacba` follow that commit. The merge brings #2225's journal entry and
+`test/judge-dispatch.test.mjs`, and none of this card's files.
 
 ```
 ℹ tests 11799
@@ -145,6 +148,42 @@ follows that commit.
 
 The full run before it, at `2e110f46`, failed one test of 11799: `every repository a test builds is
 built in the one fixture, and no other route reaches git blind`. "What was found" says why.
+
+## The hand run for v0.4.0
+
+The coordinator ran the publish command on 2026-12-30 at `1a8cda9e`, after v0.4.0 was out, with its
+arguments naming v0.4.0, the commit and the release notes, and standard input from `/dev/null`. It reached
+the real npm and GitHub. Every check passed, it asked nothing, and it exited 0:
+
+```
+passed: main reaches b324f8d3113a11298c221d63785e60f543a9f37c, and its main run succeeded
+passed: package.json at the commit says 0.4.0
+
+added 148 packages, and audited 149 packages in 1s
+
+40 packages are looking for funding
+  run `npm fund` for details
+
+found 0 vulnerabilities
+npm warn install-scripts 2 packages have install scripts not yet covered by allowScripts:
+npm warn install-scripts   protobufjs@7.6.6 (postinstall: node scripts/postinstall)
+npm warn install-scripts   @swc/core@1.16.30 (postinstall: node postinstall.js)
+npm warn install-scripts
+npm warn install-scripts Run `npm install-scripts ls` to review, or `npm install-scripts approve <pkg>` to allow.
+passed: the clone has its git hooks on, npm ci succeeded, and git status is clean
+passed: npm publish --dry-run --force packed cb3a6e45ba903e3de166ae306eb257d0e914df73
+passed: the notes name the commit and are finished
+skipped: the tag v0.4.0 is already at b324f8d3113a11298c221d63785e60f543a9f37c
+skipped: @williacj/rigger@0.4.0 is already on npm at b324f8d3113a11298c221d63785e60f543a9f37c
+passed: npm serves @williacj/rigger@0.4.0 from the commit with the dry run's shasum, and npx prints its help
+skipped: the GitHub release v0.4.0 already exists
+v0.4.0 is published. Once its promotion pull request has merged, upgrade the engine with:
+  node tools/coordinator/upgrade-engine.mjs 0.4.0
+exit 0
+```
+
+The coordinator checked before and after: the tags, the GitHub release and npm's modified time for the
+package were unchanged, and the command's temporary folder was gone.
 
 ## What stays unproved
 
