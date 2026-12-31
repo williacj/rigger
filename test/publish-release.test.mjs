@@ -133,11 +133,11 @@ test('it waits for npm to serve the version before it asks about the GitHub rele
 });
 
 for (const [name, arrange, why] of [
-  ['another gitHead', (where) => {
+  ['no gitHead', (where) => {
     where.slept = () => {};
     where.npm.serving = 1;
   }, /after five minutes, npm's gitHead for @williacj\/rigger@1\.2\.0 is missing/],
-  ['another shasum', (where) => { where.npm.serves = '3'.repeat(40); }, /after five minutes, npm's dist\.shasum for @williacj\/rigger@1\.2\.0 is 3{40}, not the dry run's/],
+  ["a shasum that is not the dry run's", (where) => { where.npm.serves = '3'.repeat(40); }, /after five minutes, npm's dist\.shasum for @williacj\/rigger@1\.2\.0 is 3{40}, not the dry run's/],
   ['no help through npx', (where) => { where.fail.push('npx --yes --prefer-online @williacj/rigger@1.2.0 --help'); }, /after five minutes, npx @williacj\/rigger@1\.2\.0 --help printed no help/],
 ]) {
   test(`where npm still serves ${name} after five minutes, it stops without asking about the GitHub release`, async () => {
