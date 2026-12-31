@@ -1829,10 +1829,12 @@ test('E10 and E11: a judge that failed twice has the role dispatched once throug
     return value;
   };
   const controller = new AbortController();
-  const running = start({ claims: { ...claims, result }, clock: manualClock(undefined, { onPause: async () => {} }) }).run({ stop: controller.signal });
+  const handed = [];
+  const running = start({ claims: { ...claims, result }, clock: manualClock() }).run({ stop: controller.signal, handOver: (value) => handed.push(value) });
   t.after(() => { controller.abort(); return running.catch(() => {}); });
-  // Past four runs, one more than the last the sequence needs, the engine never sent the card to the owner.
-  await until(() => runs.at(-1)?.column === 'owner' || runs.length > 4, t);
+  // The engine hands over its busy period once it claims nothing more, the card with the owner or set aside.
+  // Past the four runs the sequence takes, it never sent the card to the owner.
+  await until(() => handed.length > 0 || runs.length > 4, t);
   controller.abort();
   await running;
   const routed = runs.find(({ roles }) => roles === 1);

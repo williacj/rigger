@@ -144,9 +144,11 @@ test('on the card workflow, for each cause one run a clock trigger keeps up disp
   await eachCause(t, async (cause, t) => {
     const here = scene(cause);
     const controller = new AbortController();
-    const running = here.start({ clock: manualClock(START, { onPause: async () => {} }) }).run({ stop: controller.signal });
+    const handed = [];
+    const running = here.start({ clock: manualClock(START) }).run({ stop: controller.signal, handOver: (value) => handed.push(value) });
     t.after(() => { controller.abort(); return running.catch(() => {}); });
-    await waitFor(() => here.labels().includes('rigger:escalated') || here.runs.length > RUNS);
+    // The run hands over its busy period once it claims nothing more, the card with the owner or set aside.
+    await waitFor(() => handed.length > 0);
     controller.abort();
     await running;
     assert.equal(here.roles()[cause.first.length], cause.again, `the same run dispatches the ${cause.again} again: ${here.roles()}`);
