@@ -3250,10 +3250,10 @@ a rename finds its closer gone, L3 ends that call, and L2 writes nothing more fo
 acts on the closer under the name L3 lists when that call starts.
 
 Each name the closer takes says where its notice can be: `hold-<id>.json` that L2 has written
-none, `hold-<id>-after-<k>.json` that an issue numbered above `<k>` may hold it,
-`hold-<id>-issue-<n>.json` that issue `<n>` holds it, and `hold-<id>-beside-<n>.json` that the
-notices of the other holds naming `<n>` stand for its own. A closer names issue `<n>` under either
-of the last two. A crash between any two steps therefore
+none, `hold-<id>-after-<k>.json` that an issue numbered above `<k>` may hold it, and
+`hold-<id>-issue-<n>.json` that issue `<n>` holds it. A closer named
+`hold-<id>-beside-<n>.json` says that the notices of the other holds naming `<n>` stand for its
+own. A closer names issue `<n>` under either of the last two. A crash between any two steps therefore
 leaves a name from which L2 finds the notice by the hold's id, whatever labels or state that issue
 then has. One module under `src/workflow/` composes the comment and the body, and parses the hold's
 id back from them, as `escalation.mjs` does for notes. L2 reads only those written by an account
