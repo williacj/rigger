@@ -12,6 +12,7 @@ import { withoutHome } from '../substrate/home-path.mjs';
 import { NOT_STARTED } from '../substrate/process.mjs';
 import { EVENT_REFUSED } from '../substrate/process.mjs';
 import { escalationDestination, makerEscalation, makerNote, reasonNaming, routingComment, escalationRoleInstruction, unreadNotes } from './escalation.mjs';
+import { LOOP_CAUSES, routedBefore, workLines } from './escalation.mjs';
 import { answerFacts, answeredEscalations, answeredInstruction, readAnswers, recordAnswers, timelineOf } from './escalation.mjs';
 import { acceptanceItems } from './form-check.mjs';
 import { GATE_CONTEXT } from './gate.mjs';
@@ -564,6 +565,12 @@ export function columnChanges({
 
     /** Posts the route before L3 makes any directory or dispatches the role. */
     routed: async (card, next) => {
+      // A judge's two failures are answered with no comment read, so the card's earlier visit is read here (`R-ESCALATE-37`).
+      if (next.loopCause === LOOP_CAUSES.judge) {
+        const [read] = await Promise.allSettled([cardReads(card.number, next.dispatch ?? null).readIssueComments(card.number)]);
+        if (read.status === 'rejected' && read.reason?.code === EVENT_REFUSED) throw read.reason;
+        if (read.status === 'rejected' || routedBefore(read.value)) return ownerEscalation(next, {});
+      }
       const name = next.destination;
       const declared = config.roles[name];
       const { provider, conflict } = providerOf(card, name, declared, 'escalation');
@@ -594,13 +601,15 @@ export function columnChanges({
       const reading = roleReads(card.number, dispatch);
       const comments = await reading.readIssueComments(card.number);
       const note = makerNote(comments, dispatch, acceptanceItems(card.body ?? '').length);
-      const facts = await pullRequestsFrom(card.number, next.line, reading, false);
+      const facts = await pullRequestsFrom(card.number, next.line ?? topicFor(topic, card.number), reading, false);
       const { pull: priorPull, head: priorHead, ...route } = next;
       const current = { ...route, ...(facts.open.length === 1 ? { pull: facts.open[0].number, head: facts.open[0].head } : {}) };
       if (note !== null) return ownerEscalation(current, note);
       if (outcome.value.exit !== 0) return ownerEscalation(current, { category: 'ambiguous', reason: `role ${next.destination} exited ${outcome.value.exit}`, dispatch });
-      const column = facts.open.length === 1 ? await change(card, 'returned', {}, { dispatch: dispatch ?? null }) : undefined;
-      return { action: 'handled', facts, ...(column === undefined ? {} : { column }) };
+      // A card sent here for a judge's two failures is in Review already.
+      const column = facts.open.length === 1 && next.loopCause !== LOOP_CAUSES.judge ? await change(card, 'returned', {}, { dispatch: dispatch ?? null }) : undefined;
+      // `retake` has a run a clock trigger keeps up leave the card in its later pulls, since no label is coming.
+      return { action: 'handled', facts, ...(column === undefined ? {} : { column }), ...(next.loopCause === undefined ? {} : { retake: true }) };
     },
 
     /**
@@ -713,6 +722,13 @@ export function columnChanges({
         if (noClock || !continuing) return failedMakerWork(card, exit, reading, noClock);
         return undefined;
       }
+      // Where a maker that delivered nothing goes is settled by the card's kind and these comments (`R-ESCALATE-37`).
+      // Read only where one is raised, so a settle that raises none reads no kind.
+      const route = () => {
+        const kinds = config.kinds ?? {};
+        const { kind } = kindOf({ ...card, labels: card.labels ?? [] }, kinds, config.epicLabel);
+        return { escalate: config.escalate, maker: kinds[kind]?.maker, judges: kinds[kind]?.judges, comments };
+      };
       // From here the card carries the maker's notes Rigger could not read, which an escalation raised below names.
       card = { ...card, unread: unreadNotes(comments, dispatch) };
       // L3 hands `expectedHead` or `tipFailure` only for a continuing maker, and `tip` or `tipUnread` only for a fresh one.
@@ -724,7 +740,7 @@ export function columnChanges({
       } catch (failure) {
         if (fresh) {
           const line = topicFor(topic, card.number);
-          return deliveredNothing(card, line, `the forge's open pull requests from its line of work ${line} could not be read: ${failure.message}`, { dispatch, tip, tipUnread, workspace });
+          return deliveredNothing(card, line, `the forge's open pull requests from its line of work ${line} could not be read: ${failure.message}`, { dispatch, tip, tipUnread, workspace }, route);
         }
         if (expectedHead === undefined) throw failure;
         withheld(card, failure.message, undefined, {
@@ -739,7 +755,7 @@ export function columnChanges({
       };
       if (open.length === 0 && fresh) {
         const merged = facts.merged.length === 0 ? '' : `, and it holds merged pull request ${facts.merged.map((pull) => `#${pull.number}`).join(', ')} from it`;
-        return deliveredNothing(card, line, `the forge holds no open pull request from its line of work ${line}${merged}`, { dispatch, tip, tipUnread, workspace });
+        return deliveredNothing(card, line, `the forge holds no open pull request from its line of work ${line}${merged}`, { dispatch, tip, tipUnread, workspace }, route);
       }
       if (open.length === 0) withheld(card, `its maker exited 0, and the forge holds no open pull request from its line of work ${line}`, facts, observed, { dispatch });
       if (open.length > 1) withheld(card, `its maker exited 0, and the forge holds more than one open pull request from its line of work ${line}: ${open.map((pull) => `#${pull.number}`).join(', ')}`, facts, observed, { dispatch });
@@ -850,14 +866,9 @@ const toldOf = (maker, { ref, start }) => ({ ...maker, instruction: `${maker.ins
 const refusedMerge = ({ pull, head }, said) => `The forge refused to merge pull request #${pull} at head ${head}, and Rigger still finds it ready to merge. The forge said:\n\n${said}\n\nRigger asks for the merge again once the owner removes the label ${FIXED_LABELS.escalated}.`;
 
 /** The selected reason and available work identifiers, as data on the card's issue, naming no home directory (`R-SAFE-13`). */
-function escalationComment(card, { category, item, reason, pull, head, line, workspace, tip, tipUnread }) {
-  const work = [
-    ...(item === undefined ? [] : [`Acceptance item: ${item}`]),
-    ...(pull === undefined ? [] : [`Pull request: #${pull}`]),
-    ...(head === undefined ? [] : [`Head: ${head}`]),
-    ...(line === undefined ? [] : [`Line of work: ${line}`]),
-    ...(workspace === undefined ? [] : [`Workspace: ${workspace}, ${tipUnread === undefined ? `its line of work at ${tip}` : `its tip not read: ${tipUnread}`}`]),
-  ];
+function escalationComment(card, evidence) {
+  const { category, item, reason } = evidence;
+  const work = [...(item === undefined ? [] : [`Acceptance item: ${item}`]), ...workLines(evidence)];
   return withoutHome(`Rigger escalates card #${card.number} to the owner (${category}).\n\n${reason}${work.length === 0 ? '' : `\n\n${work.join('\n')}`}\n`);
 }
 
@@ -870,18 +881,20 @@ function standingRuling({ role, verdict, toSound, unmet }) {
  * The loop-raised `ambiguous` escalation of `card`, whose maker started its work from the
  * beginning and exited 0, saying `held`, what L2 read of the forge for its line of work `line`
  * (`R-LOOP-21` to `R-LOOP-24`). It names `line`, and the workspace L3 handed with the tip L1 read
- * there, or why L1 read none, and each note in `card.unread`, which Rigger could not read.
+ * there, or why L1 read none, and each note in `card.unread`, which Rigger could not read. It goes
+ * where `route`, the card's destinations, kind and issue comments, sends it (`R-ESCALATE-37`).
  */
-function deliveredNothing(card, line, held, { dispatch, tip, tipUnread, workspace }) {
-  return ownerEscalation({}, {
-    category: 'ambiguous', dispatch, line,
+function deliveredNothing(card, line, held, { dispatch, tip, tipUnread, workspace }, route) {
+  const answer = {
+    action: 'escalate', raiser: 'loop', loopCause: LOOP_CAUSES.nothing, category: 'ambiguous', dispatch, line,
     reason: reasonNaming(`card #${card.number}'s maker started its work from the beginning and exited 0, and ${held}`, card.unread),
     ...(workspace === undefined ? {} : { workspace, ...(tipUnread === undefined ? { tip } : { tipUnread: tipUnread.message }) }),
-  });
+  };
+  return { ...answer, destination: escalationDestination({ ...answer, ...route() }) };
 }
 
-/** A role's unresolved card always returns through L2's one destination function as loop-raised. */
-function ownerEscalation(next, fields) {
+/** A role's unresolved card always returns through L2's one destination function as loop-raised, carrying neither cause, so to the owner. */
+function ownerEscalation({ loopCause, ...next }, fields) {
   const answer = { ...next, ...fields, action: 'escalate', raiser: 'loop' };
   return { ...answer, destination: escalationDestination(answer) };
 }

@@ -293,6 +293,7 @@ function storable(fields, columns, names = { roles: [], steps: [] }) {
     heartbeatTimeout: numbered, heartbeatInterval: numbered, timeout: numbered,
     role: among(names.roles), step: among(names.steps), round: numbered, prepare: (value) => value === true, judges: listOf(judge),
     withheld: listOf(among(names.roles)), finished: (value) => value === true, lineStop: among([LINE_MOVED, LINE_DELETED]),
+    retake: (value) => value === true,
   };
   const held = Object.entries(fields).filter(([, value]) => value !== undefined);
   for (const [field, value] of held) {
@@ -914,7 +915,7 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
         keep(card, held.item, ended);
         return { outcome: 'escalate', ...hold };
       }
-      return { outcome: ended?.column === undefined ? 'kept' : 'moved', to: keyOf(ended?.column), ...hold };
+      return { outcome: ended?.column === undefined ? 'kept' : 'moved', to: keyOf(ended?.column), ...(ended?.retake ? { retake: true } : {}), ...hold };
     },
 
     /**

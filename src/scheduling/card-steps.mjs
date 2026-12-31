@@ -260,7 +260,7 @@ export function escalationNext({ card, decision, placed = {}, done }) {
   if (kept.length > 0) return { step: 'throw', failure: reportedOf(kept) };
   const settled = settles.at(-1);
   const final = owner === undefined ? settled : owner.value;
-  return { step: 'return', answer: { ...decision, ...placed, outcome: final.outcome, ...moved(final) } };
+  return { step: 'return', answer: { ...decision, ...placed, outcome: final.outcome, ...moved(final), ...(final.retake ? { retake: true } : {}) } };
 }
 
 /**

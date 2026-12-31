@@ -278,7 +278,7 @@ async function claiming(verb, limit, opened, {
   /** L2's next action, recording refusals and judge wording while forwarding each attempt's outcomes. */
   const decide = (card, outcomes, { attempt, firstFailure, workspace: unmade, maker, forge: settledFacts, judged, directories, continuing, judgeSettled, judgeDispatch } = {}) => {
     const next = nextAction(card, config.kinds, config.epicLabel, {
-      roles: config.roles, topic: worktreeTopic(config), provisioning: config.provisioning ?? {}, outcomes, sink, attempt, firstFailure, workspace: unmade, maker, forge: settledFacts, judged, directories, continuing, judgeSettled, judgeDispatch,
+      roles: config.roles, topic: worktreeTopic(config), provisioning: config.provisioning ?? {}, outcomes, sink, attempt, firstFailure, workspace: unmade, maker, forge: settledFacts, judged, directories, continuing, judgeSettled, judgeDispatch, escalate: config.escalate,
     });
     if (next.action === 'refuse') refusals.push(next);
     if (next.action === 'judge') judging(card.number, next, judged ?? {}, directories ?? {});

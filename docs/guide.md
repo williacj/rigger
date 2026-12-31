@@ -490,11 +490,11 @@ number and the category filled in. Rigger never leaves the label on a card witho
 a retried escalation may post the comment again, each copy naming the same category and reason
 ([`R-ESCALATE-9`](spec/requirements/R-ESCALATE-9.md)).
 
-Only an ambiguity a maker raised can reach a consumer's role instead of you, and then only where the
-consumer named that role ([`R-ESCALATE-15`](spec/requirements/R-ESCALATE-15.md)); the reference's [escalation
+Only an ambiguity can reach a consumer's role instead of you, and then only where the consumer named
+that role. It is one a maker raised, or one the loop raised for a cause
+[`R-ESCALATE-37`](spec/requirements/R-ESCALATE-37.md) sends there. The reference's [escalation
 categories and destinations](reference.md#escalation-categories-and-destinations) says where each
-category goes. Every escalation the loop raises, every recorded-decision change and every critical
-comes to you.
+category goes. Every other escalation comes to you.
 
 A maker that cannot meet an acceptance item raises an escalation by writing one escalation note on
 the card's issue and ending, as the "Escalation categories" row of [`ARCHITECTURE.md`, "Extension

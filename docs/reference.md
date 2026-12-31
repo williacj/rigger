@@ -47,8 +47,9 @@ says where each goes and what the validator refuses, and the `escalate` line of 
 that section publishes is where a consumer names a role. Rigger refuses a configuration naming a
 role for a recorded-decision change or for critical ([`R-ESCALATE-14`](spec/requirements/R-ESCALATE-14.md)).
 
-A role receives only an ambiguity a maker raised, and the loop's own escalations go to the owner
-whatever is configured ([`R-ESCALATE-15`](spec/requirements/R-ESCALATE-15.md)). A card already sent to a role
+A role receives an ambiguity a maker raised, and the loop's own only where
+[`R-ESCALATE-37`](spec/requirements/R-ESCALATE-37.md) sends one there. The loop's other escalations go
+to the owner whatever is configured ([`R-ESCALATE-15`](spec/requirements/R-ESCALATE-15.md)). A card already sent to a role
 ([`R-ESCALATE-16`](spec/requirements/R-ESCALATE-16.md)), and a card whose kind names that role as its maker or a
 judge ([`R-ESCALATE-17`](spec/requirements/R-ESCALATE-17.md)), go to the owner instead.
 

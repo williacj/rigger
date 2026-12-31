@@ -351,7 +351,7 @@ workaround.
 | **Escalation categories** | Fixed by Rigger: recorded-decision change, critical, ambiguous. A maker or the loop raises one; a judge does not. A maker raises one by an escalation note on the card's issue. L2's escalate answer carries which raised it, `maker` or `loop` | L2 | Fixed |
 | **Document checking** | Which documents the resolver checks and at what fail level, which sources it reads anchors from, and what each check exempts | The resolver ships under scripts/ in the package. The consumer's own checks invoke it with the consumer repository's root as an argument. No layer reads it | Yes |
 | **Provisioning steps** | A command line, which L1 runs under `/bin/sh` in the card's workspace. Optionally a working directory under that workspace, and the time the step may run. Whether the work requires it, and the labels that select it. A kind's list and a step's own labels both apply, and a step runs when both admit it. | L2 selects a card's steps and reads whether each is required. L3 dispatches each. L1 runs it. | Yes |
-| **Escalation destinations** | Where each of the fixed categories goes: the owner, or one of the consumer's roles. A category given no destination goes to the owner. A role may receive only an ambiguity a maker raised, never critical or a recorded-decision change | L2 routes. The config validator refuses `escalate` where any of these holds: | Yes, every category to the owner by default |
+| **Escalation destinations** | Where each of the fixed categories goes: the owner, or one of the consumer's roles. A category given no destination goes to the owner. A role may receive only an ambiguity: one a maker raised, or one the loop raised that `R-ESCALATE-37` sends there. It never receives critical or a recorded-decision change | L2 routes. The config validator refuses `escalate` where any of these holds: | Yes, every category to the owner by default |
 | | | — it is a list; | |
 | | | — a key is no category; | |
 | | | — a destination is not a string; | |
@@ -2954,22 +2954,29 @@ on the card's issue in this order:
 4. by the dispatch id L2 reads notes under.
 
 L2 answers each escalation's destination from one function in `src/workflow/escalation.mjs`. It
-reads the category, the raiser, the configured destination, the card's kind's maker and judges,
-and L2's routing comment on the card's issue. An escalation goes to the owner, whatever its
-configured destination, where any of these holds:
+reads the category, the raiser, the loop's cause where `R-ESCALATE-37` names it, the configured
+destination, the card's kind's maker and judges, and L2's routing comment on the card's issue. An
+escalation goes to the owner, whatever its configured destination, where any of these holds:
 
-- the loop raised it;
+- the loop raised it for any cause but the two `R-ESCALATE-37` sends to a role;
 - the card already carries L2's routing comment;
 - its configured destination is the card's maker or one of its kind's judges.
 
 When L2 sends a card to a role, it posts the routing comment on the card's issue first. The
 comment's first line is one `escalation.mjs` fixes, and L2 finds the comment by that line. L3
 dispatches the role only after that comment is posted, so a crash between the two sends the card
-to the owner at its next note. Where the forge refuses the routing comment, L3 dispatches no role.
+to the owner at its next ambiguity. Where the forge refuses the routing comment, L3 dispatches no role.
 The card is then an escalation whose write the forge refused, a case L3 keeps out of later pulls.
 At a later invocation L2 escalates it to the owner, as "An unfinished escalation" says.
 No code of Rigger's removes the routing comment. A person who deletes it lets the card go to a
 role again.
+
+**An ambiguity the loop raised.** L2 must know whether the issue already carries the routing comment
+before it sends one of `R-ESCALATE-37`'s two causes to a role. For a maker that delivered nothing,
+the settle has read the issue's comments already. For a judge that failed twice, L2 reads them just
+before it would post the routing comment. Where that read fails, or shows the routing comment, L2
+escalates the card to the owner instead. L2 joins the escalations of several judges into one, and
+that one carries no cause, so it goes to the owner.
 
 **An answered escalation.** L2 reads whether the owner has answered a card's escalations, and what
 each answer holds, from the card's issue alone (`R-ESCALATE-30`). It reads them through the read
@@ -3481,7 +3488,7 @@ L3 keeps direct set-aside card memory for one invocation. The existing table giv
 | stopped at one attempt for a derived branch name git refuses, or for a worktree root that is not an absolute path | no hold fires, and without the memory the next pull attempts the card again at once, which `R-FAIL-8` rules out |
 | stopped after a judge's two dispatches that never started for different host causes | no hold fires, and without the memory the next pull dispatches that judge again at once, where `R-FAIL-8`'s table has the card stop |
 | judges L2 withheld for an environment failure, among them a judge whose scratch directory was not made | the memory is how L3 meets the rows of `R-FAIL-8`'s table for a judge's directory not made and a judge's scratch directory not made |
-| an escalation | a read of the board may not show the label yet, so without the memory the next pull could escalate or dispatch the card again |
+| an escalation, except where a clock trigger keeps `run` up and a role has handled the card for one of `R-ESCALATE-37`'s two causes | a read of the board may not show the label yet, so without the memory the next pull could escalate or dispatch the card again. In the exception no label is coming, and that run may stay up for days, so its next pull answers the card |
 | a move, return or escalation whose write the forge refused | it bounds retries of a refused write, since a released claim fires the next trigger (C22) |
 | a merge, whatever it answered, but for the conflict above | a merge the lane refused, because the head moved, checks were pending or mergeability was unknown, would be pulled again at once and poll the forge. The lane has already waited for a gate that was behind (`R-SCHED-171`), so one still refusing needs a person or a later invocation |
 | a continuing attempt that did not settle | L2 moved nothing, so the next pull would read the same head and markers, answer `continue` again, and dispatch the maker again at once |
@@ -3524,9 +3531,10 @@ A card stopped after two attempts that failed the same way needs no memory, beca
 admission. A card's first stop because its line of work moved or was deleted since L2 read it needs
 no memory either, because `R-FAIL-8` has the next pull read the forge again. The count starts with
 the invocation and again when the card's skip ends, and a second such stop is remembered, as the
-table above says. A card sent to a role needs no case of its own. Each outcome of the role's
-dispatch either escalates the card, or leaves it for the next pull to answer, and a refused routing
-comment is the case of a refused escalation write.
+table above says. A card sent to a role falls under that table's row for an
+escalation, and a refused routing comment under its row for a refused write. So where a role has
+handled a card, the next invocation answers it, but for the exception that row gives. The exception
+leaves out an escalation a maker raised, because `R-LOOP-19` may bar that card's maker.
 
 An attempt at a card runs in this order, under the card's one claim and slot:
 
@@ -3557,23 +3565,34 @@ An attempt at a card runs in this order, under the card's one claim and slot:
    dispatched for. Where L2 read its verdict there and the settle did not fail, L3 has L1 empty the
    judge's directory.
 
-   Where L2 instead routes the maker's note to a role, L3 dispatches that role in the judges' place, first having L1 make the
-   role's escalation directory.
+   Where L2 instead routes an escalation from the maker's settle to a role, L3 dispatches that role in
+   the judges' place, first having L1 make the role's escalation directory. Where L2 routes a judge's
+   two failures to a role, L3 does the same once every judge it dispatched has settled.
 
 A card L3 pulls from Review starts at step 4.
 
 The role an escalation goes to runs no provisioning steps, and L2 answers its provider from the
 one function that answers every role's. `src/workflow/escalation.mjs` composes its instruction
-from the card's number, title and acceptance, the maker's note, and the pull request and its head,
-where they exist. The instruction also says that only the card's author changes an acceptance. It
+from the card's number, title and acceptance, the escalation's reason, and the pull request and its
+head, where they exist. Where the loop raised the escalation, the instruction says that Rigger gave
+the reason, names no acceptance item, and adds what `R-ESCALATE-38` lists. The routing comment does
+the same, with the home directory left out of any path. The instruction also says that only the card's author changes an acceptance. It
 hands the role no marker, so the role can change the bar as the author, but never rules on a
 verdict. While the role works, `R-ESCALATE-23` sets the card's column and label.
+
+L3 adds no directory to that role's reach for the maker's workspace. The role reads the maker's
+commits by their ids from its own directory, a checkout of the same repository. Whether it can read a
+file the maker never committed is up to its provider: Claude Code refuses a path outside the role's
+reach, and Codex's sandbox confines writes alone. A grant would let the role edit the maker's work as
+well as read it. What would reverse this: roles failing to settle such cards for want of those files.
 
 A role that exits 0 with no note under its dispatch id has handled the card. What follows turns on
 the pull request and on what the forge holds of the card's line of work:
 
-- **An open pull request.** The card moves to Review, and its judges rule against the revised
-  acceptance.
+- **A judge that failed twice.** The card is in Review already, so L2 moves nothing. The next pull
+  dispatches the judges owed a verdict at the pull request's head and the card's acceptance.
+- **An open pull request, for any other escalation.** The card moves to Review, and its judges rule
+  against the revised acceptance.
 - **No pull request, and nothing of the line of work on the forge.** The card stays in Coding, and
   the maker's next attempt starts from the beginning.
 - **No pull request, but the maker pushed its line of work.** The card stays in Coding.
@@ -3647,7 +3666,7 @@ each such ruling. Any other owner's marker starts no maker there. No card merges
 L2 compares the bodies exactly as the forge answers them. It does not ask who changed the body, since
 `R-LOOP-33` turns on the body alone.
 
-Where a maker that started a card's work from the beginning exits 0 and L2 reads no open pull request from its line of work, L2 answers a loop-raised `ambiguous` escalation in place of leaving the card in Coding. `R-LOOP-21` to `R-LOOP-24` require it. L3 hands L2 the tip L1 read of the workspace, and the workspace's path, unread. The answer lies within one settle, so it needs no memory.
+Where a maker that started a card's work from the beginning exits 0 and L2 reads no open pull request from its line of work, L2 answers a loop-raised `ambiguous` escalation in place of leaving the card in Coding. `R-LOOP-21` to `R-LOOP-24` require it, and `R-ESCALATE-37` gives its destination. L3 hands L2 the tip L1 read of the workspace, and the workspace's path, unread. The answer lies within one settle, so it needs no memory.
 
 L1's directory-removal operation lives in `src/execution/workspace.mjs`. L2 selects it, and L3 invokes it under the card's claim. It serves both `R-WORK-35` and `R-WORK-56`. L3 also invokes it with no answer of L2's, for a card whose issue is closed (`R-WORK-85`; "A closed card's directories"). The emptying of one directory under `R-WORK-80` lives beside it ("A directory Rigger has finished with").
 
@@ -3740,7 +3759,7 @@ after both of these:
 - that judge's latest `marker.read` at that head and digest.
 
 Two such failures answer a loop-raised `ambiguous` escalation naming the judge and both dispatch
-ids. A hand-added escalation label records no `review.escalate`, so it does not restart the count.
+ids. `R-ESCALATE-37` gives its destination. A hand-added escalation label records no `review.escalate`, so it does not restart the count.
 Where the record cannot be read, L2 still records the failure and answers no escalation.
 The verb names the failed read.
 
@@ -5579,13 +5598,13 @@ CLI and config row.
 |---|---|
 | L0 | 4,220 |
 | L1 | 2,120 |
-| L2 | 2,380 |
+| L2 | 2,400 |
 | The gate | 50 |
-| L3 | 3,160 |
+| L3 | 3,180 |
 | L5 | 530 |
 | L6 | 10 |
 | CLI and config | 3,190 |
-| **Package** | **15,660** |
+| **Package** | **15,700** |
 
 The re-platform moves 250 lines to L0, for the Temporal adapter, and 300 to L3, for the workflows,
 the activities and the workers. Both come from L6's row, which no code spends yet. The sizes of the
@@ -5643,6 +5662,11 @@ row and the package total by 150 each, on 2026-12-29: by 100, and by 50 more on 
 2130#8199694492. The sizes are judgments. Their premise is `src/execution/` at 1,903 lines on `main`
 at `f1b246d3`, measured by `npm run budget:package`, and 2,063 at #2130's head. Work that card
 does not name is outside the premise.
+
+Sending two loop-raised ambiguities to a role (#1802) raises L2's row and L3's by 20 each, and the
+package total by 40. The sizes are judgments. Their premise is the architect's sketch of that card,
+measured with `npm run budget:package` on 2026-12-30 over `main` at `f46a198a`. It took L2 from 2,366
+lines to 2,378 and L3 from 3,149 to 3,157, and added none to any other row.
 
 #2056 deletes v0's path for a card's work, which the card workflow replaces. Its pull request lowers
 L3's row and the package total by the production lines it takes out of `src/scheduling/`, less those it

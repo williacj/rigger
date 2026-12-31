@@ -1184,6 +1184,41 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
   };
 
   /**
+   * Has the role `escalation` routes to handle it under the card's claim, tried again as L2 answers,
+   * handing each column L2 moved the card to to `placed`. Answers `escalate`, the escalation to the
+   * owner L2 answered, with no role dispatched where that is all; otherwise `escalationRole`, what the
+   * role came to, and `retake` as L2's settle of it answered.
+   */
+  const toRole = async (card, escalation, placed) => {
+    // A refused routing write leaves the card set aside, as the caller marked the escalation.
+    const routed = await l2.routed(card, escalation);
+    if (routed.action === 'escalate') return { escalate: routed };
+    let firstFailure;
+    for (;;) {
+      const [made] = await Promise.allSettled([new Promise((resolve) => resolve(escalationDirectory(card.number, routed.role.role, escalation.head)))]);
+      let roleId;
+      let roleOutcome = made;
+      if (made.status === 'fulfilled') {
+        const directory = made.value;
+        roleOutcome = await dispatchRole(card, routed.role, {
+          cwd: directory.main, directory: directory.path, reach: directory.head === undefined ? [] : [directory.head], scratch: directory.scratch, repository: directory.repository,
+        }, {}, (given, id) => { roleId = id; return dispatchedEscalation(given, id); });
+      }
+      const ended = await l2.roleSettled(card, escalation, roleOutcome, { dispatch: roleId, firstFailure });
+      placed(ended?.column);
+      if (ended?.action === 'again') {
+        firstFailure = roleOutcome;
+        continue;
+      }
+      return {
+        escalationRole: { role: routed.role.role, outcome: roleOutcome, settled: ended },
+        ...(ended?.action === 'escalate' ? { escalate: ended } : {}),
+        ...(ended?.retake ? { retake: true } : {}),
+      };
+    }
+  };
+
+  /**
    * The attempts at `card`, from `next`, L2's answer for it at the pull, under its
    * one claim. Each attempt has L1 make the workspace, then dispatches each step L2 names, one at a
    * time, handing L2 each outcome unread with the attempt's number and asking it again, until L2
@@ -1348,32 +1383,13 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
         const reached = { card: card.number, workspace: path, outcome, settled };
         kept(reached);
         if (escalation.destination !== 'owner') {
-          let routed;
-          // A refused routing write leaves the card set aside, as `remember` marked the escalation.
-          routed = await l2.routed(card, escalation);
-          if (routed.action === 'escalate') return { ...reached, ...await escalated(routed) };
-          let firstFailure;
-          for (;;) {
-            const [made] = await Promise.allSettled([new Promise((resolve) => resolve(escalationDirectory(card.number, routed.role.role, escalation.head)))]);
-            let roleId;
-            let roleOutcome = made;
-            if (made.status === 'fulfilled') {
-              const directory = made.value;
-              roleOutcome = await dispatchRole(card, routed.role, {
-                cwd: directory.main, directory: directory.path, reach: directory.head === undefined ? [] : [directory.head], scratch: directory.scratch, repository: directory.repository,
-              }, {}, (given, id) => { roleId = id; return dispatchedEscalation(given, id); });
-            }
-            const ended = await l2.roleSettled(card, escalation, roleOutcome, { dispatch: roleId, firstFailure });
-            placed(ended?.column);
-            if (ended?.action === 'again') {
-              firstFailure = roleOutcome;
-              continue;
-            }
-            const handled = { ...reached, action: 'handled', escalationRole: { role: routed.role.role, outcome: roleOutcome, settled: ended } };
-            kept(handled);
-            if (ended?.action === 'escalate') return { ...handled, ...await escalated(ended) };
-            return handled;
-          }
+          const taken = await toRole(card, escalation, placed);
+          if (taken.escalationRole === undefined) return { ...reached, ...await escalated(taken.escalate) };
+          remember(taken);
+          const handled = { ...reached, action: 'handled', escalationRole: taken.escalationRole };
+          kept(handled);
+          if (taken.escalate !== undefined) return { ...handled, ...await escalated(taken.escalate) };
+          return handled;
         }
         const ended = { ...reached, ...await escalated(escalation) };
         kept(ended);
@@ -1552,7 +1568,10 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
       keep(carried);
       const escalation = ask({ directories: Object.fromEntries(escalating.map(({ role, outcome }) => [role, outcome])), judged: Object.fromEntries(settled.map((each, at) => [answer.judges[at].role, { decision: each.status === 'fulfilled' ? each.value.decision : undefined }])) });
       try {
-        placed(await l2.escalated(card, escalation));
+        // A judge that failed twice goes first to the role its answer routes to (`R-ESCALATE-37`).
+        const taken = (escalation.destination ?? 'owner') === 'owner' ? { escalate: escalation } : await toRole(card, escalation, placed);
+        remember(taken);
+        if (taken.escalate !== undefined) placed(await l2.escalated(card, taken.escalate));
       } catch (failure) {
         placed(failure?.column);
         failed.push(failure);
@@ -1597,11 +1616,17 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
     // for its line of work, which counts in place of every other rule.
     let aside = false;
     let lineStop = false;
+    // Whether L2 escalated the card, and whether a role handled that escalation so the card is to be
+    // taken again, which only a run a clock trigger keeps up does (`R-ESCALATE-37`).
+    let escalatedAside = false;
+    let retake = false;
     /** Takes `answered`, where it names a column, as the target of a change of the card the board accepted. */
     const placed = (answered) => setAsides?.placed(card.number, answered);
     /** Keeps L2's withheld, set-aside or escalating card out of later pulls, including a refused escalation write. */
     const remember = (answer) => {
-      if (answer.action === 'escalate' || answer.action === 'stop' || answer.action === 'set-aside' || answer.withheld?.length > 0) aside = true;
+      if (answer.retake) retake = true;
+      if (answer.action === 'escalate') escalatedAside = true;
+      if (answer.action === 'stop' || answer.action === 'set-aside' || answer.withheld?.length > 0) aside = true;
       return answer;
     };
     // Whether the start was made: for a redo as for a Ready card, only once `start` returns.
@@ -1668,7 +1693,7 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
     if (next.action === 'continue' && !held && !lineStop && !(reached?.settled?.status === 'fulfilled' && reached.settled.value !== undefined)) {
       aside = true;
     }
-    if (aside) setAsides?.add(card.number);
+    if (aside || (escalatedAside && !(retake && setAsides?.clockHeld))) setAsides?.add(card.number);
     const unheld = [...(failure === null ? [] : [failure]), ...(limitFailures.get(card.number) ?? [])];
     limitFailures.delete(card.number);
     if (unheld.length > 0) failure = unheld.length === 1 ? unheld[0] : new AggregateError(unheld, `card #${card.number} was held at a usage limit, and ${unheld.length} failures stand beside that hold`);
@@ -1742,7 +1767,9 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
       setAsides?.placed(card.number, config.board.columns[result?.to]);
       // A stop for the line of work moved or deleted is set aside only at its second, as `work` counts it ("Failure model").
       const aside = result?.lineStop === undefined ? setAsideBy(result, claim.next) : setAsides?.lineStopped(card.number);
-      if (aside) setAsides?.add(card.number);
+      // A run a clock trigger keeps up takes again a card whose role handled a loop-raised ambiguity (`R-ESCALATE-37`).
+      const takenAgain = result?.retake && setAsides?.clockHeld && !(result.withheld?.length > 0);
+      if (aside && !takenAgain) setAsides?.add(card.number);
       // A maker the run settled ran, so a no-clock run leaves the action out of later pulls, as `attempt` does.
       if (claim.scope !== undefined && claim.next !== undefined && makerAction(claim.next) && makerAction(result) && result.outcome !== undefined) {
         claim.scope.memory.actions.add(`${card.number}:${actionIdentity(claim.next)}`);

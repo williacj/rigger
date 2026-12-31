@@ -17,6 +17,7 @@ import { orderedSteps, withheldStep } from './judge-steps.mjs';
 import config from '../rigger.config.mjs';
 import { readGroups } from '../src/execution/groups.mjs';
 import { WORKSPACE_NOT_MADE } from '../src/execution/workspace.mjs';
+import { NOT_STARTED } from '../src/substrate/process.mjs';
 import { loop } from '../src/scheduling/loop.mjs';
 import { BASE, DIFF, HEAD, reviewed, judgeDirectoryOf, cardIn, judgeDispatch, judgeWorld as buildJudges, pullFor, recorded } from './judge-world.mjs';
 import { COLUMNS, makingJudgeDirectories, waitFor } from './loop-world.mjs';
@@ -2047,4 +2048,200 @@ test('1664: a judge of a kind with a provisioning step, dispatched after the own
   assert.equal(naming(built, raised[0]), 1, 'the issue gains a comment naming the category and reason');
   assert.equal(await columnOf(built), COLUMNS.owner);
   assert.deepEqual(rolesDispatched(built, 7).filter((role) => role === 'engineer'), [], 'no maker is given the ruling');
+});
+
+// The cases of #1802: a maker that delivered nothing, or one judge that twice left no verdict, goes
+// once to the role named for `ambiguous`.
+
+const TO_ROLE = { ambiguous: 'pm' };
+const JUDGE_TWICE = 'a judge that failed twice';
+
+/**
+ * Each cause: the world it comes about in; `first`, what runs before the invocation that sends the
+ * card to the role; `before`, the roles dispatched by then; the column the card stays in; and the
+ * role the card is next taken up by.
+ */
+const CAUSES = {
+  'a maker that delivered nothing': {
+    make: (settings = {}) => cardWorld({ escalate: TO_ROLE, ...settings }),
+    first: async () => {},
+    before: ['engineer'], column: COLUMNS.coding, again: 'engineer',
+  },
+  [JUDGE_TWICE]: {
+    make: (settings = {}) => cardWorld({ escalate: TO_ROLE, column: COLUMNS.review, pulls: [pullFor(7)], ...settings }),
+    first: async (built) => {
+      built.agent.plan(7, 'reviewer', { exit: 7 });
+      assert.equal(await invocation(built), undefined, 'the first failure escalates nothing');
+    },
+    before: ['reviewer', 'reviewer'], column: COLUMNS.review, again: 'reviewer',
+  },
+};
+
+/** The forge's reads, with `operation` refused. */
+const refusingRead = (built, operation) => ({ ...built.repository.operations, [operation]: async () => { throw new Error(`the forge refuses ${operation}`); } });
+
+/** An L2 over `built` as `invocation` makes one, reading through `reads`. */
+const readingThrough = (built, reads) => columnChanges({ config: built.handed.config, sink: built.handed.sink, items: built.fake.operations, reads,
+  roleReads: () => reads, repositoryWrites: accepting(built) });
+
+/** The invocation in which `cause` sends card 7 to the role, after `cause.first`; answers its failure. */
+async function causing(built, cause, options) {
+  await cause.first(built);
+  return invocation(built, options);
+}
+
+const routingComments = (built) => comments(built).filter(({ body }) => body.startsWith(ROUTING_LINE));
+
+// proves R-ESCALATE-37
+test('each of the two causes dispatches the named role once, with the card in its column, no escalation label, no escalation and no transition', async (t) => {
+  const cases = [
+    ...Object.entries(CAUSES).map(([name, cause]) => [name, cause, () => ({})]),
+    ['a maker that delivered nothing, its pull requests unreadable', CAUSES['a maker that delivered nothing'],
+      (built) => ({ l2: readingThrough(built, refusingRead(built, 'readPullRequests')) })],
+  ];
+  for (const [name, cause, options] of cases) await t.test(name, async () => {
+    const built = cause.make();
+    const failure = await causing(built, cause, options(built));
+    // With the pull requests unreadable, the settle of the role cannot read them either, and says so, as after a maker's own escalation.
+    if (name.endsWith('unreadable')) assert.match(messagesOf(failure), /refuses readPullRequests/);
+    else assert.equal(failure, undefined, failure && messagesOf(failure));
+    assert.deepEqual(rolesDispatched(built, 7), [...cause.before, 'pm']);
+    assert.equal(await columnOf(built), cause.column);
+    assert.ok(!(await boardCard(built)).labels.includes(ESCALATED), 'no escalation label');
+    // The record holds the escalation as routed; none went to the owner.
+    assert.deepEqual(escalationsOf(built).map(({ destination }) => destination), ['pm']);
+    assert.equal(recorded(built, 'L2', 'transition').length, 0, 'no transition');
+    assert.equal(routingComments(built).length, 1);
+  });
+});
+
+// The counterexample is a card taken back to the role: the routing comment on its issue stops that.
+// proves R-ESCALATE-37
+test('for each cause the next start dispatches the maker or judge again, and the card\'s next ambiguity goes to the owner', async (t) => {
+  for (const [name, cause] of Object.entries(CAUSES)) await t.test(name, async () => {
+    const built = cause.make();
+    assert.equal(await causing(built, cause), undefined);
+    const before = rolesDispatched(built, 7).length;
+    built.agent.plan(7, 'reviewer', { exit: 7 });
+    assert.equal(await invocation(built), undefined);
+    assert.equal(rolesDispatched(built, 7)[before], cause.again, 'the maker or judge is dispatched again');
+    // The record's escalation starts the judge's failures over, so it takes two more for the next ambiguity.
+    if (cause.again === 'reviewer') assert.equal(await invocation(built), undefined);
+    assert.equal(rolesDispatched(built, 7).filter((role) => role === 'pm').length, 1, 'the role is dispatched once in all');
+    assert.equal(escalationsOf(built).at(-1).destination, 'owner');
+    assert.equal(await columnOf(built), COLUMNS.owner);
+  });
+});
+
+// Rigger stops once the routing comment is on the issue and before the role ends.
+// proves R-ESCALATE-37
+test('for each cause a stop after the routing comment leaves the next start dispatching no role, and the card\'s next ambiguity goes to the owner', async (t) => {
+  for (const [name, cause] of Object.entries(CAUSES)) await t.test(name, async () => {
+    const built = cause.make();
+    await cause.first(built);
+    const real = readingThrough(built, built.repository.operations);
+    const stopping = { ...real, routed: async (...given) => { await real.routed(...given); throw new Error('the process stops here'); } };
+    assert.ok(await invocation(built, { l2: stopping }) !== undefined);
+    assert.equal(routingComments(built).length, 1, 'the premise: the routing comment was posted');
+    built.agent.plan(7, 'reviewer', { exit: 7 });
+    assert.equal(await invocation(built), undefined);
+    if (cause.again === 'reviewer') assert.equal(await invocation(built), undefined);
+    assert.ok(!rolesDispatched(built, 7).includes('pm'), 'no role is dispatched');
+    assert.equal(escalationsOf(built).at(-1).destination, 'owner');
+    assert.equal(await columnOf(built), COLUMNS.owner);
+  });
+});
+
+// proves R-ESCALATE-37
+test('for each cause a refused routing comment dispatches no role, and the next start escalates the card to the owner with the same category and reason', async (t) => {
+  for (const [name, cause] of Object.entries(CAUSES)) await t.test(name, async () => {
+    const built = cause.make();
+    await cause.first(built);
+    await refused(built, await invocation(built, { writes: refusingCommentOf(built, ROUTING_LINE) }), cause.column);
+    assert.equal(recorded(built, 'L2', 'escalation.route-refused').length, 1);
+    const [{ category, reason, destination }] = escalationsOf(built);
+    assert.equal(destination, 'pm');
+    await escalatedThenQuiet(built, { category, reason });
+    assert.equal(escalationsOf(built).at(-1).destination, 'owner');
+    assert.ok(!rolesDispatched(built, 7).includes('pm'), 'no role is dispatched');
+  });
+});
+
+// proves R-ESCALATE-37
+test('for each cause the card goes to the owner where the role writes a note, exits non-zero or fails to start twice', async (t) => {
+  for (const [name, cause] of Object.entries(CAUSES)) {
+    await t.test(`${name}, a note`, async () => {
+      const built = cause.make();
+      await cause.first(built);
+      built.agent.plan(7, 'pm', { hold: true, exit: 0 });
+      const running = invocation(built);
+      await waitFor(() => built.agent.held(7, 'pm'), 20_000);
+      const { dispatch } = recorded(built, 'L3', 'dispatch', (each) => each.role === 'pm').at(-1);
+      await built.repository.postIssueComment(7, note(dispatch));
+      built.agent.release(7, 'pm');
+      assert.equal(await running, undefined);
+      assert.equal(await columnOf(built), COLUMNS.owner);
+      assert.equal(escalationsOf(built).at(-1).destination, 'owner');
+    });
+    await t.test(`${name}, a non-zero exit`, async () => {
+      const built = cause.make();
+      built.agent.plan(7, 'pm', { exit: 7 });
+      await causing(built, cause);
+      assert.equal(await columnOf(built), COLUMNS.owner);
+      assert.equal(escalationsOf(built).at(-1).reason, 'role pm exited 7');
+    });
+    await t.test(`${name}, failing to start twice`, async () => {
+      const built = cause.make();
+      await cause.first(built);
+      let tries = 0;
+      const making = built.handed.judgeDirectory;
+      await invocation(built, { escalationDirectory: async (card, role, head) => {
+        if (role !== 'pm') return making(card, role, head);
+        tries += 1;
+        // L1's report of a start the OS refused, the code L2 tries the role once more for.
+        throw Object.assign(new Error('the role did not start'), { code: NOT_STARTED });
+      } });
+      assert.equal(tries, 2);
+      assert.equal(await columnOf(built), COLUMNS.owner);
+      assert.equal(escalationsOf(built).at(-1).destination, 'owner');
+    });
+  }
+});
+
+// proves R-ESCALATE-37
+test('for each cause the card goes to the owner with no role dispatched where no role, the maker or a judge is named', async (t) => {
+  for (const [name, cause] of Object.entries(CAUSES)) {
+    for (const [named, escalate] of [['no role', {}], ['the maker', { ambiguous: 'engineer' }], ['a judge', { ambiguous: 'reviewer' }]]) {
+      await t.test(`${name}, ${named}`, async () => {
+        const built = cause.make({ escalate });
+        await causing(built, cause);
+        assert.equal(await columnOf(built), COLUMNS.owner);
+        assert.equal(escalationsOf(built).at(-1).destination, 'owner');
+        assert.deepEqual(rolesDispatched(built, 7), cause.before, 'no role was dispatched');
+      });
+    }
+  }
+  await t.test(`${JUDGE_TWICE}, the issue's comments unreadable`, async () => {
+    const cause = CAUSES[JUDGE_TWICE];
+    const built = cause.make();
+    await cause.first(built);
+    await invocation(built, { l2: readingThrough(built, refusingRead(built, 'readIssueComments')) });
+    assert.equal(await columnOf(built), COLUMNS.owner);
+    assert.ok(!rolesDispatched(built, 7).includes('pm'));
+  });
+});
+
+// proves R-ESCALATE-38
+test('the role a judge\'s two failures go to is given the card, its acceptance, the reason and the pull request, and no verdict comment\'s text', async () => {
+  const cause = CAUSES[JUDGE_TWICE];
+  const built = cause.make();
+  built.repository.comment(1007, `${judgeVerdict(undefined, 'architect')}\nPRIVATE JUDGE VERDICT`, '2026-11-21T00:00:00Z');
+  await causing(built, cause);
+  const [run] = runsOf(built, 7, 'pm');
+  const given = JSON.stringify(run);
+  const [{ body }] = routingComments(built);
+  const [, reason] = /Rigger gave this reason:\n([^\n]*)/.exec(body);
+  assert.match(reason, /^Judge reviewer failed twice/);
+  for (const text of [reason, 'card #7', HEAD, '#1007', 'The verb prints its help.']) assert.ok(given.includes(text), `the instruction holds ${text}`);
+  assert.doesNotMatch(given, /PRIVATE JUDGE VERDICT/);
 });

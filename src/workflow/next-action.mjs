@@ -16,10 +16,20 @@ import { preparedJudge } from './judges.mjs';
 /** Whether a card carries `label`, reading label names as GitHub does, whatever their letter case. */
 const carries = (card, label) => card.labels.some((held) => sameLabel(held, label));
 
-/** A loop-raised escalate answer with the destination L2's one function answers, reading no comment. */
-const routed = (answer) => answer.action === 'escalate'
-  ? recoded(answer, { ...answer, destination: escalationDestination({ category: answer.category, raiser: answer.raiser }) })
+/**
+ * A loop-raised escalate answer with the destination L2's one function answers, reading no comment:
+ * L2 reads the card's comments for a role just before it would post the routing comment (`routed` in
+ * `transitions.mjs`). `route` holds the configured destinations and the card's kind's maker and judges.
+ */
+const routed = (answer, route = {}) => answer.action === 'escalate'
+  ? recoded(answer, { ...answer, destination: escalationDestination({ category: answer.category, raiser: answer.raiser, loopCause: answer.loopCause, ...route }) })
   : answer;
+
+/** What `routed` reads of `card` under `kinds`, `epicLabel` and `escalate`: the destinations, and the kind's maker and judges. */
+function routeOf(card, kinds, epicLabel, escalate) {
+  const kind = kinds[kindOf({ ...card, labels: card.labels ?? [] }, kinds, epicLabel).kind];
+  return { escalate, maker: kind?.maker, judges: kind?.judges };
+}
 
 /**
  * The closed set of reason codes an answer carries. A code holds nothing of the card, so it may
@@ -207,9 +217,9 @@ export function nextAction(given, kinds, epicLabel, options = {}) {
 }
 
 /** L2's next action for `given` but for its blockers, as `nextAction` says. */
-function answerFor(given, kinds, epicLabel, { roles, topic = worktreeTopic(), provisioning, outcomes = [], sink, attempt = 1, firstFailure, workspace, maker, forge, judged, directories, continuing, judgeSettled, judgeDispatch } = {}) {
+function answerFor(given, kinds, epicLabel, { roles, topic = worktreeTopic(), provisioning, outcomes = [], sink, attempt = 1, firstFailure, workspace, maker, forge, judged, directories, continuing, judgeSettled, judgeDispatch, escalate } = {}) {
   // A card carrying a hand label is never worked by a maker (`R-SCHED-44`, `R-SCHED-48`).
-  if (judgeSettled !== undefined) return routed(settledJudge(given, judgeSettled, sink));
+  if (judgeSettled !== undefined) return routed(settledJudge(given, judgeSettled, sink), routeOf(given, kinds, epicLabel, escalate));
   // The facts L2's settle answered are of a card it moved to review.
   const shown = forge === undefined ? given : { ...given, forge: { stage: 'review', ...forge } };
   const behind = boardBehind(shown);
@@ -284,7 +294,7 @@ function answerFor(given, kinds, epicLabel, { roles, topic = worktreeTopic(), pr
     // The review loop refuses a card for its line of work only in Coding, and that escalates as every other such refusal does.
     if (reviewed.code === 'line-held') return escalatedHold(card, reviewed);
     // L3 hands a continuing answer back without the forge's facts, so one for a conflict carries the base branch's name.
-    return routed(reviewed.code === 'conflicting' ? recoded(reviewed, { ...reviewed, base: card.forge.open[0].base }) : reviewed);
+    return routed(reviewed.code === 'conflicting' ? recoded(reviewed, { ...reviewed, base: card.forge.open[0].base }) : reviewed, routeOf(card, kinds, epicLabel, escalate));
   }
   const form = checkAcceptanceForm(card);
   const makerRole = kinds[kind].maker;

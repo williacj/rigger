@@ -2,7 +2,7 @@ ABOUTME: Requirement R-ESCALATE-13 of Rigger's requirement register, with any ro
 
 | id | requirement | made true by | checked by | from |
 |---|---|---|---|---|
-| R-ESCALATE-13 | The set of categories is Rigger's, and a consumer adds none. A consumer may name each category's destination, the owner or one of its roles. Its bound is in `### R-ESCALATE-13 — Escalation destinations`. | the engine | the config validator, for the destinations it refuses | D3, D26 |
+| R-ESCALATE-13 | The set of categories is Rigger's, and a consumer adds none. A consumer may name each category's destination, the owner or one of its roles. Its bound is in `### R-ESCALATE-13 — Escalation destinations`. | the engine | the config validator, for the destinations it refuses | D3, D49 |
 
 ### R-ESCALATE-13 — Escalation destinations
 

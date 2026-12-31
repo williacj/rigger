@@ -2,6 +2,8 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { ROUTING_LINE, dispatchedEscalation } from '../src/workflow/escalation.mjs';
 import { columnChanges } from '../src/workflow/transitions.mjs';
 import { repositoryReads } from '../src/substrate/forge/read.mjs';
@@ -359,4 +361,53 @@ test('handled role move retains its role dispatch on item transport and transiti
       assert.equal(event.dispatch, dispatch ?? null, 'R-RECORD-7: the handled role move must retain its role dispatch');
     }
   }
+});
+
+// The two causes of `R-ESCALATE-37` as L2 answers each, its workspace under the home directory.
+const WORKSPACE = join(homedir(), 'work', 'rigger-12');
+const TIP = 'c'.repeat(40);
+const FAILED = `Judge reviewer failed twice at head ${HEAD}, acceptance ${'f'.repeat(64)}: dispatches d-1 and ${DISPATCH}.`;
+
+/** Each cause's escalate answer, and the lines `R-ESCALATE-38` lists for it beside the card, its acceptance and the reason. */
+const CAUSES = [
+  ['a maker that delivered nothing', async () => {
+    const here = await escalationWorld();
+    const answer = await here.l2.settled(here.card, { status: 'fulfilled', value: { exit: 0 } }, { dispatch: DISPATCH, tip: TIP, workspace: WORKSPACE });
+    return { here, answer, lines: ['Line of work: rigger-12', `Workspace: ${WORKSPACE}, its line of work at ${TIP}`] };
+  }],
+  ['a maker that delivered nothing, its tip unread', async () => {
+    const here = await escalationWorld();
+    const answer = await here.l2.settled(here.card, { status: 'fulfilled', value: { exit: 0 } },
+      { dispatch: DISPATCH, tipUnread: new Error('git gave no answer'), workspace: WORKSPACE });
+    return { here, answer, lines: ['Line of work: rigger-12', `Workspace: ${WORKSPACE}, its tip not read: git gave no answer`] };
+  }],
+  ['a judge that failed twice', async () => {
+    const here = await escalationWorld({ pull: true });
+    const answer = { action: 'escalate', raiser: 'loop', loopCause: 'judge-failed-twice', destination: 'pm', category: 'ambiguous', pull: 77, head: HEAD, reason: FAILED };
+    return { here, answer, lines: ['Pull request: #77', `Head: ${HEAD}`] };
+  }],
+];
+
+// The counterexample is a maker's note's wording on a reason Rigger gave, a lost work identifier, a
+// home directory on the forge, or a verdict comment's text reaching the role.
+// proves R-ESCALATE-38
+test('for each cause the routing comment and the role instruction give the loop\'s reason and the work, name no item as their subject and call it no maker\'s note', async (t) => {
+  for (const [what, make] of CAUSES) await t.test(what, async () => {
+    const { here, answer, lines } = await make();
+    assert.equal(answer.destination, 'pm', 'the premise: the answer goes to the role');
+    const routed = await here.l2.routed(here.card, answer);
+    const [comment] = here.repository.held().issues[0].comments.map(({ body }) => body).filter((body) => body.startsWith(ROUTING_LINE));
+    const instruction = dispatchedEscalation(routed.role, DISPATCH).instruction;
+    for (const text of [comment, instruction]) {
+      assert.ok(text.includes(answer.reason), 'the loop\'s reason');
+      assert.doesNotMatch(text, /acceptance item [0-9]|Acceptance item:|Maker's|maker's note|escalation note, acceptance/i, 'no item as subject, no maker\'s note');
+    }
+    for (const line of lines) assert.ok(instruction.includes(line), `the instruction holds ${line}`);
+    assert.ok(!comment.includes(homedir()), 'the routing comment holds no home directory');
+    for (const line of lines) assert.ok(comment.includes(line.replace(homedir(), '~')), `the comment holds ${line}`);
+    for (const text of ['card #12', 'Choose a widget colour', 'The widget prints "ready".', 'A second press stops it.']) assert.ok(instruction.includes(text), `the instruction holds ${text}`);
+    assert.doesNotMatch(`${comment}\n${instruction}\n${JSON.stringify(routed.role.facts)}`, /PRIVATE JUDGE VERDICT/);
+    assert.equal(routed.role.facts.reason, answer.reason);
+    assert.equal(routed.role.evidence, '');
+  });
 });
