@@ -1724,8 +1724,11 @@ test('row 6f: a trial refused with a reset time whose comment was refused names 
     await world.pull();
     assert.match(statusText(world), trialSaid(RESETS));
   });
-  await t.test('the next trigger at the reset time, which also removes the closer and admits the trial', async () => {
-    const { world, dated } = await datedAfterUndated({ failing: 'postIssueComment' });
+  // The comment refused leaves the closer attached to the issue; the timeline read refused leaves it attached to none.
+  for (const failing of ['postIssueComment', 'readIssueTimeline']) await t.test(`the next trigger at the reset time, which also removes the closer and admits the trial, ${failing} refused`, async () => {
+    const { world, dated } = await datedAfterUndated({ failing });
+    assert.equal(dated.issue === undefined, failing === 'readIssueTimeline', 'the premise: where the closer is attached');
+    assert.doesNotMatch(statusText(world), new RegExp(RESETS.replace(/[.]/g, '\\.')), 'the premise: the notice was refused');
     const before = world.dispatched('reviewer').length;
     assert.equal(await pullAt(world, Date.parse(RESETS)), before + 1, 'the trial at the reset time');
     assert.ok(!(world.admission().closers ?? []).some(({ id }) => id === dated.id), 'the reset applied');

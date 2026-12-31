@@ -1171,7 +1171,9 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
 
   /**
    * L3's act at a trigger on each hold's closer naming an issue, after it lists admission and before
-   * it removes each limit's closer that has reset: it reads each issue those closers name by its
+   * it removes each limit's closer that has reset; a hold's closer naming no issue that resets now
+   * is handed L2 first as its own call, as the trigger's retry of its notice would be, since the reset
+   * leaves no closer for that retry. For the others it reads each issue those closers name by its
    * number, once whatever number of closers name it, through
    * `board.readIssueState`, and hands L2's notice function each closer's hold and that state, as
    * `noticed` says. A read that fails or times out counts as unreadable: L3 hands L2 nothing for that
@@ -1184,21 +1186,20 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
   const follow = async () => {
     let listed = admissionRecord.read();
     if (listed.state !== 'closed') return { notices: [], unrecorded: [] };
-    const resets = limitsAt(listed.closers, now()).reset.length > 0;
+    const due = limitsAt(listed.closers, now()).reset.map(({ id }) => id);
     const notices = [];
     const unrecorded = [];
     const states = new Map();
     let unread = false;
     for (const { kind, id, issue } of listed.closers) {
-      if (kind !== 'hold' || issue === undefined) continue;
-      if (!states.has(issue)) states.set(issue, stateOf(Number(issue)));
-      const { ok, read, failure } = await states.get(issue);
+      if (kind !== 'hold' || (issue === undefined && !due.includes(id))) continue;
+      const { ok, read, failure } = issue === undefined ? { ok: true } : await (states.get(issue) ?? states.set(issue, stateOf(Number(issue))).get(issue));
       if (!ok) {
         unread = true;
         notices.push(failedNotice(id, Number(issue), `read issue #${issue}'s state`, failure));
         continue;
       }
-      const ended = await notify(id, undefined, { issue, state: read, listed: listed.closers });
+      const ended = await notify(id, undefined, issue === undefined ? undefined : { issue, state: read, listed: listed.closers });
       if (ended?.failed !== undefined) notices.push({ id, ...ended.failed });
       // L2 could not read the issue or its timeline, so the issue counts as unreadable, as a failed state read does.
       if (ended?.unread) unread = true;
@@ -1207,8 +1208,8 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
     // Each limit's closer whose reset time has passed is removed once its notice is followed, so a
     // notice it owes reaches the issue at the trigger that resets it ("Admission after a usage limit").
     // It is listed again, as following may have renamed or removed it.
-    if (resets) listed = admissionRecord.read();
-    if (!resets || listed.state !== 'closed') return { notices, unrecorded, unread };
+    if (due.length > 0) listed = admissionRecord.read();
+    if (due.length === 0 || listed.state !== 'closed') return { notices, unrecorded, unread };
     const resetting = await reopened(() => admissionRecord.reset(limitsAt(listed.closers, now()).reset));
     return { notices: [...notices, ...resetting.notices], unrecorded: [...unrecorded, ...resetting.unrecorded], unread };
   };

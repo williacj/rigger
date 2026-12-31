@@ -5710,7 +5710,7 @@ the layer's count at the head.
 
 Waiting an hour for the first limit after the owner reopens admission during a trial (#2213) raises
 L3's row and the package total by 5 each, on 2026-12-31, on the owner's ruling at 2213#8255246183.
-`npm run budget:package` measures `src/scheduling/` at 3,281 lines at the head, and `src/workflow/`
+`npm run budget:package` measures `src/scheduling/` at 3,282 lines at the head, and `src/workflow/`
 without `gate.mjs` at 2,395. L3's row is its count rounded up to the next five, L2's row is not
 raised, and the package total is the sum of the rows. On 2026-12-31, on the owner's ruling at
 2213#8263127714, the gate's row gives 5 lines to L1's, where `npm run budget:package` measures
