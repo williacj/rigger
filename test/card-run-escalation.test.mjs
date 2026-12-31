@@ -230,7 +230,7 @@ test('on the card workflow, for each cause a role\'s note or non-zero exit sends
       ['a non-zero exit', { exit: 7 }, 'ambiguous', 'role pm exited 7'],
     ]) {
       const here = scene(cause);
-      await here.start({ ending }).run();
+      await assert.doesNotReject(here.start({ ending }).run(), what);
       toOwner(here, 1);
       const last = here.escalations().at(-1);
       assert.deepEqual([last.category, last.reason], [category, reason], what);
