@@ -159,6 +159,34 @@ words. The last commit adds this journal alone.
    closer.limit.provider` was removed. Against "^row 8": killed. "row 8, two providers…" failed, as
    "Claude's first refused trial comments on the status issue".
 
+6. **An owed notice reaches the issue at the trigger that resets its closer** (round 1, B). At
+   `e58b1315`, `follow`'s loop over the closers became `of resets ? [] : listed.closers`, so a
+   trigger at a reset time follows no notice, as the reset-first order did. Against "^row 6f":
+   killed. Its subtest "the next trigger at the reset time…" failed: the issue lacked "one trial
+   card at 2026-12-25T22:00:00.000Z".
+
+Receipts 7 to 11 ran at `e58b1315`, against the settle tests on one handle (round 1, C) and row 4a's
+one invocation (round 1, A). "D" is `test/dispatch-activities.test.mjs`, "^rows 6 and 6b" or "^rows 9
+and 9c", for a maker and a judge; "R" is `test/activities.test.mjs`, "^rows 1a, 6", the routed role.
+
+7. **A changed reset time is said after an earlier one was announced.** The architect's mutant:
+   `const silent` also held where `trialAt` is given and the timeline holds a comment with "one
+   trial card at ". D: killed, maker and judge, "row 6b". R: killed, "row 6b".
+8. **The close check in step 4.** `const silent = quiet && !closedSince(status, timeline)` became
+   `const silent = quiet`. D: killed, maker and judge, the refusal named `-beside-30` where
+   `-issue-30` was expected. R: killed, the same.
+9. **The earliest undated closer never doubles.** In `waited`, the filter by `doubles` became the
+   filter by the trial mark. D: killed, maker and judge, "row 9: a trial at the hour, with no close
+   after the comment". R: killed, rows 1a and 9.
+10. **Only a `-beside-` closer borrows.** `own.reached || !closer.beside ? own` became `own.reached ?
+    own`. D: killed, maker and judge, "row 9: the follow comments, 0 !== 1": the refusal borrowed
+    the earlier holds' notices, which the owner's close followed, and was lifted. R: killed, the
+    same.
+11. **Row 4a's trial is the refusing invocation's.** `if (answers) held = undefined;` became
+    `if (answers) held = { card: -1, providers: [] };`, a trial slot left held. Against
+    `test/usage-limit.test.mjs`, "^rows 1a to 4b": killed, "row 4a…", "one trial at the hour,
+    2 !== 3".
+
 ### `npm run proof:diff`
 
 `npm run proof:diff -- <file> --timeout 1800` ran once per test file, at head `b64bc44a` against
@@ -567,6 +595,32 @@ scripts`, outside `admission.mjs`:
 
 ### Checks
 
+- **Round 1** at `e58b1315`, on both judges' verdicts at `20a37f4a`:
+  - **Row 6f at the reset time** (B, B1). `follow` in `loop.mjs` follows the notices of the closers
+    naming an issue first, then removes each limit's closer that has reset. It lists admission again
+    before the reset, and only where one is due, since following may rename or remove a closer. The
+    row 6f test gains the subtest "the next trigger at the reset time…", red at `20a37f4a`.
+  - **Row 4a** (A, B2). `reopenedDuringTrial` keeps the loop whose pull ran the refused trial and
+    answers it as `invocation`, and row 4a's triggers before the hour and at it are that loop's.
+    Row 4b stays a later invocation's.
+  - **The settle tests** (C, B3, B4).
+    - `trialScene` in `test/dispatch-activities.test.mjs` takes `notices` as a function of its handle,
+      and answers `clock(at)`; `sharedTrial` builds `sharedQueue` over that one handle. `D33` rule 3
+      reaches this helper: the settle tests the acceptance names load it.
+    - `sharedQueue`'s follow makes one call for each closer naming the issue, as `follow` in
+      `loop.mjs` does.
+    - Row 6b, for each role: after row 6, the clock passes the first reset time, its closer is reset,
+      and the next trial on the same issue is refused with the later time. The routed role's next
+      trial is a later routed run over the same handle and issue.
+    - Rows 9 and 9c, for each role: the earlier holds are attached to the issue, which holds their
+      notices before the owner's close and reopen. The refusal is `-issue-30`, its comment tried and
+      refused, and the follow comments. The owner's close lifts the earlier holds alone, and with no
+      later close there is no trial an hour less one millisecond after it, and one at the hour. The
+      close after the comment still lifts it.
+  - The commit hook ran the deterministic suite: 7,123 tests, 7,121 pass, 0 fail, 2 todo.
+  - `npm run budget:package`: 15,777 against 15,790. L3 measures 3,283 against 3,285, and L2 2,395
+    against 2,395. The L1 budget finding is the coordinator's to settle; this card does not touch
+    `src/execution/` or the L1 row.
 - **The provider fix** at `0ae808a1`. The pre-round-1 attacker found that `refusedAgain` took an
   earlier doubling refusal of any provider. "row 8, two providers…" failed at `c2e74e91`, and
   `refusedAgain` again requires that refusal to be of the closer's own provider. `doubles` already
