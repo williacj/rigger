@@ -29,7 +29,7 @@ test('the launchd exit bound is EXIT_BOUND for every Table B panel and concurren
   ];
   for (const [given, expected] of cases) assert.equal(config.launchdExitTimeout(given), expected, JSON.stringify(given));
   const loop = readFileSync(new URL('../src/scheduling/loop.mjs', import.meta.url), 'utf8');
-  assert.match(loop, /import \{ DEFAULT_CONCURRENCY \} from '\.\.\/config\/validate\.mjs'/);
+  assert.match(loop, /import \{[^}]*\bDEFAULT_CONCURRENCY\b[^}]*\} from '\.\.\/config\/validate\.mjs'/);
   assert.doesNotMatch(loop, /const DEFAULT_CONCURRENCY\s*=/);
 });
 

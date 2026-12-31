@@ -65,6 +65,12 @@ const isContent = (content) => typeof content === 'object' && content !== null &
 const isCloser = (content) => isContent(content) && (content.limit === undefined || isLimit(content.limit));
 
 /**
+ * The key of a card's close for a hold of one cause, a usage limit's or two failures', so that a
+ * limit's reset lifts only its own closer (`R-FAIL-8`, `R-SCHED-176`).
+ */
+export const heldAs = (card, limit) => `${card}:${limit === undefined ? 'failures' : 'limit'}`;
+
+/**
  * Whether `closer` is a trial's refused dispatch after another of its provider's among `closers`,
  * whose notice then links it to the status issue without a comment (`R-SCHED-176`).
  */

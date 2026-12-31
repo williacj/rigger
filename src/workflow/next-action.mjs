@@ -75,12 +75,6 @@ const escalatedHold = (card, refusal) => routed(recoded(refusal, { action: 'esca
   reason: refusal.advice === undefined ? refusal.reason : `${refusal.reason}. ${refusal.advice}`, line: card.forge.line,
   ...(card.forge.open.length === 1 ? { pull: card.forge.open[0].number, head: card.forge.open[0].head } : {}) }));
 
-/**
- * The reason codes only a pull's answer for a blocked card carries. The pull alone applies the
- * blocker gate, so the Service never stores one (the architect's P4 on #1815).
- */
-export const BLOCKED_CODES = Object.freeze(['blocked', 'blockers-unread']);
-
 /** Whether `blocker`, as L0's blockers read answers one, holds its card: open, or closed for any reason but completed (`R-SCHED-143`). */
 export const holds = (blocker) => blocker.state === 'open' || blocker.reason !== 'COMPLETED';
 
