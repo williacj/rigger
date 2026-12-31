@@ -2956,7 +2956,7 @@ test('across a `loop`\'s single pull the sink refused and a later one it accepte
   built.dispatches.releaseAll();
   await next;
 
-  // The accepted pull's own events, and no other: R-SCHED-172 names what changes
+  // The accepted pull's own events, and no other: R-SCHED-174 names what changes
   // admission, and the halt is not among it.
   const pulled = new Set(['L3 trigger', 'L3 pull', 'L2 transition', 'L3 slot.release', 'L3 dispatch', 'L1 workspace.made', 'L1 dispatch.start', 'L1 dispatch.end']);
   pulled.add('L0 call.end');
@@ -6025,4 +6025,21 @@ test('Table C C12: a refused escalation comment at the unchanged head fails the 
   const [{ category, reason }, ...others] = escalationsOf(built, 96);
   assert.deepEqual({ category, reason, others }, { category: 'ambiguous', reason: unchangedReason(head), others: [] });
   await leftInCoding(built, 96, before);
+});
+
+// The break: a trial admits the merge first in pull order, which dispatches no role and so can
+// answer nothing, or takes the merge beside it.
+// proves R-SCHED-176
+test('a trial due while the card first in pull order answers merge admits the first card whose answer dispatches a role, and the merge waits', async () => {
+  const head = '8'.repeat(40);
+  const clock = manualClock(CLOCK_START);
+  const directory = stateOf();
+  seed(directory, 'hold-a.json', JSON.stringify({ reason: 'a usage limit', time: CLOCK_START - 3_600_000, run: 'r-earlier', limit: { provider: 'claude' } }));
+  const built = world({
+    cards: [cardIn(82, COLUMNS.owner), readyCard(95)], concurrency: 1, directory, clock,
+    forge: { pullRequests: [{ number: 182, head: 'rigger-82', sha: head, mergeable: 'mergeable', comments: [markerComment({ card: 82, pull: 182, head, body: PASSING, role: 'owner' })] }] },
+  });
+  await settling(built, settledOf(built.loop.pull()));
+  assert.deepEqual(built.l3Events().filter(({ event }) => event === 'pull').map(({ card, trial }) => ({ card, trial })), [{ card: 95, trial: true }]);
+  assert.deepEqual(built.l3Events().filter(({ event }) => event === 'merge.end'), [], 'the merge waits');
 });

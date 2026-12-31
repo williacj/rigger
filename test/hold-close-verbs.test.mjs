@@ -89,7 +89,7 @@ async function checkBoth(observations) {
   if (failures.length) assert.fail(failures.join('\n'));
 }
 
-// proves R-FAIL-8, R-SCHED-7, R-SCHED-20, R-SCHED-22, R-SCHED-23
+// proves R-FAIL-8, R-SCHED-7, R-SCHED-20, R-SCHED-22, R-SCHED-175
 test('rigger run in a later invocation after a hold claims nothing, prints closerLine\'s text for the hold\'s closer, and exits 0', async (t) => {
   const here = consumer(t);
   const first = here.verb('run');
@@ -377,7 +377,7 @@ const statusIssue = (number, id) => ({ number, title: 'Rigger closed admission',
 // Host reason: wiring; real-bin output joins actual filesystem closers with native gh read failures.
 // Rigger decision: test/hold-notice-loop.test.mjs — a no-clock failed closed pull keeps both closers and their failed notices beside the original trigger refusal.
 // Notice wording is covered by test/hold-notice-verb.test.mjs; this test arms no timer.
-// proves R-SCHED-23
+// proves R-SCHED-175
 test('no-clock run prints each closed-admission closer and its failed notice exactly once', (t) => {
   const here = statusConsumer(t, { closers: ['hold-a1-issue-7.json', 'hold-b2-issue-9.json'], issues: [statusIssue(7, 'a1'), statusIssue(9, 'b2')], refuseState: true });
   const ran = here.verb('run');
@@ -397,7 +397,7 @@ test('no-clock run prints each closed-admission closer and its failed notice exa
 // Host reason: wiring; the in-process verb reads an actual consumer repository and filesystem closer.
 // Rigger decision: test/hold-notice-verb.test.mjs — for a step that failed, the notice line of rigger once and of rigger run says the notice failed to take it, and why.
 // Shared printable escaping is covered by test/resume-removed-printable.test.mjs; this test arms no timer.
-// proves R-SCHED-23
+// proves R-SCHED-175
 test('no-clock run renders a failed notice containing line feed and terminal control through noticeLine', async (t) => {
   const here = statusConsumer(t, { closers: ['hold-a1-issue-7.json'], issues: [statusIssue(7, 'a1')] });
   const ran = await runVerb({ target: here.target, send: (_command, args) => {
@@ -414,7 +414,7 @@ test('no-clock run renders a failed notice containing line feed and terminal con
   assert.doesNotMatch(ran.text, /[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/);
 });
 
-// proves R-SCHED-172, R-SCHED-23
+// proves R-SCHED-174, R-SCHED-175
 test('rigger run, once the status issue a hold\'s closer names is closed by a person, removes that closer, records the issue\'s close as what reopened admission, and claims again', (t) => {
   const here = statusConsumer(t, { closers: ['hold-a1-issue-7.json'], issues: [statusIssue(7, 'a1')] });
   const closed = here.gh('api', `repos/${REPO}/issues/7`, '-X', 'PATCH', '-f', 'state=closed');
@@ -448,7 +448,7 @@ test('rigger resume over hold closers naming issues, beside another open issue c
   }
 });
 
-// proves R-SCHED-23
+// proves R-SCHED-175
 test('rigger once and rigger run, where the state of the issue a hold\'s closer names cannot be read, claim nothing, name the issue in their output and the event, and exit non-zero', (t) => {
   for (const name of ['once', 'run']) {
     const here = statusConsumer(t, { closers: ['hold-a1-issue-7.json'], issues: [statusIssue(7, 'a1')], refuseState: true });
@@ -517,7 +517,7 @@ function unprintable() {
   return rows;
 }
 
-// proves R-SCHED-23
+// proves R-SCHED-175
 test('rigger resume, wherever the config fails after the closers are removed and before L2 is reached, exits non-zero naming each closer removed, that no status issue was closed, and why, and makes no forge write', async (t) => {
   for (const [what, [text, why]] of Object.entries(FAILING_CONFIGS)) {
     const here = statusConsumer(t, { closers: ['hold-a1-issue-7.json', 'owner-o4.json'], issues: [statusIssue(7, 'a1')] });
@@ -541,7 +541,7 @@ test('rigger resume, wherever the config fails after the closers are removed and
 // Rigger decision: test/hold-notice-loop.test.mjs — an actual later read Error stays original beside the earlier made opening and its refused record.
 // The companion proves reopening and retention of both failures; this case connects that
 // result to the native gh process and the once report and exit status.
-// proves R-SCHED-23
+// proves R-SCHED-175
 test('rigger once, after a made closer opening whose admission.open record was refused, reports a plain board Error and exits non-zero', async (t) => {
   // The architect's round-7 B2 probe on #1079, through the real `once` in process, for each Error
   // whose message no template can print, and a plain one as the control.
@@ -610,7 +610,7 @@ test('rigger once refuses a config board accessor before closer work, whose body
   assert.match(outcome.answer.text, /holds an accessor at `default\.board`/);
 });
 
-// proves R-SCHED-23
+// proves R-SCHED-175
 test('rigger once, over an admission directory of 101 malformed entries, names every one of them and exits non-zero', async (t) => {
   // The reviewer's round-9 probe on #1079, through the real `once`.
   const here = statusConsumer(t, { closers: [], issues: [] });
@@ -664,7 +664,7 @@ for (const [what, thrown] of [
   });
 }
 
-// proves R-SCHED-23
+// proves R-SCHED-175
 test('rigger run over a status issue whose close lies past the first page of its timeline, after 100 comments, removes the closer, and the fake serves every entry', async (t) => {
   // The architect's round-10 probe on #1079: the fake forge serves every page it says it has.
   const issue = { ...statusIssue(7, 'a1'), comments: Array.from({ length: 100 }, (_, at) => ({ body: `Earlier notice ${at}`, createdAt: '2026-10-01T00:00:00Z' })) };
@@ -719,7 +719,7 @@ for (const [verb, what, thrown] of [
   });
 }
 
-// proves R-SCHED-23
+// proves R-SCHED-175
 test('rigger once and rigger run print a state read refused with terminal controls in what gh said with each control written as its escape', (t) => {
   // Round 12 on #1079 (U109 rule 4): the verb that prints outside text makes it printable.
   for (const name of ['once', 'run']) {
@@ -823,7 +823,7 @@ const relayNoticeIn = (failure) => failure?.notice ?? (failure?.errors ?? []).ma
 const relayMessages = (failure) => failure === undefined ? [] : [failure.message, ...(failure.errors ?? []).flatMap(relayMessages), ...(failure.cause === undefined ? [] : relayMessages(failure.cause))];
 
 // Boundary rule 4 diagnostics: original M/U identity is separate from R-RECORD-9 event
-// reporting and R-SCHED-23 reopening; each actual action and report is also checked below.
+// reporting and R-SCHED-175 reopening; each actual action and report is also checked below.
 for (const write of ['postIssueComment', 'addIssue', 'moveItem']) for (const carrier of ['closed-pull', 'run', 'resume', 'later-read']) {
   // Host reason: wiring.
   // Rigger decision: test/hold-notice-loop.test.mjs — controlled notice carriers retain made actions and refused events.

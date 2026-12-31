@@ -167,7 +167,7 @@ const CARDS = () => [1, 2].map((number) => ({ number, title: `Card ${number}`, b
 /** L2's column changes over the in-memory forge `world`, whose notice function L3 is handed. */
 const changesOver = (world, sink) => columnChanges({ config, sink, items: world.items, reads: world.reads, repositoryWrites: world.writes, board: world.board });
 
-// proves R-SCHED-7, R-SCHED-20, R-SCHED-23
+// proves R-SCHED-7, R-SCHED-20, R-SCHED-175
 test('a hold with no status issue open has L2 open one through its column changes, and L3 renames the closer to name it; admission stays closed', async () => {
   const world = forge({ issues: [{ number: 3, title: 'Card', body: '', labels: ['type:change'] }] });
   const handed = handles();
@@ -352,7 +352,7 @@ test('a pull request, or a deleted issue, numbered between k and the notice is p
   assert.deepEqual(namesIn(handed.state), ['hold-a1-issue-5.json']);
 });
 
-// proves R-SCHED-20, R-SCHED-23, R-SCHED-25
+// proves R-SCHED-20, R-SCHED-175, R-SCHED-25
 test('Rigger\'s notice open for an earlier hold, then a second card\'s hold: L2 reads that issue by the number its closer names, and comments naming the second card', async () => {
   const world = forge({ issues: [...CARDS(), noticeIssue(3, 'z9')] });
   // The earlier hold's closer names issue #3, linked while this card's attempts run.
@@ -368,7 +368,7 @@ test('Rigger\'s notice open for an earlier hold, then a second card\'s hold: L2 
   assert.equal(namesIn(handed.state).filter((name) => /-issue-3\.json$/.test(name)).length, 2);
 });
 
-// proves R-SCHED-23
+// proves R-SCHED-175
 test('the owner\'s pause, then a card\'s hold: an issue is opened naming that card', async () => {
   const world = forge({ issues: CARDS() });
   const handed = handles({ workspace: async () => { seed(handed.state, 'owner-o1.json'); throw new Error('no workspace here'); } });
@@ -381,7 +381,7 @@ test('the owner\'s pause, then a card\'s hold: an issue is opened naming that ca
   assert.match(namesIn(handed.state).join(), /^hold-[0-9a-f]+-issue-3\.json,owner-o1\.json$/);
 });
 
-// proves R-SCHED-23, R-SCHED-25
+// proves R-SCHED-175, R-SCHED-25
 test('Rigger\'s notice left open after its state directory was lost: a later hold comments on that stale issue, naming the new card, and opens none', async () => {
   const world = forge({ issues: [...CARDS(), noticeIssue(3, 'z9')] });
   const handed = handles();
@@ -491,7 +491,7 @@ function followingNotice(answers) {
   return Object.assign(notice, { calls });
 }
 
-// proves R-SCHED-23
+// proves R-SCHED-175
 test('at each trigger L3 reads each issue a hold\'s closer names once, through board.readIssueState, whatever number of closers name it, and hands L2\'s notice each closer\'s hold with the state it read', async () => {
   const { board, asked } = stateBoard([], { 12: 'open', 14: 'closed' });
   const notice = followingNotice({ 12: { issue: 12 }, 14: { issue: 14 } });
@@ -511,7 +511,7 @@ test('at each trigger L3 reads each issue a hold\'s closer names once, through b
   ]);
 });
 
-// proves R-SCHED-172, R-SCHED-23
+// proves R-SCHED-174, R-SCHED-175
 test('where L2 answers that the notice closed for a hold, L3 removes that hold\'s closer, the event naming the issue\'s close as what reopened admission, and the same trigger then claims', async () => {
   const { board } = stateBoard([1], { 12: 'closed' });
   const notice = followingNotice({ 12: { issue: 12, closed: true } });
@@ -527,7 +527,7 @@ test('where L2 answers that the notice closed for a hold, L3 removes that hold\'
   assert.ok(!namesIn(handed.state).includes('hold-a1-issue-12.json'));
 });
 
-// proves R-SCHED-23
+// proves R-SCHED-175
 test('a closed notice removes only that hold\'s closer: the owner\'s pause, before or after the hold, stays, and admission stays closed', async () => {
   for (const names of [['hold-a1-issue-12.json', 'owner-o4.json'], ['owner-o4.json', 'hold-a1-issue-12.json']]) {
     const { board } = stateBoard([1], { 12: 'closed' });
@@ -542,7 +542,7 @@ test('a closed notice removes only that hold\'s closer: the owner\'s pause, befo
   }
 });
 
-// proves R-SCHED-23
+// proves R-SCHED-175
 test('an issue whose state read is refused or times out is unreadable: L3 hands L2 nothing for it, claims nothing, records notice.failed naming the issue, answers it, and reads again at the next trigger', async () => {
   const { board, asked } = stateBoard([1], { 12: new Error('gh: readIssueState timed out after 30000 ms') });
   const notice = followingNotice({});
@@ -564,7 +564,7 @@ test('an issue whose state read is refused or times out is unreadable: L3 hands 
   assert.ok(!readEvents(handed.state).some(({ event }) => event === 'pull'));
 });
 
-// proves R-SCHED-23
+// proves R-SCHED-175
 test('with no closer, a status issue a person reopened changes nothing: L3 reads no issue\'s state and makes no notice call', async () => {
   const { board, asked } = stateBoard([], { 12: 'open' });
   const notice = followingNotice({});
@@ -576,7 +576,7 @@ test('with no closer, a status issue a person reopened changes nothing: L3 reads
   assert.deepEqual(notice.calls, []);
 });
 
-// proves R-SCHED-23
+// proves R-SCHED-175
 test('through L2\'s column changes, an issue no longer the notice has L2 open another and L3 rename the closer to it, and a close after the notice reached it removes the closer', async () => {
   const STATUS = 'rigger:status';
   // #3 carried the label and lost it, then was closed; #5 is the notice, closed while labelled.
@@ -601,7 +601,7 @@ test('through L2\'s column changes, an issue no longer the notice has L2 open an
   assert.deepEqual(readEvents(handed.state).filter(({ event }) => event === 'admission.open').map(({ name, by, issue }) => ({ name, by, issue })), [{ name: 'hold-b2-issue-5.json', by: 'issue', issue: 5 }]);
 });
 
-// proves R-SCHED-23
+// proves R-SCHED-175
 test('a close made while the issue carried the label, then the label removed, still counts for a closer that had not yet attached the issue: the scan attaches it, and the next trigger removes the closer', async () => {
   const STATUS = 'rigger:status';
   const at = '2026-10-01T00:00:00Z';
@@ -630,7 +630,7 @@ test('a close made while the issue carried the label, then the label removed, st
   assert.equal(world.calls.filter(([name]) => name === 'openIssue').length, 0);
 });
 
-// proves R-SCHED-23
+// proves R-SCHED-175
 test('a state read stays bound to the issue it was read for: where another process renames the closer to a replacement meanwhile, the pull hands L2 nothing, and the replacement\'s close then reopens admission', async () => {
   // The architect's round-1 probe on #1079: a pull reads #12 as deleted, and by then the closer names #14,
   // which a person then closes; the pull must not follow #14 with #12's state.
@@ -663,7 +663,7 @@ test('a state read stays bound to the issue it was read for: where another proce
   assert.deepEqual(asked, [12, 14]);
 });
 
-// proves R-SCHED-23
+// proves R-SCHED-175
 test('where the sink refuses the admission.open event of an issue close that removed the last closer, the closer stays removed and the pull rejects naming the refused event', async () => {
   // The architect's round-1 event probe on #1079.
   const { board } = stateBoard([], { 12: 'closed' });
@@ -697,7 +697,7 @@ test('where the sink refuses the admission.open event of an issue close that rem
   assert.match(messages(outcome.error).join('; '), /hold-a1-issue-12\.json, and the sink refused its admission\.open event: the stream refused admission\.open/);
 });
 
-// proves R-SCHED-23
+// proves R-SCHED-175
 test('a notice step the forge made whose record the sink refused, on a closer naming an issue, reaches the pull\'s notices with its made mark and unrecorded events, and the closer stays', async () => {
   const failed = { step: 'comment on issue #12', cause: 'the sink refused 1 L0 event', made: { answer: { id: 1 } }, unrecorded: [{ event: 'call.end' }] };
   const { board } = stateBoard([], { 12: 'open' });
@@ -710,7 +710,7 @@ test('a notice step the forge made whose record the sink refused, on a closer na
   assert.deepEqual(namesIn(handed.state), ['hold-a1-issue-12.json']);
 });
 
-// proves R-SCHED-23
+// proves R-SCHED-175
 test('a rename made on a closer naming an issue whose admission.rename event the sink refused keeps the closer under its new name, hands L2 the refusal, which names the change as made, and L3 reports the refusal itself', async () => {
   const { board } = stateBoard([], { 12: 'none' });
   const handed = handles({ cards: [], board });
@@ -765,7 +765,7 @@ function refusingEvents(handed, events) {
   return refused;
 }
 
-// proves R-SCHED-23
+// proves R-SCHED-175
 test('a closer rename made on the follow path whose admission.rename record was refused stays reported when L2\'s notice.failed record is refused too', async () => {
   // The architect's round-3 B1 probe on #1079.
   const world = forge({ issues: [{ number: 20, title: 'Rigger closed admission', body: 'Hold: `z9`', author: 'rigger-bot', labels: ['rigger:status'], comments: [] }] });
@@ -785,7 +785,7 @@ test('a closer rename made on the follow path whose admission.rename record was 
   assert.match(reported, /EIO while recording notice\.failed/);
 });
 
-// proves R-SCHED-23
+// proves R-SCHED-175
 test('a closer opening made on the follow path whose admission.open record was refused stays reported when a later read of the trigger fails', async () => {
   // The architect's round-3 B2 probe on #1079, and the same for each later read of the trigger:
   // the columns, the priority read, L2's facts call, and an admission read that cannot be read.
@@ -812,7 +812,7 @@ test('a closer opening made on the follow path whose admission.open record was r
   }
 });
 
-// proves R-SCHED-23
+// proves R-SCHED-175
 test('a notice write the forge made whose record was refused stays reported when a concurrent resume opens admission while the write is in flight', async () => {
   // The reviewer's round-3 B1 interleaving on #1079: L2 comments on #12, whose notice never
   // reached it; during that write `resume` removes the closer; the write is made and its call.end
@@ -839,7 +839,7 @@ test('a notice write the forge made whose record was refused stays reported when
   assert.match(messagesOf(outcome.error).join('; '), /hold a1.*comment on issue #12.*call\.end/, JSON.stringify(outcome.value ?? null));
 });
 
-// proves R-SCHED-23
+// proves R-SCHED-175
 test('an unreadable state read whose notice.failed record is refused stays reported, beside an earlier made opening on the same trigger', async () => {
   const { board } = stateBoard([], { 12: 'closed', 14: new Error('gh: HTTP 502') });
   const handed = handles({ cards: [], board, notice: followingNotice({ 12: { issue: 12, closed: true } }) });
@@ -886,7 +886,7 @@ for (const write of ['postIssueComment', 'addIssue', 'moveItem']) {
   });
 }
 
-// proves R-SCHED-23
+// proves R-SCHED-175
 test('loop.run reports a made closer rename on the follow path whose admission.rename record was refused', async () => {
   const world = forge({ issues: [{ number: 20, title: 'Rigger closed admission', body: 'Hold: `z9`', author: 'rigger-bot', labels: ['rigger:status'], comments: [] }] });
   const { board } = stateBoard([], { 12: 'none' });
@@ -916,7 +916,7 @@ const readable = (error, seen = new Set()) => {
   return (error.errors ?? []).every((each) => readable(each, seen)) && (error.cause === undefined || readable(error.cause, seen));
 };
 
-// proves R-SCHED-23
+// proves R-SCHED-175
 test('a state read rejecting with an ordinary Error keeps the closer, calls no notice, and names the issue in notice.failed', async () => {
   // The reviewer's and the architect's round-7 B1 probe on #1079, over every hostile value.
   const STATUS = 'rigger:status';
@@ -941,7 +941,7 @@ test('a state read rejecting with an ordinary Error keeps the closer, calls no n
   }
 });
 
-// proves R-SCHED-23
+// proves R-SCHED-175
 test('an actual later read Error stays original beside the earlier made opening and its refused record', async (t) => {
   // The reviewer's and the architect's round-7 B2 probe on #1079, over every hostile value.
   for (const what of ['actual later readColumns refusal']) {
@@ -1062,7 +1062,7 @@ for (const [what, value] of Object.entries(HOSTILE())) {
 
 
 
-// proves R-SCHED-23
+// proves R-SCHED-175
 test('two concurrent pulls over one closed notice make one opening and report no failure', async () => {
   let calls = 0;
   const { board } = stateBoard([], { 12: 'closed' });
@@ -1095,7 +1095,7 @@ const onceReads = (failure) => {
 
 
 
-// proves R-SCHED-23
+// proves R-SCHED-175
 test('a refused opening record stays reported beside another closer\'s normal notice failure, on the follow path and on the trigger\'s', async () => {
   for (const [what, other, id] of [['naming an issue', 'hold-b2-issue-13.json', 'b2'], ['naming none', 'hold-c3.json', 'c3']]) {
     const { board } = stateBoard([], { 12: 'closed', 13: 'open' });
@@ -1120,7 +1120,7 @@ test('a refused opening record stays reported beside another closer\'s normal no
 
 
 // The judges' round-9 probes on #1079: no reportable entry is ever dropped, however many there are.
-// proves R-SCHED-23
+// proves R-SCHED-175
 test('a made notice comment with 101 refused records names every one of them, its final call.end among them', async () => {
   const world = forge({ issues: [{ number: 12, title: 'Rigger closed admission', body: 'Hold: `z9`', author: 'rigger-bot', labels: ['rigger:status'], comments: [] }] });
   const { board } = stateBoard([], { 12: 'open' });
@@ -1141,7 +1141,7 @@ test('a made notice comment with 101 refused records names every one of them, it
   assert.match(noticeLine('once', pulled.notices[0].id, pulled.notices[0]), /call\.end/);
 });
 
-// proves R-SCHED-23
+// proves R-SCHED-175
 test('a made notice comment retains its parsed JSON answer and refused records through the real write-side contract', async () => {
   const world = forge({ issues: [{ number: 12, title: 'Rigger closed admission', body: 'Hold: `z9`', author: 'rigger-bot', labels: ['rigger:status'], comments: [] }] });
   const { board } = stateBoard([], { 12: 'open' });
@@ -1177,7 +1177,7 @@ test('a made notice comment retains its parsed JSON answer and refused records t
   assert.match(noticeLine('once', notice.id, notice), /made its step to comment on issue #12, but the sink refused its record, so these events went unrecorded: survivor\.killed/);
 });
 
-// proves R-SCHED-23
+// proves R-SCHED-175
 test('an admission directory of 101 malformed entries is refused naming every one of them, the 101st among them, as once reads it', async () => {
   const { board } = stateBoard([], {});
   const handed = handles({ cards: [], board });
@@ -1191,7 +1191,7 @@ test('an admission directory of 101 malformed entries is refused naming every on
   for (const name of before) assert.ok(said.includes(name), `${name} is not named`);
 });
 
-// proves R-SCHED-23
+// proves R-SCHED-175
 test('a rejected read whose AggregateError holds 101 failures is handed on with every leaf, the 101st among them', async () => {
   const { board } = stateBoard([], {});
   const errors = [...Array.from({ length: 100 }, () => new Error('earlier read failed')), new Error('last-read-failure')];
@@ -1275,7 +1275,7 @@ for (const [what, closer, states] of [['a closer naming an issue, on the follow 
 // The pre-judge attack of round 14 on #1079 (D1, D2, D3, D5 and D6).
 
 
-// proves R-SCHED-23
+// proves R-SCHED-175
 test('a later read failing after a closed notice reopened admission reaches the caller as its original Error', async () => {
   const later = new Error('EIO columns');
   const { board } = stateBoard([], { 12: 'closed' });
@@ -1304,7 +1304,7 @@ test('a later read failing after a closed notice reopened admission reaches the 
 import { readSide as relayReadSide } from '../src/substrate/forge/read.mjs';
 
 // Boundary rule 4 infrastructure checks retain actual references. R-RECORD-9 describes
-// event reporting and R-SCHED-23 describes reopening; neither requires same-object identity.
+// event reporting and R-SCHED-175 describes reopening; neither requires same-object identity.
 for (const read of ['readColumns', 'facts']) for (const earlier of [false, true]) {
   test(`P1 actual ${read} error identity; earlier trigger refusal=${earlier}`, async (t) => {
     const world = relayWorld(t, { failRead: read, cards: read === 'facts' ? [relayCard(3, 'Ready')] : [] });
@@ -1442,7 +1442,7 @@ function relayWorld(t, { issues = [], cards = [], failRead, failIssue, timedOut 
 const relayIssue = (number, id, state = 'open') => ({ number, title: 'Rigger closed admission', body: `Hold: \`${id}\`\n`, labels: ['rigger:status'], state });
 
 // Identity remains an Architecture boundary diagnostic; reporting and removed files below
-// separately preserve the R-RECORD-9/R-SCHED-23 duties without borrowing their product claims.
+// separately preserve the R-RECORD-9/R-SCHED-175 duties without borrowing their product claims.
 for (const later of ['none', 'readColumns', 'readPriority', 'facts', 'admission']) {
   test(`P6 actual admission.open refusal followed by ${later}`, async (t) => withObservedAdmission(async (make, captures) => {
     const world = relayWorld(t, { issues: [relayIssue(12, 'a1', 'closed')], cards: later === 'facts' ? [relayCard(3, 'Ready')] : [], failRead: ['readColumns', 'readPriority', 'facts'].includes(later) ? later : undefined });
@@ -1546,7 +1546,7 @@ for (const timedOut of [false, true]) for (const refused of [false, true]) {
 }
 
 // Same-object relay/cutoff is infrastructure under boundary rule 4, not the reporting/reopen
-// claims of R-RECORD-9 or R-SCHED-23. Each path/cause oracle comes from its actual file name.
+// claims of R-RECORD-9 or R-SCHED-175. Each path/cause oracle comes from its actual file name.
 test('P13 actual admission.read dense 10005 entries retains original list and last name', async (t) => withObservedAdmission(async (make, captures) => {
   const world = relayWorld(t);
   fs.mkdirSync(join(world.state, 'admission'), { recursive: true });
@@ -1715,7 +1715,7 @@ function relayControlled({ refusedRelease = false } = {}) {
 }
 
 // D29 infrastructure companions use literal contract inputs. R-RECORD-9 concerns actual event
-// refusals; R-SCHED-23 concerns actual reopening, neither of which these carrier controls claim.
+// refusals; R-SCHED-175 concerns actual reopening, neither of which these carrier controls claim.
 test('controlled pull and run preserve settlement and sibling carriers', async () => {
   for (const verb of ['pull', 'run']) for (const failed of [false, true]) {
     const world = relayControlled({ refusedRelease: failed });

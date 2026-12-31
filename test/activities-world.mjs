@@ -113,7 +113,7 @@ export function activitiesWorld({ at, stage = 'ready', title = 'Add a verb', lab
  * The engine's queue of L2's notice calls, as `activities` is handed it: each hold's call is driven
  * to its end, each rename it asks for answered made, on the closer L3 hands it, with no other
  * closer's issue and `admission` as the admission record's path, as `notify` in
- * `src/scheduling/loop.mjs` drives it.
+ * `src/scheduling/loop.mjs` drives it; each reset's close of the status issues is made as it comes.
  */
 export const noticeQueue = (admission = '/state/admission') => ({
   hold: async ({ answer, closer, notice }) => {
@@ -122,4 +122,5 @@ export const noticeQueue = (admission = '/state/admission') => ({
     while (!step.done) step = await steps.next({ status: 'fulfilled' });
     return step.value;
   },
+  close: ({ issues, notice }) => notice(issues),
 });

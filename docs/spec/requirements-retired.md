@@ -121,6 +121,8 @@ Ids allocated here still count as allocated. The duplicate-id check reads both f
 | R-STATE-47 | A dispatch is running once its command has started. A dispatch running when a sign arises runs to its own end, whatever role or card it is for. A Rigger that finds a sign while running claims no card while a sign stands. It claims again from the first claim it would make once no sign stands. It ends its run once no dispatch it started still runs while a sign still stands. `### R-STATE-47 — Work beside a sign` bounds this. |  | 2026-12-29 | R-STATE-59 |
 | R-STATE-48 | While a sign under `R-STATE-46` stands in a run, Rigger reads again what it names at least once every 60 s while a dispatch Rigger started still runs, and once more before it ends the run. Where such a read shows processes alive of a dispatch whose command has returned, still the ones recorded, Rigger ends them. |  | 2026-12-29 |  |
 | R-STATE-49 | Rigger names each sign that arises while it runs in its output and in the event record as the sign arises, with what `R-STATE-37` requires for that sign's kind. It names the sign before any other dispatch running when the sign arose ends, and before the run ends. |  | 2026-12-29 |  |
+| R-SCHED-23 | Admission that Rigger closed reopens when the owner runs `rigger resume` while the admission record can be read, or when the status issue is closed. Any close of the issue but `resume`'s counts as the owner's under `R-SCHED-172`, whoever or whatever made it. Closing the issue never lifts the owner's own `rigger pause`: only `rigger resume` does. Admission reopens on nothing else, except that losing Rigger's state directory leaves it open. Its states are in `### R-SCHED-23 — The status issue and admission`. |  | 2026-12-30 | R-SCHED-175 |
+| R-SCHED-172 | The owner closes admission. Rigger closes it on a repeated infrastructure failure, and at a provider's usage limit as `R-FAIL-9` has it. Only the owner reopens it, and nothing else closes it. |  | 2026-12-30 | R-SCHED-174 |
 | R-WORK-46 | Rigger names each leftover it retains under `R-WORK-78`, with its card, its role and the row that retains it, in its output and in the event record at the end of the dispatch that left it. Except for one that the row retaining it leaves for a person, Rigger tries again to remove each such leftover before it next dispatches any role for that card. It also tries again before `R-WORK-35` or `R-WORK-56` removes the card's directories. |  | 2026-12-29 | R-WORK-87 |
 | R-WORK-77 | Once each dispatch of a card has ended, Rigger keeps no more under the worktree root for that card than what follows, however many dispatches the card has had. That is its workspace, one directory for each judge role and each escalation role dispatched for it, and the leftovers `### R-WORK-78 — A dispatch's scratch directory once it ends` retains. It is also the kept edits `R-WORK-73` keeps for the card. The directories on the path to each of them count among it. |  | 2026-12-29 |  |
 | R-WORK-79 | Where a card stops being worked in a way `### R-WORK-79 — A card's directories once it stops being worked` names, Rigger removes or retains, as that table states, each directory it made for the card that is still there. `R-WORK-80` says which it empties before that. Rigger keeps a retained one only until the event that table names. |  | 2026-12-29 | R-WORK-86 |
@@ -1267,6 +1269,33 @@ Each row is one piece of work other than the dispatch whose process is the sign.
 | a dispatch Rigger would start in a later run, where a sign still stands once the start has tried again to end each process a sign names | in: not started, since the start starts no work |
 | a dispatch Rigger would start in a later run, where the start has shown every sign gone | out: started as any dispatch is |
 | `rigger plan` while a sign stands | out: `plan` reads no process table, so it lists cards a start held by a sign will not pull |
+
+### R-SCHED-23 — The status issue and admission
+
+| What closed admission | The status issue | What follows | Scope |
+|---|---|---|---|
+| Rigger | open | admission stays closed | in |
+| Rigger | closed by the owner | admission reopens, and Rigger records the issue's close as what reopened it | in |
+| Rigger | closed by another account with write or triage access | admission reopens, as the owner's act | in |
+| Rigger | closed by a closing keyword in a merged pull request | admission reopens, as the owner's act | in |
+| Rigger | closed by a board workflow, such as "Auto-close issue" | admission reopens, as the owner's act | in |
+| Rigger | deleted, transferred to another repository, or never opened | admission stays closed, and Rigger opens another | in |
+| Rigger | unreadable, or its read timed out | admission stays closed; Rigger claims nothing, names the issue, and reads again at the next trigger | in |
+| Rigger | its opening refused, or timed out | admission stays closed; Rigger names the failure in its output and its event, and tries again at the next trigger | in |
+| Rigger | opened, and adding it to the board or setting its column refused | admission stays closed; Rigger names the failure, and places it again at the next trigger | in |
+| Rigger | the status label missing from the repository | — | out: these rows hold only where the repository has the status label, however it came to lack it |
+| Rigger, then the owner runs `rigger resume` | open | admission reopens, and Rigger closes the issue | in |
+| Rigger, then `rigger resume`, whose close of the issue is refused | open | admission reopens; `rigger resume` exits non-zero, naming the issue left open | in |
+| Rigger, then `rigger resume` while the admission record cannot be read | open | admission stays closed; `rigger resume` names the record and changes nothing, and the issue stays open | in |
+| Rigger, then the owner's `rigger pause` | open | admission stays closed until `rigger resume`; closing the issue alone reopens nothing | in |
+| the owner's `rigger pause`, then a card's second failure the same way | opened, naming that card | admission stays closed by the owner; closing the issue reopens nothing; `rigger resume` reopens it and closes the issue | in |
+| Rigger, then a second card's hold | open | admission stays closed; Rigger comments on the open issue, naming the second card | in |
+| Rigger, and Rigger's state directory then lost | open | admission is open; the issue is stale, and a later hold comments on it, naming the new card | in |
+| any, and an issue reopened by a person while admission is open | open | a reopened issue changes nothing while admission is open | in |
+| any, and the status label copied onto another issue by a person | open | that issue is never worked, and `rigger resume` closes it too | in |
+| the owner's `rigger pause` | none is opened | admission stays closed until `rigger resume` | in |
+| any, and a board workflow setting the issue's column after Rigger set Owner | — | — | out: the consumer's board setting |
+| any, and a notification beside the issue | — | — | out: optional, M6-11d |
 
 ### R-WORK-79 — A card's directories once it stops being worked
 

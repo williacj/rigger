@@ -9,7 +9,7 @@ ABOUTME: Requirement R-FAIL-9 of Rigger's requirement register, with any rows th
 Each of these rows of other requirements also covers admission closed under `R-FAIL-9`. The card it speaks of is then the one whose dispatch the provider stopped:
 
 - `R-SCHED-20` and `R-SCHED-25`, on the card whose failures closed admission;
-- `### R-SCHED-23 — The status issue and admission`, where a card's second failure follows the owner's `rigger pause`;
+- `### R-SCHED-175 — The status issue and admission`, where a card's second failure follows the owner's `rigger pause`;
 - `### R-WORK-86 — A card's directories once it stops being worked`, where a hold closed admission.
 
 `R-SCHED-22` does not cover it: the card goes on as its dispatch's settling has it.
@@ -23,4 +23,4 @@ Each of these rows of other requirements also covers admission closed under `R-F
 | any role's, ran past its time (`R-LOOP-15`) | anything | out: it is answered as any dispatch that ran past its time |
 | any role's | a usage status that refuses nothing | out: nothing stopped it |
 | any role's, exited non-zero | nothing Rigger recognises as a usage limit | out: it is answered as any other non-zero exit |
-| any role's, once the limit has reset | — | out: admission reopens only as `R-SCHED-23` has it |
+| any role's, once the limit has reset | — | out: admission reopens as `R-SCHED-175` and `R-SCHED-176` have it |

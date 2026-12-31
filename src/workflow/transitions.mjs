@@ -38,6 +38,17 @@ export function usageLimitAnswer(card, role, outcome) {
 }
 
 /**
+ * L2's answer whether `outcome`, how a dispatch settled, is evidence that its provider's usage limit
+ * has reset: `{ provider }` where it started, exited within its time and met no usage limit
+ * (`R-SCHED-178`), and otherwise nothing, since L1 reads no limit from a dispatch that never started
+ * or ran past its time.
+ */
+export function limitCleared(outcome) {
+  const result = outcome.status === 'fulfilled' ? outcome.value : outcome.reason?.result;
+  return result?.provider === undefined || result.timedOut || result.usageLimit !== undefined ? undefined : { provider: result.provider };
+}
+
+/**
  * Each change L2 makes to a card's column, by its cause, as the column keys it leaves and enters.
  * Only `created`, for a card L2 opens from a clock firing, enters `ready` in code.
  */
