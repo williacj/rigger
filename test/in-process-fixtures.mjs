@@ -8,7 +8,8 @@ import { seedRepositoryAt } from './fake-gh.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 import { clonedFromOrigin, gitIn } from './git-repository.mjs';
 import { fixedAnswer } from './stub-gh.mjs';
-import { codexProbeAct, codexProbeRecord, codexProbed, codexSessionRecord, isCodexProbe, standInAct, standInFindings, standInPush, standInRecord, standInReply } from './stub-claude.mjs';
+import { standInFindings, standInPush, standInRecord } from './stub-claude.mjs';
+import { codexProbeAct, codexProbeRecord, codexProbed, codexSessionRecord, isCodexProbe, standInAct, standInReply } from './fake-agent.mjs';
 
 export function fixedCommand(options) {
   const answer = fixedAnswer(options);
@@ -76,11 +77,11 @@ export function forgeStore(statePath) {
 const FINDINGS = { digest: 'd'.repeat(64), evidence: 'e'.repeat(64), dispatch: 'd-01234567-89ab-cdef-0123-456789abcdef' };
 
 /** The shared fake gh holding Review card 7's pull request 301, without an executable stand-in. */
-export function forgeWithDiff(diff) {
+export function forgeWithDiff(diff, facts = {}, origin = undefined) {
   const statePath = join(temporaryDirectory('rigger-diff-'), 'board.json');
-  writeFileSync(statePath, JSON.stringify({ repo: 'williacj/rigger', project: 6, model: {}, writes: [], sent: [] }));
+  writeFileSync(statePath, JSON.stringify({ repo: 'williacj/rigger', project: 6, model: {}, origin, writes: [], sent: [] }));
   seedRepositoryAt(statePath, { branches: ['rigger-7'], pullRequests: [
-    { number: 301, head: 'rigger-7', sha: 'a'.repeat(40), mergeBase: 'b'.repeat(40), diff },
+    { number: 301, head: 'rigger-7', sha: 'a'.repeat(40), mergeBase: 'b'.repeat(40), diff, ...facts },
   ] });
   const store = forgeStore(statePath);
   return { statePath, answer: store.answer, send: (command, args) => {
@@ -120,7 +121,7 @@ export async function runStandInActions(act, run, { store, now }) {
 }
 
 /** A logical stand-in agent: one instance's plan, runs and writes, and no process. */
-export function logicalAgent(plan, { store, now } = {}) {
+export function logicalAgent(plan, { store, now, keepAlive } = {}) {
   const runs = [];
   const wrote = new Set();
   const waiting = new Map();
@@ -140,7 +141,7 @@ export function logicalAgent(plan, { store, now } = {}) {
       const act = standInAct(plan, run);
       const output = [];
       const exits = [];
-      const reply = standInReply(act, { output: (text) => output.push(text), exit: (code) => exits.push(code) });
+      const reply = standInReply(act, { output: (text) => output.push(text), exit: (code) => exits.push(code), keepAlive });
       let open;
       let ready;
       const released = new Promise((resolve) => { open = resolve; });
@@ -174,6 +175,11 @@ export function logicalCodex(options, { clock } = {}) {
       const completed = new Promise((resolve) => { finish = resolve; });
       if (!isCodexProbe(args)) {
         runs.push(codexSessionRecord({ args, cwd, input, home, pid }));
+        // A session's text and exit, where its test sets them; the first finish is the one that counts.
+        if (options?.session !== undefined) {
+          output.push(options.session.print);
+          finish(options.session.exit);
+        }
         finish(0);
         return { completed, output: () => [...output] };
       }
@@ -327,6 +333,18 @@ export const FORGE_MANIFEST = {
        "body": "Issue reply",
        "createdAt": "2026-01-03T00:00:01Z"
       }
+     ],
+     "blockedBy": [
+      {
+       "number": 40,
+       "state": "OPEN"
+      },
+      {
+       "number": 41,
+       "state": "CLOSED",
+       "stateReason": "COMPLETED",
+       "closedAt": "2026-01-04T00:00:00Z"
+      }
      ]
     },
     {
@@ -444,6 +462,24 @@ export const FORGE_MANIFEST = {
     }
    },
    "environments": {
+    "gate": {
+     "can_admins_bypass": false,
+     "deployment_branch_policy": {
+      "protected_branches": false,
+      "custom_branch_policies": true
+     },
+     "branch_policies": [
+      {
+       "id": 31,
+       "name": "main",
+       "type": "branch"
+      }
+     ],
+     "variables": {
+      "GATE_APP_ID": "111"
+     },
+     "secrets": []
+    },
     "prod": {
      "can_admins_bypass": false,
      "deployment_branch_policy": {
@@ -491,6 +527,20 @@ export const FORGE_MANIFEST = {
   ]
  },
  "cases": [
+  {
+   "id": "F1-65",
+   "key": 65,
+   "args": [
+    "api",
+    "repos/example/widgets/issues/12/events?per_page=100&page=1",
+    "-X",
+    "GET"
+   ],
+   "status": 0,
+   "stdout": "[{\"event\":\"labeled\",\"actor\":{\"login\":\"rigger-fake\"},\"created_at\":\"2026-10-01T00:00:00Z\",\"label\":{\"name\":\"bug\"}},{\"event\":\"labeled\",\"actor\":{\"login\":\"rigger-fake\"},\"created_at\":\"2026-10-01T00:00:00Z\",\"label\":{\"name\":\"ui\"}}]",
+   "stderr": "",
+   "after": "unchanged"
+  },
   {
    "id": "F1-64",
    "key": 64,
@@ -561,6 +611,62 @@ export const FORGE_MANIFEST = {
    "after": "unchanged"
   },
   {
+   "id": "F1-66",
+   "key": 66,
+   "args": [
+    "api",
+    "repos/example/widgets/rulesets?includes_parents=false&per_page=100&page=1",
+    "-X",
+    "GET"
+   ],
+   "status": 0,
+   "stdout": "[]",
+   "stderr": "",
+   "after": "unchanged"
+  },
+  {
+   "id": "F1-67",
+   "key": 67,
+   "args": [
+    "api",
+    "repos/example/widgets/rulesets/1",
+    "-X",
+    "GET"
+   ],
+   "status": 1,
+   "stdout": "{\"message\":\"Not Found\",\"documentation_url\":\"https://docs.github.com/rest/repos/rules#get-a-repository-ruleset\",\"status\":\"404\"}",
+   "stderr": "gh: Not Found (HTTP 404)\n",
+   "after": "unchanged"
+  },
+  {
+   "id": "F1-68",
+   "key": 68,
+   "args": [
+    "api",
+    "graphql",
+    "-f",
+    "query=query { repository(owner: \"example\", name: \"widgets\") { issue(number: 12) { blockedBy(first: 1) { pageInfo { hasNextPage endCursor } nodes { number state stateReason closedAt repository { nameWithOwner } } } } } }"
+   ],
+   "status": 0,
+   "stdout": "{\"data\":{\"repository\":{\"issue\":{\"blockedBy\":{\"pageInfo\":{\"hasNextPage\":true,\"endCursor\":\"1\"},\"nodes\":[{\"number\":40,\"state\":\"OPEN\",\"stateReason\":null,\"closedAt\":null,\"repository\":{\"nameWithOwner\":\"example/widgets\"}}]}}}}}\n",
+   "stderr": "",
+   "after": "unchanged"
+  },
+  {
+   "id": "F1-69",
+   "key": 69,
+   "args": [
+    "api",
+    "graphql",
+    "-f",
+    "query=query { repository(owner: \"example\", name: \"widgets\") { issue(number: 12) { blockedBy(first: 1, after: \"1\") { pageInfo { hasNextPage endCursor } nodes { number state stateReason closedAt repository { nameWithOwner } } } } } }"
+   ],
+   "status": 0,
+   "stdout": "{\"data\":{\"repository\":{\"issue\":{\"blockedBy\":{\"pageInfo\":{\"hasNextPage\":false,\"endCursor\":\"2\"},\"nodes\":[{\"number\":41,\"state\":\"CLOSED\",\"stateReason\":\"COMPLETED\",\"closedAt\":\"2026-01-04T00:00:00Z\",\"repository\":{\"nameWithOwner\":\"example/widgets\"}}]}}}}}\n",
+   "stderr": "",
+   "after": "unchanged"
+  },
+  {
    "id": "F1-60",
    "key": 60,
    "args": [
@@ -621,6 +727,415 @@ export const FORGE_MANIFEST = {
    ],
    "status": 1,
    "stdout": "{\"message\":\"Not Found\",\"documentation_url\":\"https://docs.github.com/rest/actions/policies#get-a-repository-actions-policy\",\"status\":\"404\"}",
+   "stderr": "gh: Not Found (HTTP 404)\n",
+   "after": "unchanged"
+  },
+  {
+   "id": "F1-68",
+   "key": 68,
+   "args": [
+    "api",
+    "repos/example/widgets/environments/staging",
+    "-X",
+    "PUT",
+    "--input",
+    "-"
+   ],
+   "context": {
+    "input": "{\"can_admins_bypass\":false,\"deployment_branch_policy\":{\"protected_branches\":false,\"custom_branch_policies\":true}}"
+   },
+   "status": 0,
+   "stdout": "{\"name\":\"staging\",\"can_admins_bypass\":false,\"deployment_branch_policy\":{\"protected_branches\":false,\"custom_branch_policies\":true}}",
+   "stderr": "",
+   "after": {
+    "paths": [
+     {
+      "path": [
+       "repository",
+       "environments",
+       "staging"
+      ],
+      "equals": {
+       "branch_policies": [],
+       "can_admins_bypass": false,
+       "deployment_branch_policy": {
+        "protected_branches": false,
+        "custom_branch_policies": true
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "F1-69",
+   "key": 69,
+   "args": [
+    "api",
+    "repos/example/widgets/environments/gate/deployment-branch-policies",
+    "-X",
+    "POST",
+    "--input",
+    "-"
+   ],
+   "context": {
+    "input": "{\"name\":\"release\",\"type\":\"branch\"}"
+   },
+   "status": 0,
+   "stdout": "{\"id\":9001,\"node_id\":\"MDE2OkdhdGVCcmFuY2hQb2xpY3k=\",\"name\":\"release\",\"type\":\"branch\"}",
+   "stderr": "",
+   "after": {
+    "paths": [
+     {
+      "path": [
+       "repository",
+       "environments",
+       "gate",
+       "branch_policies"
+      ],
+      "equals": [
+       {
+        "id": 31,
+        "name": "main",
+        "type": "branch"
+       },
+       {
+        "id": 9001,
+        "node_id": "MDE2OkdhdGVCcmFuY2hQb2xpY3k=",
+        "name": "release",
+        "type": "branch"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": "F1-70",
+   "key": 70,
+   "args": [
+    "api",
+    "repos/example/widgets/environments/gate/deployment-branch-policies/31",
+    "-X",
+    "DELETE"
+   ],
+   "status": 0,
+   "stdout": "",
+   "stderr": "",
+   "after": {
+    "paths": [
+     {
+      "path": [
+       "repository",
+       "environments",
+       "gate",
+       "branch_policies"
+      ],
+      "equals": []
+     }
+    ]
+   }
+  },
+  {
+   "id": "F3-70a",
+   "key": 70,
+   "args": [
+    "api",
+    "repos/example/widgets/environments/gate/deployment-branch-policies/32",
+    "-X",
+    "DELETE"
+   ],
+   "status": 1,
+   "stdout": "{\"message\":\"Not Found\",\"documentation_url\":\"https://docs.github.com/rest/deployments/branch-policies\",\"status\":\"404\"}",
+   "stderr": "gh: Not Found (HTTP 404)\n",
+   "after": "unchanged"
+  },
+  {
+   "id": "F1-71",
+   "key": 71,
+   "args": [
+    "api",
+    "repos/example/widgets/environments/gate/variables",
+    "-X",
+    "POST",
+    "--input",
+    "-"
+   ],
+   "context": {
+    "input": "{\"name\":\"OTHER\",\"value\":\"7\"}"
+   },
+   "status": 0,
+   "stdout": "{}",
+   "stderr": "",
+   "after": {
+    "paths": [
+     {
+      "path": [
+       "repository",
+       "environments",
+       "gate",
+       "variables"
+      ],
+      "equals": {
+       "GATE_APP_ID": "111",
+       "OTHER": "7"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "F1-72",
+   "key": 72,
+   "args": [
+    "api",
+    "repos/example/widgets/environments/gate/variables/GATE_APP_ID",
+    "-X",
+    "PATCH",
+    "--input",
+    "-"
+   ],
+   "context": {
+    "input": "{\"name\":\"GATE_APP_ID\",\"value\":\"222\"}"
+   },
+   "status": 0,
+   "stdout": "",
+   "stderr": "",
+   "after": {
+    "paths": [
+     {
+      "path": [
+       "repository",
+       "environments",
+       "gate",
+       "variables"
+      ],
+      "equals": {
+       "GATE_APP_ID": "222"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "F1-73",
+   "key": 73,
+   "args": [
+    "secret",
+    "set",
+    "GATE_APP_PRIVATE_KEY",
+    "--env",
+    "gate",
+    "--repo",
+    "example/widgets"
+   ],
+   "context": {
+    "input": "key text\n"
+   },
+   "status": 0,
+   "stdout": "",
+   "stderr": "",
+   "after": {
+    "paths": [
+     {
+      "path": [
+       "repository",
+       "environments",
+       "gate",
+       "secrets"
+      ],
+      "equals": [
+       "GATE_APP_PRIVATE_KEY"
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": "F3-73a",
+   "key": 73,
+   "args": [
+    "secret",
+    "set",
+    "GATE_APP_PRIVATE_KEY",
+    "--env",
+    "absent",
+    "--repo",
+    "example/widgets"
+   ],
+   "context": {
+    "input": "key text\n"
+   },
+   "status": 1,
+   "stdout": "",
+   "stderr": "failed to fetch public key: HTTP 404: Not Found (https://api.github.com/repos/example/widgets/environments/absent/secrets/public-key)\n",
+   "after": "unchanged"
+  },
+  {
+   "id": "F1-74",
+   "key": 74,
+   "args": [
+    "api",
+    "repos/example/widgets/rulesets",
+    "-X",
+    "POST",
+    "--input",
+    "-"
+   ],
+   "context": {
+    "input": "{\"name\":\"rigger gate\",\"target\":\"branch\",\"enforcement\":\"active\",\"conditions\":{\"ref_name\":{\"include\":[\"~DEFAULT_BRANCH\"],\"exclude\":[]}},\"rules\":[]}"
+   },
+   "status": 0,
+   "stdout": "{\"id\":9001,\"source_type\":\"Repository\",\"source\":\"example/widgets\",\"name\":\"rigger gate\",\"target\":\"branch\",\"enforcement\":\"active\",\"conditions\":{\"ref_name\":{\"include\":[\"~DEFAULT_BRANCH\"],\"exclude\":[]}},\"rules\":[]}",
+   "stderr": "",
+   "after": {
+    "paths": [
+     {
+      "path": [
+       "repository",
+       "rulesets"
+      ],
+      "equals": [
+       {
+        "id": 9001,
+        "source_type": "Repository",
+        "source": "example/widgets",
+        "name": "rigger gate",
+        "target": "branch",
+        "enforcement": "active",
+        "conditions": {
+         "ref_name": {
+          "include": [
+           "~DEFAULT_BRANCH"
+          ],
+          "exclude": []
+         }
+        },
+        "rules": []
+       }
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "id": "F3-75a",
+   "key": 75,
+   "args": [
+    "api",
+    "repos/example/widgets/rulesets/1",
+    "-X",
+    "PUT",
+    "--input",
+    "-"
+   ],
+   "context": {
+    "input": "{\"name\":\"rigger gate\",\"target\":\"branch\",\"enforcement\":\"active\",\"conditions\":{\"ref_name\":{\"include\":[\"~DEFAULT_BRANCH\"],\"exclude\":[]}},\"rules\":[]}"
+   },
+   "status": 1,
+   "stdout": "{\"message\":\"Not Found\",\"documentation_url\":\"https://docs.github.com/rest/repos/rules#update-a-repository-ruleset\",\"status\":\"404\"}",
+   "stderr": "gh: Not Found (HTTP 404)\n",
+   "after": "unchanged"
+  },
+  {
+   "id": "F1-76",
+   "key": 76,
+   "args": [
+    "api",
+    "repos/example/widgets/actions/policies",
+    "-X",
+    "POST",
+    "-H",
+    "X-GitHub-Api-Version: 2026-03-10",
+    "--input",
+    "-"
+   ],
+   "context": {
+    "input": "{\"name\":\"p\",\"enforcement\":\"disabled\"}"
+   },
+   "status": 0,
+   "stdout": "{\"id\":9001,\"target\":\"actions\",\"source_type\":\"Repository\",\"source\":\"example/widgets\",\"name\":\"p\",\"enforcement\":\"disabled\"}",
+   "stderr": "",
+   "after": {
+    "paths": [
+     {
+      "path": [
+       "repository",
+       "policies",
+       1
+      ],
+      "equals": {
+       "id": 9001,
+       "target": "actions",
+       "source_type": "Repository",
+       "source": "example/widgets",
+       "name": "p",
+       "enforcement": "disabled"
+      }
+     },
+     {
+      "path": [
+       "repository",
+       "policies",
+       0,
+       "id"
+      ],
+      "equals": 12504
+     }
+    ]
+   }
+  },
+  {
+   "id": "F1-77",
+   "key": 77,
+   "args": [
+    "api",
+    "repos/example/widgets/actions/policies/12504",
+    "-X",
+    "PUT",
+    "-H",
+    "X-GitHub-Api-Version: 2026-03-10",
+    "--input",
+    "-"
+   ],
+   "context": {
+    "input": "{\"enforcement\":\"disabled\"}"
+   },
+   "status": 0,
+   "stdout": "{\"id\":12504,\"name\":\"rigger gate events\",\"target\":\"actions\",\"source_type\":\"Repository\",\"source\":\"example/widgets\",\"enforcement\":\"disabled\",\"conditions\":{\"workflow_path\":{\"exclude\":[],\"include\":[\".github/workflows/rigger-gate.yml\",\".github/workflows/self-hosting.yml\"]}},\"rules\":[{\"type\":\"restrict_action_events\",\"parameters\":{\"allowed_events\":[\"pull_request_target\",\"issues\",\"issue_comment\"]}}],\"node_id\":\"MDE0OkFjdGlvbnNSdWxlc2V0MTI1MDQ=\",\"created_at\":\"2026-11-09T12:42:08.683-06:00\",\"updated_at\":\"2026-11-09T12:42:08.851-06:00\",\"_links\":{\"self\":{\"href\":\"https://api.github.com/repos/example/widgets/actions/policies/12504\"},\"html\":{\"href\":\"https://github.com/example/widgets/settings/actions/rules/12504\"}}}",
+   "stderr": "",
+   "after": {
+    "paths": [
+     {
+      "path": [
+       "repository",
+       "policies",
+       0,
+       "enforcement"
+      ],
+      "equals": "disabled"
+     }
+    ]
+   }
+  },
+  {
+   "id": "F3-77a",
+   "key": 77,
+   "args": [
+    "api",
+    "repos/example/widgets/actions/policies/1",
+    "-X",
+    "PUT",
+    "-H",
+    "X-GitHub-Api-Version: 2026-03-10",
+    "--input",
+    "-"
+   ],
+   "context": {
+    "input": "{\"enforcement\":\"disabled\"}"
+   },
+   "status": 1,
+   "stdout": "{\"message\":\"Not Found\",\"documentation_url\":\"https://docs.github.com/rest/actions/policies\",\"status\":\"404\"}",
    "stderr": "gh: Not Found (HTTP 404)\n",
    "after": "unchanged"
   },
@@ -1585,6 +2100,34 @@ export const FORGE_MANIFEST = {
    "after": "unchanged"
   },
   {
+   "id": "F1-78",
+   "key": 78,
+   "args": [
+    "api",
+    "graphql",
+    "-f",
+    "query=query { repository(owner: \"example\", name: \"widgets\") { pullRequest(number: 301) { body } } }"
+   ],
+   "status": 0,
+   "stdout": "{\"data\":{\"repository\":{\"pullRequest\":{\"body\":\"Topic body\"}}}}\n",
+   "stderr": "",
+   "after": "unchanged"
+  },
+  {
+   "id": "F1-78b",
+   "key": 78,
+   "args": [
+    "api",
+    "graphql",
+    "-f",
+    "query=query { repository(owner: \"example\", name: \"widgets\") { pullRequest(number: 302) { body } } }"
+   ],
+   "status": 0,
+   "stdout": "{\"data\":{\"repository\":{\"pullRequest\":{\"body\":\"\"}}}}\n",
+   "stderr": "",
+   "after": "unchanged"
+  },
+  {
    "id": "F1-40",
    "key": 40,
    "args": [
@@ -1646,6 +2189,23 @@ export const FORGE_MANIFEST = {
    ],
    "status": 0,
    "stdout": "{\"merge_base_commit\":{\"sha\":\"dddddddddddddddddddddddddddddddddddddddd\"}}",
+   "stderr": "",
+   "after": "unchanged"
+  },
+  {
+   "id": "F1-41-diff",
+   "key": 41,
+   "args": [
+    "api",
+    "repos/example/widgets/compare/dddddddddddddddddddddddddddddddddddddddd...aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "-X",
+    "GET",
+    "-H",
+    "Accept: application/vnd.github.diff",
+    "--allow-escape-sequences"
+   ],
+   "status": 0,
+   "stdout": "+added line\n-removed line\n",
    "stderr": "",
    "after": "unchanged"
   },
@@ -1982,6 +2542,20 @@ export const FORGE_MANIFEST = {
    ],
    "status": 0,
    "stdout": "{\"state\":\"closed\",\"merged\":true,\"mergeable\":true,\"head\":{\"sha\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"},\"merge_commit_sha\":null}",
+   "stderr": "",
+   "after": "unchanged"
+  },
+  {
+   "id": "F1-51c",
+   "key": 51,
+   "args": [
+    "api",
+    "repos/example/widgets/pulls/301/files?per_page=100&page=1",
+    "-X",
+    "GET"
+   ],
+   "status": 0,
+   "stdout": "[]",
    "stderr": "",
    "after": "unchanged"
   },
@@ -3174,6 +3748,19 @@ export const FORGE_MANIFEST = {
   }
  ],
  "originCases": [
+  {
+   "id": "F2-66",
+   "key": 66,
+   "args": [
+    "api",
+    "graphql",
+    "-f",
+    "query=query { repository(owner: \"example\", name: \"widgets\") { ref(qualifiedName: \"refs/heads/main\") { target { oid } } } }"
+   ],
+   "status": 0,
+   "stdout": "{\"data\":{\"repository\":{\"ref\":{\"target\":{\"oid\":\"$MAIN\"}}}}}\n",
+   "stderr": ""
+  },
   {
    "id": "F2-G1",
    "key": "create",

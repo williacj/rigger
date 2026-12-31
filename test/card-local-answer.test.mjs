@@ -1,5 +1,6 @@
 // ABOUTME: Tests L2's card-local escalation answers and their separation from host and form failures.
 
+import './gh-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 

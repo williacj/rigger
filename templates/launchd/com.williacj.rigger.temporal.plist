@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- ABOUTME: Per-user launchd job template that keeps the local Temporal Service up on 127.0.0.1. -->
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.williacj.rigger.temporal</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>__TEMPORAL__</string>
+    <string>server</string>
+    <string>start-dev</string>
+    <string>--ip</string>
+    <string>127.0.0.1</string>
+    <string>--db-filename</string>
+    <string>__DATABASE__</string>
+    <!-- One pair of strings, --namespace and its name, for each repository Rigger works. -->
+    <string>--namespace</string>
+    <string>__NAMESPACE__</string>
+    <string>--search-attribute</string>
+    <string>RiggerStep=Keyword</string>
+  </array>
+  <key>KeepAlive</key>
+  <true/>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>StandardOutPath</key>
+  <string>__HOME__/Library/Logs/rigger/temporal.out</string>
+  <key>StandardErrorPath</key>
+  <string>__HOME__/Library/Logs/rigger/temporal.err</string>
+</dict>
+</plist>

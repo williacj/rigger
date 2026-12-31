@@ -5,22 +5,25 @@
 // the events L3 records, the drain trigger's among them; and L3's single pull, which claims up to
 // a limit capped at N and takes a redo without a move.
 
+import { traceFile } from './file-trace.mjs';
+traceFile('test/loop.test.mjs');
+
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import childProcess from 'node:child_process';
 import fs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { readdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 
-import config from '../rigger.config.mjs';
+import config from './config-without-clock.mjs';
 import { createFakeBoard } from './fake-board.mjs';
 import { boundaryReport, sourceTree } from './layer-boundaries.mjs';
-import { installFakeGh } from './fake-gh.mjs';
+import { controlJudgeCleanup, completedCommands, nativeCalls, verbWorld } from './loop-agent.mjs';
+import { forgeAt } from './fake-gh.mjs';
 import { until } from './process-fixtures.mjs';
+import { BACKSTOP } from './process-fixtures.mjs';
 import {
-  COLUMNS, DRIVEN_ROUNDS, KINDS, boardOf, cardIn, columnsOf, drive, handleOn, waitFor, readyCard, world,
+  COLUMNS, DRIVEN_ROUNDS, KINDS, boardOf, cardIn, columnsOf, drive, handleOn, waitFor, readyCard, controlledWorld as world,
 } from './loop-world.mjs';
 import { makingWorkspaces } from './loop-world.mjs';
 import { makingJudgeDirectories } from './loop-world.mjs';
@@ -34,12 +37,12 @@ import { readSide } from '../src/substrate/forge/read.mjs';
 import { nextAction } from '../src/workflow/next-action.mjs';
 import { EVENT_REFUSED } from '../src/substrate/process.mjs';
 import { makeJudgeDirectory } from '../src/execution/workspace.mjs';
-import { standInCodex } from './stub-claude.mjs';
-import { SETTLES_WITHIN as BOUNDS } from './settles-within.mjs';
+import { forgeStore, logicalCodex } from './in-process-fixtures.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 import { heldCard } from './stop-failure.mjs';
 import { markerComment } from './fake-repository.mjs';
 import { PASSING } from './loop-world.mjs';
+import { oneTurn, steppedClock } from './loop-world.mjs';
 import { START as CLOCK_START, manualClock, reportWorld } from './clock-report-world.mjs';
 import { report as deriveReport } from '../src/observation/report.mjs';
 import { streamPath } from '../src/observation/sink.mjs';
@@ -53,8 +56,6 @@ import { l7Trace } from './l7-trace.mjs';
 import { keptUpTrace } from './l7-trace.mjs';
 import { REFUSED as REFUSED_CARD, card as verbCard } from './verb-consumer.mjs';
 import { readEvents as readEventsAt } from '../src/observation/sink.mjs';
-import { EventEmitter } from 'node:events';
-import { PassThrough } from 'node:stream';
 import { columnChanges } from '../src/workflow/transitions.mjs';
 import { createFakeRepository } from './fake-repository.mjs';
 import { openSink } from '../src/observation/sink.mjs';
@@ -62,68 +63,12 @@ import { consumerConfig } from './verb-consumer.mjs';
 import { commandOf } from './fake-gh.mjs';
 import { gitIn, worktreeAt } from './git-repository.mjs';
 
-const synchronousCalls = [];
-let synchronousDeadline = Infinity;
-function startSynchronousTrace() {
-  synchronousCalls.length = 0;
-  const sampledSites = new Set();
-  const record = (call) => {
-    const key = `${call.call}:${call.path ?? call.file}`;
-    if (!sampledSites.has(key) || (call.start <= synchronousDeadline && call.end >= synchronousDeadline)) {
-      call.site = new Error().stack?.split('\n')[3]?.trim();
-      sampledSites.add(key);
-    }
-    synchronousCalls.push(call);
-  };
-  const originalSpawn = childProcess.spawnSync;
-  childProcess.spawnSync = (file, args, options) => {
-    const start = performance.now();
-    try { return originalSpawn(file, args, options); }
-    finally {
-      if (process.env.RIGGER_596_PHASE_ACTIVE) record({ call: 'spawnSync', file, warm: options?.env?.RIGGER_FIXTURE_WARMING ? 'fixture' : options?.env?.NODE_OPTIONS ? 'agent' : undefined, start, end: performance.now() });
-    }
-  };
-  const originals = new Map();
-  for (const name of ['mkdtempSync', 'mkdirSync', 'writeFileSync', 'renameSync', 'chmodSync', 'readFileSync', 'readdirSync']) {
-    const original = fs[name];
-    originals.set(name, original);
-    fs[name] = (...args) => {
-      const start = performance.now();
-      try { return original(...args); }
-      finally {
-        if (process.env.RIGGER_596_PHASE_ACTIVE) record({ call: name, path: String(args[0]), start, end: performance.now() });
-      }
-    };
-  }
-  syncBuiltinESMExports();
-  return () => {
-    childProcess.spawnSync = originalSpawn;
-    for (const [name, original] of originals) fs[name] = original;
-    syncBuiltinESMExports();
-    synchronousDeadline = Infinity;
-  };
-}
+controlJudgeCleanup(test);
+
+import { cardsOf, numbersOf, LIMITS, singlePull, targetBoundary, completedWorldResults, childOutcome, recordedStandInPids, recordedStandInAbsence, heldChildCustody, checkDirectory } from './loop-pull.mjs';
+const claimOnce = singlePull.bind(null, world);
 
 import { admissionOf, closerText, moduleOver, picture, seed, stateOf, TIME } from './admission-world.mjs';
-
-/** Keep the first and last observed call at each site and every call crossing the shared deadline. */
-function synchronousSummary(bodyStart, deadline, worlds = [], bodyEnd = Infinity) {
-  const groups = new Map();
-  const crossing = [];
-  const boundaries = worlds.flatMap(({ limit, begun, built }) => [
-    { world: limit ?? 'N', phase: 'construction.start', at: begun },
-    ...(built?.phaseTrace.map(({ phase, at }) => ({ world: limit ?? 'N', phase, at })) ?? []),
-  ]).filter(({ at }) => at <= bodyEnd).sort((left, right) => left.at - right.at);
-  for (const call of synchronousCalls.filter(({ start }) => start >= bodyStart && start <= bodyEnd)) {
-    const key = `${call.call}:${call.path ?? call.file}`;
-    const group = groups.get(key) ?? { count: 0, first: call, last: call };
-    group.count += 1;
-    group.last = call;
-    groups.set(key, group);
-    if (call.start <= deadline && call.end >= deadline) crossing.push({ ...call, firstLaterBoundary: boundaries.find(({ at }) => at > call.end) ?? 'not reached' });
-  }
-  return { groups: [...groups.values()], crossing };
-}
 
 /**
  * Fires two pull triggers at a time, lets every start they make happen, then releases every held
@@ -373,25 +318,17 @@ async function refusingRun() {
   return { settled: inTime, requests: refusing.requests(), started: built.dispatches.started };
 }
 
-test('given a board that refuses every claim move, cards 1, 2 and 3 in ready and concurrency 2, one call to run() settles', async () => {
-  const { settled, started } = await refusingRun();
+test('a run with three ready cards and concurrency two settles after refused claims without dispatch, repeated claims or further reads', async () => {
+  const { settled, started, requests } = await refusingRun();
 
   assert.ok(settled, `the run had not settled after ${TURNS} turns of the event loop`);
   assert.deepEqual(started, []);
-});
-
-test('given a board that refuses every claim move, cards 1, 2 and 3 in ready and concurrency 2, the board receives at most one request to move each card to coding during one run', async () => {
-  const { requests } = await refusingRun();
 
   const claims = requests.filter(({ operation, args: [, column] }) => operation === 'moveItem' && column === COLUMNS.coding);
   assert.ok(claims.length > 0, 'the run asked the board for a claim move');
   for (const id of ['item-1', 'item-2', 'item-3']) {
     assert.ok(claims.filter(({ args: [item] }) => item === id).length <= 1, `${id}: ${JSON.stringify(claims)}`);
   }
-});
-
-test('given a board that refuses every claim move, cards 1, 2 and 3 in ready and concurrency 2, the board receives no read after the first refused claim move during one run', async () => {
-  const { requests } = await refusingRun();
 
   const first = requests.findIndex(({ operation }) => operation === 'moveItem');
   assert.notEqual(first, -1, 'the run asked the board for a claim move');
@@ -419,25 +356,23 @@ test('given no concurrency and four cards L2 would dispatch, the most cards in f
   assert.deepEqual([...dispatches.started].sort(), [1, 2, 3, 4]);
 });
 
-test('given one pullable card and two free slots, two pull triggers whose reads the board holds unresolved hand the card to the dispatch exactly once', async () => {
+test('given one pullable card and two free slots, two pull triggers fired at once hand the card to the dispatch exactly once, though both reads show it in Ready', async () => {
   const fake = boardOf([7]);
-  const releases = [];
   const answered = [];
-  const board = handleOn(fake, {
-    beforeRead: () => releases.push(fake.holdNextRead()),
-    onRead: (items) => answered.push(items.map((item) => [item.number, item.column])),
-  });
-  const built = world({ fake, concurrency: 2, board });
+  const board = handleOn(fake, { onRead: (items) => answered.push(items.map((item) => [item.number, item.column])) });
+  // The first pull's claim moves the card only once the second pull has read the board.
+  const items = { ...fake.operations, moveItem: async (...args) => {
+    await positive(() => answered.length === 2);
+    return fake.operations.moveItem(...args);
+  } };
+  const built = world({ fake, items, concurrency: 2, board });
 
   const ticks = [built.loop.pull(), built.loop.pull()];
-  // Positive: until both reads are held.
-  await positive(() => releases.length === 2);
-  assert.equal(releases.length, 2, 'both reads are held at once');
-  releases.forEach((release) => release());
-  // Positive: until card 7 is held.
-  await positive(() => answered.length === 2 && built.dispatches.holding().includes(7));
-  built.dispatches.releaseAll();
-  await Promise.all(ticks);
+  let ended = false;
+  const settled = Promise.allSettled(ticks).then((all) => { ended = true; return all; });
+  // Each maker is released as it starts, so a second dispatch of the card fails the assertion below rather than waiting for ever.
+  await positive(() => { built.dispatches.releaseAll(); return ended; });
+  for (const { status, reason } of await settled) assert.equal(status, 'fulfilled', reason?.stack);
 
   assert.deepEqual(answered, [[[7, 'Ready']], [[7, 'Ready']]]);
   assert.deepEqual(built.dispatches.started, [7]);
@@ -482,7 +417,11 @@ test('a continuing attempt retries L1 at the same head L2 named', async () => {
 function continuingForge(old, tip, pause, tipRead = async () => tip) {
   const card = 96;
   const pull = 961;
-  let elapsed = 0;
+  const clock = manualClock(0, { onPause: async milliseconds => {
+    assert.equal(milliseconds, 5000);
+    await clock.advance(clock.now() + milliseconds);
+    pause?.(built);
+  } });
   const built = world({
     cards: [cardIn(card, COLUMNS.review)],
     kinds: { change: { ...KINDS.change, judges: ['reviewer'] } },
@@ -490,13 +429,9 @@ function continuingForge(old, tip, pause, tipRead = async () => tip) {
       markerComment({ card, pull, head: old, body: PASSING, role: 'reviewer', verdict: 'needs revision', items: ['unmet'], toSound: 'Fix the help line.' }),
     ] }] },
     workspaceTip: tipRead,
-    clock: { now: () => elapsed, pause: async (milliseconds) => {
-      assert.equal(milliseconds, 5000);
-      elapsed += milliseconds;
-      pause?.(built);
-    } },
+    clock,
   });
-  return { built, card, pull, elapsed: () => elapsed };
+  return { built, card, pull, elapsed: clock.now };
 }
 
 /** Releases this pull's maker and any judge stand-ins, without another pull of its card. */
@@ -530,13 +465,15 @@ test('a continuing maker is judged only after the forge shows the workspace tip 
 });
 
 // proves R-WORK-58, R-RECORD-11, R-RECORD-12
-test('a continuing maker stays in coding after the forge shows the old head through the read at 60 seconds', async () => {
+test('a continuing maker waits twelve times and stays in coding when the thirteenth read is stale at 60 seconds', async () => {
   const old = 'a'.repeat(40);
   const tip = 'b'.repeat(40);
-  const { built, card, elapsed } = continuingForge(old, tip);
+  const pauses = [];
+  const { built, card, elapsed } = continuingForge(old, tip, () => pauses.push(elapsed()));
 
   await continuingPull(built);
 
+  assert.deepEqual(pauses, [5000, 10000, 15000, 20000, 25000, 30000, 35000, 40000, 45000, 50000, 55000, 60000]);
   assert.equal(elapsed(), 60000);
   assert.equal((await columnsOf(built.fake))[card], COLUMNS.coding);
   assert.equal(built.events().some(({ layer, event, cause }) => layer === 'L2' && event === 'transition' && cause === 'returned'), false);
@@ -705,7 +642,7 @@ test('a refused move names both columns and leaves another card in the same pull
   });
 
   const tick = built.loop.pull();
-  await positive(() => built.dispatches.holding().includes(92));
+  await positive(() => built.dispatches.holding().includes(92), BACKSTOP);
   built.dispatches.releaseAll();
   await assert.rejects(tick, (failure) => {
     const messages = leavesOf(failure).map(({ message }) => message);
@@ -805,15 +742,23 @@ test('when the board refuses a card\'s claim move, L3 does not hand that card to
   await next;
 });
 
+function boardSender({ statePath }) {
+  const store = forgeStore(statePath);
+  return (command, args) => {
+    assert.equal(command, 'gh');
+    return store.answer(args, { now: () => new Date(CLOCK_START).toISOString() });
+  };
+}
+
 test('when the board read fails, L3 hands no card to the dispatch and passes on the read\'s message, code and unreadable entries in an error it built', async () => {
   // #215's missing-column error: the read side's column read, through the fake gh, of a board whose
   // Status field lacks the declared `Owner`.
-  const gh = installFakeGh(temporaryDirectory('rigger-loop-gh-'), {
+  const gh = forgeAt(temporaryDirectory('rigger-loop-gh-'), {
     repo: config.repo,
     project: config.board.project,
     board: { columns: ['Ready', 'Coding', 'Review', 'Needs Owner', 'Done'], items: [readyCard(9)] },
   });
-  const send = (command, args) => spawnSync(process.execPath, [gh.gh, ...args], { encoding: 'utf8' });
+  const send = boardSender(gh);
   const side = readSide({ repo: config.repo, project: config.board.project, columns: COLUMNS }, { send });
   let thrown;
   const board = {
@@ -861,7 +806,7 @@ test('L3 hands L2 every dispatch outcome, one returned and one failed', async ()
 test("the forge adapter's read side, passed whole, is L3's board handle: the declared priority orders the pulls, and the claim move reaches the board", async () => {
   // Card 21 holds Low and card 22 holds High, and the board lists its options Low, High, Normal,
   // so at concurrency 1 the first card dispatched shows which order L3 was handed.
-  const gh = installFakeGh(temporaryDirectory('rigger-loop-gh-'), {
+  const gh = forgeAt(temporaryDirectory('rigger-loop-gh-'), {
     repo: config.repo,
     project: config.board.project,
     board: {
@@ -870,7 +815,7 @@ test("the forge adapter's read side, passed whole, is L3's board handle: the dec
       items: [{ ...readyCard(21), fieldValues: { Priority: 'Low' } }, { ...readyCard(22), fieldValues: { Priority: 'High' } }],
     },
   });
-  const send = (command, args) => spawnSync(process.execPath, [gh.gh, ...args], { encoding: 'utf8' });
+  const send = boardSender(gh);
   const where = { repo: config.repo, ...config.board };
   const built = world({ cards: [], concurrency: 1, board: readSide(where, { send }), items: itemWriteSide(where, { send }) });
 
@@ -954,7 +899,6 @@ test('given a board whose column read answers one turn later than the fake\'s, e
 });
 
 /** The cards named by `built`'s L3 events named `name`, in the order recorded. */
-const cardsOf = (built, name) => built.l3Events().filter((event) => event.event === name).map(({ card }) => card);
 
 test('every slot release writes one event naming the card, whether its dispatch returned or threw', async () => {
   const built = world({ cards: [1, 2, 3], concurrency: 2, answer: (card) => (card.number === 2 ? new Error('the dispatch could not start') : { exit: 0, output: '' }) });
@@ -1155,50 +1099,42 @@ test('from the recorded events of a concurrency 3 run over four cards, the most 
 // L3's single pull: claims up to a limit capped at N.
 
 /**
- * How long a test of the single pull may run, which bounds each of its condition waits: `until`
- * rejects once the test has ended, and each wait of the harness rejects at half of it. A judgment,
- * whose premise is a measurement of waits on stand-in maker processes run through L1: across
- * three full `npm test` runs with Node 26.5.0 on macOS 27.0 on this 12-CPU host on 2026-10-03, at
- * one-minute loads of 20.85, 19.38 and 20.00 as each began, the longest of the 221 waits a run
- * made that held took 1,139 ms. So a condition that has not held in half this long never will.
+ * The backstop on a test here: `until` rejects once the test has ended, and a wait of the harness
+ * given no bound has the same one. It ends a hang and asks no speed of the host.
  */
-const { 10_000: SETTLES_WITHIN } = BOUNDS;
+const SETTLES_WITHIN = { timeout: BACKSTOP };
 
-// A facts read must not acquire a closed card omitted from its offer or claimed since that offer.
+// A pull must not acquire a closed card another claim held as its read of the board began, whichever of its reads the claim's end falls in.
 // proves R-WORK-56
-test('a stale closed-card offer cannot decide or remove a card after a held released or refused intervening claim', async (t) => {
-  for (const race of ['held', 'released', 'refused']) {
-    const waitingFacts = Promise.withResolvers();
-    const factsEntered = Promise.withResolvers();
+test('a pull whose board read began while a claim held a closed card neither decides nor removes it, though that claim ends during the pull\'s board read or its facts call', async (t) => {
+  for (const during of ['board', 'facts']) {
+    const waiting = Promise.withResolvers();
+    const entered = Promise.withResolvers();
     const waitingRemoval = Promise.withResolvers();
     const removalEntered = Promise.withResolvers();
-    if (race !== 'held') waitingRemoval.resolve();
     const offered = [];
     const decided = [];
+    let boards = 0;
     let removals = 0;
-    let refusals = 0;
-    let refuseStart = false;
     const item = cardIn(42, COLUMNS.owner);
     const forge = { stage: 'owner', line: 'rigger-42', branch: false, open: [], merged: [], closed: [{ number: 733, head: 'a'.repeat(40), base: 'main' }] };
     const decide = (card) => nextAction({ ...card, forge }, KINDS, undefined, { roles: config.roles });
-    const heldRead = race === 'held' ? 1 : 0;
+    const hold = async () => { entered.resolve(); await waiting.promise; };
     const handle = loop({ config: { ...config, concurrency: 1 },
-      board: { readColumns: async () => COLUMNS, readPriority: async () => ({ items: [item], declared: null }) },
+      board: { readColumns: async () => COLUMNS, readPriority: async () => {
+        boards += 1;
+        if (during === 'board' && boards === 2) await hold();
+        return { items: [item], declared: null };
+      } },
       facts: async (cards) => {
         const at = offered.length;
         offered.push(cards.map(({ number }) => number));
         decided.push([]);
-        if (at === heldRead) { factsEntered.resolve(); await waitingFacts.promise; }
+        if (during === 'facts' && at === 1) await hold();
         return (card) => { decided[at].push(card.number); return decide(card); };
       }, decide,
       l2: { escalated: async () => {} },
-      sink: { emitter: ({ layer }) => ({ emit: (event) => {
-        if (layer === 'L3' && event === 'pull' && refuseStart) {
-          refuseStart = false;
-          refusals += 1;
-          throw new Error('the controlled pull record was refused');
-        }
-      } }) },
+      sink: { emitter: () => ({ emit: () => {} }) },
       kill: async () => {}, workspace: async () => { assert.fail('Owner cleanup starts no maker'); },
       judgeDirectory: async () => { assert.fail('Owner cleanup starts no judge'); },
       removeDirectories: async () => { removals += 1; removalEntered.resolve(); await waitingRemoval.promise; },
@@ -1206,30 +1142,20 @@ test('a stale closed-card offer cannot decide or remove a card after a held rele
     });
     let first;
     let stale;
-    t.after(async () => { waitingFacts.resolve(); waitingRemoval.resolve(); await Promise.allSettled([first, stale].filter(Boolean)); });
-    if (race === 'held') {
-      first = handle.pull();
-      await removalEntered.promise;
-      stale = handle.pull();
-      await factsEntered.promise;
-      waitingRemoval.resolve();
-      await first;
-    } else {
-      stale = handle.pull();
-      await factsEntered.promise;
-      refuseStart = race === 'refused';
-      first = handle.pull();
-      if (race === 'refused') await assert.rejects(first, (failure) => failure.errors.some(({ message }) => message.includes('controlled pull record was refused')));
-      else await first;
-    }
-    waitingFacts.resolve();
-    assert.deepEqual(await stale, [], `${race}: the stale snapshot takes no claim`);
-    assert.deepEqual(decided[heldRead], [], `${race}: stale cards never reach the returned decide or pull order`);
-    assert.deepEqual(offered[heldRead], race === 'held' ? [] : [42], `${race}: the original offer is established before the intervening release`);
-    assert.equal(removals, race === 'refused' ? 0 : 1, `${race}: no stale removal`);
-    assert.equal(refusals, race === 'refused' ? 1 : 0);
+    t.after(async () => { waiting.resolve(); waitingRemoval.resolve(); await Promise.allSettled([first, stale].filter(Boolean)); });
+    first = handle.pull();
+    await removalEntered.promise;
+    stale = handle.pull();
+    await entered.promise;
+    waitingRemoval.resolve();
+    await first;
+    waiting.resolve();
+    assert.deepEqual(await stale, [], `${during}: the stale snapshot takes no claim`);
+    assert.deepEqual(decided[1], [], `${during}: the card never reaches the returned decide or pull order`);
+    assert.deepEqual(offered[1], [], `${during}: nor L2's facts call`);
+    assert.equal(removals, 1, `${during}: no stale removal`);
     await handle.pull();
-    assert.equal(removals, race === 'refused' ? 1 : 2, `${race}: a fresh read may claim current facts`);
+    assert.equal(removals, 2, `${during}: a fresh read may claim current facts`);
   }
 });
 
@@ -1316,73 +1242,8 @@ test('a no-clock run remembers removal before cleanup and following work but ret
   }
 });
 
-/** A world whose L0 and L3 time decisions use the same manual clock, restored after its cleanup. */
-function onManualHost(t, options) {
-  const formerClock = realHost.clock;
-  const clock = { ...manualClock(), pause: async () => {} };
-  realHost.clock = clock;
-  let built;
-  try { built = world({ ...options, clock, host: { ...realHost, clock } }); }
-  catch (failure) { realHost.clock = formerClock; throw failure; }
-  t.after(() => { realHost.clock = formerClock; });
-  return built;
-}
-
-/** Observes native starts so an algorithm fixture cannot silently acquire host dependencies. */
-function nativeCalls(t) {
-  const calls = [];
-  const originals = new Map();
-  for (const method of ['spawn', 'spawnSync', 'execFile', 'execFileSync']) {
-    const original = childProcess[method];
-    originals.set(method, original);
-    childProcess[method] = (...args) => {
-      calls.push({ method, command: args[0] });
-      return original(...args);
-    };
-  }
-  syncBuiltinESMExports();
-  t.after(() => {
-    for (const [method, original] of originals) childProcess[method] = original;
-    syncBuiltinESMExports();
-  });
-  return calls;
-}
-
-/** Node's documented child event/pipe contract, with immediate answers and no OS process. */
-function answeringHost(t, answer, clock) {
-  let serial = 900_000_000;
-  const host = { ...realHost, clock,
-    spawn(command, args, options) {
-      const response = answer(command, args, options);
-      const child = Object.assign(new EventEmitter(), { pid: ++serial, exitCode: null, signalCode: null,
-        stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough() });
-      Promise.resolve(response).then((response) => {
-        child.stdout.end(response.stdout ?? '');
-        child.stderr.end(response.stderr ?? '');
-        child.exitCode = response.exit ?? 0;
-        child.emit('exit', child.exitCode, null);
-      });
-      return child;
-    },
-    spawnSync(tool, args) {
-      assert.equal(tool, realHost.ps, 'only the documented synchronous leader identity read is needed');
-      assert.equal(args.at(-1), 'lstart=');
-      return { status: 0, stdout: 'Sun Nov  1 21:00:00 2026\n', stderr: '' };
-    },
-    execFile(tool, _args, _options, done) {
-      // ps(1)'s successful empty whole-table answer; these completed commands leave no descendants.
-      if (tool === realHost.ps) {
-        assert.deepEqual(_args, ['-A', '-o', 'pid=,ppid=,pgid=,lstart=']);
-        queueMicrotask(() => done(null, '', ''));
-        return { stdout: { destroy() {} }, stderr: { destroy() {} } };
-      }
-      assert.equal(tool, realHost.lsof, 'completed commands leave an empty directory census');
-      queueMicrotask(() => done(null, '', ''));
-      return { stdout: { destroy() {} }, stderr: { destroy() {} } };
-    },
-    signal() { throw Object.assign(new Error('the controlled command has exited'), { code: 'ESRCH' }); },
-    killChild() { assert.fail('an answered controlled read needs no kill'); },
-  };
+function commandTranscript(t, answer, clock) {
+  const { host } = completedCommands(answer, clock);
   // L1's scratch registration check also uses L0's host, through its default argument.
   const saved = new Map(['spawn', 'spawnSync', 'execFile', 'signal', 'killChild', 'clock'].map((key) => [key, Object.getOwnPropertyDescriptor(realHost, key)]));
   for (const key of saved.keys()) Object.defineProperty(realHost, key, { configurable: true, value: host[key] });
@@ -1393,7 +1254,7 @@ function answeringHost(t, answer, clock) {
 /** Real L1/L2/L3 over the existing forge doubles, with completed command answers at L0. */
 function answeredWorld(t, { cards, root = temporaryDirectory('rigger-answered-loop-'), kinds = KINDS, provisioning = {},
   fresh = true, answer = () => ({ exit: 0 }), workspace, judgeDirectory, removeDirectories = async () => {}, forge = {} } = {}) {
-  const clock = { ...manualClock(), pause: async () => {} };
+  const clock = manualClock(CLOCK_START, { onPause: async () => {} });
   const settings = { ...config, concurrency: 1 };
   const fake = boardOf(cards);
   const repository = createFakeRepository({ repo: settings.repo, issues: fake.issues(), ...forge });
@@ -1415,7 +1276,7 @@ function answeredWorld(t, { cards, root = temporaryDirectory('rigger-answered-lo
       }
     } };
   } };
-  const host = answeringHost(t, (command, args, options) => {
+  const host = commandTranscript(t, (command, args, options) => {
     if (command === 'git') {
       assert.deepEqual(args, ['worktree', 'list', '--porcelain', '-z']);
       return { stdout: `worktree ${repositoryPath}\0HEAD ${'a'.repeat(40)}\0branch refs/heads/main\0\0` };
@@ -1707,7 +1568,7 @@ test('early failed-maker reads preserve presence and defer absent or unreadable 
 test('a no-clock mixed judge answer dispatches only new B and C identities in L2 order', SETTLES_WITHIN, async (t) => {
   const roles = ['reviewer', 'engineer', 'architect'];
   const head = 'a'.repeat(40);
-  const built = onManualHost(t, { cards: [cardIn(42, COLUMNS.review)], concurrency: 1,
+  const built = world({ cards: [cardIn(42, COLUMNS.review)], concurrency: 1,
     kinds: { change: { ...KINDS.change, judges: roles } },
     forge: { pullRequests: [{ number: 733, head: 'rigger-42', sha: head, mergeBase: 'b'.repeat(40), diff: 'diff --git a/help b/help\n', comments: [] }] },
   });
@@ -1730,7 +1591,7 @@ test('a no-clock mixed judge answer dispatches only new B and C identities in L2
 
 // A newly governing comment permits a continuation, while direct failure set-aside still wins.
 // proves R-SCHED-6
-test('a no-clock continuing maker runs once per governing comment while failure set-aside precedes a new identity', SETTLES_WITHIN, async (t) => {
+test('a no-clock continuing maker runs once per governing comment while failure set-aside precedes a new identity', { timeout: BACKSTOP }, async (t) => {
   for (const scenario of ['unchanged', 'new comment', 'failed continuation']) {
     await t.test(scenario, async (t) => {
       const head = 'a'.repeat(40);
@@ -1739,7 +1600,7 @@ test('a no-clock continuing maker runs once per governing comment while failure 
       const after = { ...before, id: 'IC_after', createdAt: '2026-10-01T12:00:00Z' };
       const sound = { ...markerComment({ card: 42, pull: 733, head, body: PASSING, role: 'reviewer' }), id: 'IC_sound', createdAt: '2026-10-01T13:00:00Z' };
       const failed = scenario === 'failed continuation';
-      const built = onManualHost(t, { cards: [cardIn(42, COLUMNS.review)], concurrency: 1, fresh: false,
+      const built = world({ cards: [cardIn(42, COLUMNS.review)], concurrency: 1, fresh: false,
         kinds: { change: { ...KINDS.change, judges: ['reviewer'] } }, answer: () => ({ exit: failed ? 7 : 0, output: '' }),
         forge: { pullRequests: [{ number: 733, head: 'rigger-42', sha: head, mergeBase: 'b'.repeat(40), diff: 'diff --git a/help b/help\n', comments: [before] }] },
         workspaceTip: async () => tip,
@@ -1770,7 +1631,7 @@ test('a no-clock continuing maker runs once per governing comment while failure 
 // proves R-WORK-56
 test('a successful maker whose open pull later closes with its line deleted gets cleanup and a fresh maker under one later claim', SETTLES_WITHIN, async (t) => {
   const order = [];
-  const built = onManualHost(t, { cards: [42], concurrency: 1,
+  const built = world({ cards: [42], concurrency: 1,
     removeDirectories: async (number) => { order.push(['remove', number]); },
   });
   const branches = built.repository.operations.readBranches;
@@ -1821,6 +1682,14 @@ const pendingMergeReplies = [
   {"request":"gh api repos/_/_/commits/_/statuses?per_page=100&page=_ -X GET","replies":[{"phase":1,"status":0,"stdout":"[]","stderr":""}]},
   {"request":"gh api repos/_/_/collaborators/_/permission -X GET","replies":[{"phase":2,"status":0,"stdout":"{\"permission\":\"write\",\"role_name\":\"write\"}","stderr":""}]},
   {"request":"gh api repos/_/_/pulls/_ -X GET","replies":[{"phase":2,"status":0,"stdout":"{\"state\":\"open\",\"merged\":false,\"mergeable\":\"MERGEABLE\",\"head\":{\"sha\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},\"merge_commit_sha\":null}","stderr":""}]},
+  // Not among the measured responses: the timeline read L2 makes before a maker's dispatch, in the form
+  // the contract case "an issue's timeline, a page and the page after it" ties, holding the label the
+  // card was opened with and no escalation.
+  {"request":"gh api graphql -f query=query { repository(owner: _, name: _) { issue(number: _) { timelineItems(itemTypes: [], first: _) { pageInfo { hasNextPage endCursor } nodes { __typename ... on IssueComment { body createdAt id author { login } lastEditedAt includesCreatedEdit } ... on LabeledEvent { createdAt actor { login } label { name } } ... on UnlabeledEvent { createdAt actor { login } label { name } } ... on ClosedEvent { createdAt actor { login } } ... on ReopenedEvent { createdAt actor { login } } } } } } }","replies":[{"phase":0,"status":0,"stdout":"{\"data\":{\"repository\":{\"issue\":{\"timelineItems\":{\"pageInfo\":{\"hasNextPage\":false,\"endCursor\":\"MQ\"},\"nodes\":[{\"__typename\":\"LabeledEvent\",\"createdAt\":\"2026-10-01T00:00:00Z\",\"actor\":{\"login\":\"williacj\"},\"label\":{\"name\":\"type:change\"}}]}}}}}\n","stderr":""}]},
+  // Not among the measured responses: the read of the card's blockers a pull's facts call makes, in
+  // the form the contract case "an issue's blockers, a page and the page after it" ties, as real gh
+  // answered it on 2026-12-22 for an issue holding no blocker.
+  {"request":"gh api graphql -f query=query { repository(owner: _, name: _) { issue(number: _) { blockedBy(first: _) { pageInfo { hasNextPage endCursor } nodes { number state stateReason closedAt repository { nameWithOwner } } } } } }","replies":[{"phase":0,"status":0,"stdout":"{\"data\":{\"repository\":{\"issue\":{\"blockedBy\":{\"pageInfo\":{\"hasNextPage\":false,\"endCursor\":null},\"nodes\":[]}}}}}\n","stderr":""}]},
   {"request":"gh api repos/_/_/pulls/_/merge -X PUT -f sha=_ -f merge_method=merge","replies":[{"phase":2,"status":1,"stdout":"{\"status\":\"405\",\"message\":\"Repository rule violations found\\n\\nRequired status check \\\"ci\\\" is pending.\"}","stderr":"gh: Method Not Allowed (HTTP 405)\n"}]},
 ];
 
@@ -1832,7 +1701,7 @@ function pendingMergeVerb(t) {
   fs.mkdirSync(join(consumer, '.claude', 'agents'), { recursive: true });
   for (const { agent } of Object.values(settings.roles)) fs.writeFileSync(join(consumer, agent), '# Controlled role\n');
   fs.writeFileSync(join(consumer, 'rigger.config.mjs'), `export default ${JSON.stringify(settings)};\n`);
-  const clock = { ...manualClock(), pause: async () => {} };
+  const clock = manualClock(CLOCK_START, { onPause: async () => {} });
   const head = 'a'.repeat(40);
   const main = 'b'.repeat(40);
   const fake = createFakeBoard({ columns: ['Backlog', 'Ready', 'Coding', 'Review', 'Owner', 'Done'], items: [verbCard(10, 'Ready')] });
@@ -1846,6 +1715,9 @@ function pendingMergeVerb(t) {
     if (args[0] === 'ls-remote') return { stdout: `ref: refs/heads/main\tHEAD\n${main}\tHEAD\n` };
     if (['fetch', 'worktree'].includes(args[0]) && (args[0] === 'fetch' || args[1] === 'prune')) return {};
     if (args[0] === 'cat-file') return { stdout: 'commit\n' };
+    // This repository holds no branch of the card, which git finds nothing for, and no ref Rigger kept.
+    if (args[0] === 'show-ref') return { exit: 1 };
+    if (args[0] === 'for-each-ref') return { stdout: '' };
     if (args[0] === 'rev-parse') return { stdout: `${args.includes('--verify') ? head : consumer}\n` };
     if (args[0] === 'worktree' && args[1] === 'list') return { stdout: worktrees.map((tree) => `worktree ${tree.path}\0HEAD ${tree.head}\0${tree.branch ? `branch refs/heads/${tree.branch}` : 'detached'}\0\0`).join('') };
     if (args[0] === 'worktree' && args[1] === 'add') {
@@ -1857,7 +1729,7 @@ function pendingMergeVerb(t) {
     }
     assert.fail(`the controlled git protocol has no answer for ${JSON.stringify(args)}`);
   };
-  const host = answeringHost(t, (command, args) => {
+  const host = commandTranscript(t, (command, args) => {
     if (command === 'git') return git(args);
     assert.equal(command, 'claude');
     if (args.at(-1).endsWith('/engineer.md')) phase = 1;
@@ -1921,7 +1793,7 @@ test('a no-clock run presents a maker reaching Review before its later pending-c
 // proves R-RECORD-9
 test('a no-clock maker or step whose L3 start record is refused fires no immediate retry and remains eligible in a fresh invocation', SETTLES_WITHIN, async (t) => {
   for (const part of ['maker', 'step']) await t.test(part, async (t) => {
-    const built = onManualHost(t, { cards: [42], concurrency: 1,
+    const built = world({ cards: [42], concurrency: 1,
       kinds: { change: { ...KINDS.change, provisioning: part === 'step' ? ['prepare'] : [] } },
       provisioning: { prepare: { run: 'true', required: true } },
     });
@@ -2005,7 +1877,7 @@ test('direct merge stop and failed-write set-asides defeat a newly eligible clos
       const card = (await built.fake.operations.readItems()).find(({ number }) => number === 42);
       await built.fake.operations.moveItem(card.id, COLUMNS.review);
     };
-    built = onManualHost(t, { cards: [cardIn(42, scenario === 'stop' ? COLUMNS.ready : scenario === 'merge' ? COLUMNS.owner : COLUMNS.review), 95], concurrency: 2,
+    built = world({ cards: [cardIn(42, scenario === 'stop' ? COLUMNS.ready : scenario === 'merge' ? COLUMNS.owner : COLUMNS.review), 95], concurrency: 2,
       forge: { pullRequests: scenario === 'stop' ? [] : [{ number: 733, head: 'rigger-42', sha: head, mergeBase: 'c'.repeat(40), mergeable: 'mergeable', merged: scenario === 'failed write',
         comments: [markerComment({ card: 42, pull: 733, head, body: PASSING, role: 'owner' })] }] },
       workspace: async (number) => {
@@ -2053,7 +1925,7 @@ test('direct merge stop and failed-write set-asides defeat a newly eligible clos
 test('a no-clock maker or judge whose L1 start was unrecorded defers its unchanged identity until a new invocation', SETTLES_WITHIN, async (t) => {
   for (const role of ['engineer', 'reviewer']) await t.test(role, async (t) => {
     const judging = role === 'reviewer';
-    const built = onManualHost(t, { cards: judging ? [cardIn(42, COLUMNS.review), { ...readyCard(95), labels: ['type:handoff'] }] : [42], concurrency: 2,
+    const built = world({ cards: judging ? [cardIn(42, COLUMNS.review), { ...readyCard(95), labels: ['type:handoff'] }] : [42], concurrency: 2,
       kinds: { change: { ...KINDS.change, judges: judging ? ['reviewer'] : ['owner'] }, handoff: { ...KINDS.change, select: { labels: ['type:handoff'] } } },
       forge: { pullRequests: judging ? [{ number: 733, head: 'rigger-42', sha: 'a'.repeat(40), mergeBase: 'b'.repeat(40), diff: 'diff --git a/help b/help\n' }] : [] },
     });
@@ -2103,7 +1975,7 @@ test('a no-clock maker or judge whose L1 start was unrecorded defers its unchang
 // proves R-SCHED-6, R-RECORD-9
 test('persistent refused judge starts defer only that identity and retain both Review pulls and siblings', SETTLES_WITHIN, async (t) => {
   const roles = ['reviewer', 'architect'];
-  const built = onManualHost(t, { cards: [42, 95].map((number) => cardIn(number, COLUMNS.review)), concurrency: 1,
+  const built = world({ cards: [42, 95].map((number) => cardIn(number, COLUMNS.review)), concurrency: 1,
     kinds: { change: { ...KINDS.change, judges: roles } },
     forge: { pullRequests: [42, 95].map((number) => ({ number: number + 700, head: `rigger-${number}`, sha: 'a'.repeat(40), mergeBase: 'b'.repeat(40), diff: 'diff --git a/help b/help\n' })) },
   });
@@ -2241,7 +2113,7 @@ test('generic preparation failures never defer a selected maker or judge identit
   for (const judging of [false, true]) await t.test(judging ? 'judge' : 'maker', async (t) => {
     const failures = [];
     const fail = async () => { const failure = Object.assign(new Error('unclassified preparation failure', { cause: null }), { halt: true }); failures.push(failure); throw failure; };
-    const built = onManualHost(t, { cards: [judging ? cardIn(42, COLUMNS.review) : 42], concurrency: 1,
+    const built = world({ cards: [judging ? cardIn(42, COLUMNS.review) : 42], concurrency: 1,
       ...(judging ? { judgeDirectory: fail } : { workspace: fail }),
       kinds: { change: { ...KINDS.change, judges: judging ? ['reviewer'] : ['owner'] } },
       forge: { pullRequests: judging ? [{ number: 733, head: 'rigger-42', sha: 'a'.repeat(40), mergeBase: 'b'.repeat(40), diff: 'diff --git a/help b/help\n' }] : [] },
@@ -2266,7 +2138,7 @@ test('a deferred judge A is omitted while newly owed B and C run in L2 order', S
   const roles = ['reviewer', 'engineer', 'architect'];
   const head = 'a'.repeat(40);
   const markers = (selected, edited = false) => selected.map((role) => ({ ...markerComment({ card: 42, pull: 733, head, body: PASSING, role }), id: `IC_${role}`, includesCreatedEdit: edited }));
-  const built = onManualHost(t, { cards: [cardIn(42, COLUMNS.review)], concurrency: 1,
+  const built = world({ cards: [cardIn(42, COLUMNS.review)], concurrency: 1,
     kinds: { change: { ...KINDS.change, judges: roles } },
     forge: { pullRequests: [{ number: 733, head: 'rigger-42', sha: head, mergeBase: 'b'.repeat(40), diff: 'diff --git a/help b/help\n', comments: markers(roles.slice(1)) }] },
   });
@@ -2302,7 +2174,7 @@ test('a deferred judge A is omitted while newly owed B and C run in L2 order', S
 test('changed maker and judge identities remain eligible after a terminal recording refusal', SETTLES_WITHIN, async (t) => {
   for (const judging of [false, true]) await t.test(judging ? 'judge head' : 'maker kind', async (t) => {
     let changed = false;
-    const built = onManualHost(t, { cards: [judging ? cardIn(42, COLUMNS.review) : 42], concurrency: 1, makerHold: false,
+    const built = world({ cards: [judging ? cardIn(42, COLUMNS.review) : 42], concurrency: 1, makerHold: false,
       kinds: { change: { ...KINDS.change, judges: judging ? ['reviewer'] : ['owner'] }, spec: { ...KINDS.change, select: { labels: ['type:spec'] } } },
       forge: { pullRequests: judging ? [{ number: 733, head: 'rigger-42', sha: 'a'.repeat(40), mergeBase: 'b'.repeat(40), diff: 'diff --git a/help b/help\n' }] : [] },
     });
@@ -2342,37 +2214,16 @@ test('changed maker and judge identities remain eligible after a terminal record
 // An actual adapter recording refusal must not become an under-claim host-failure attempt.
 // proves R-RECORD-9
 test('a no-clock maker whose adapter wraps a refused probe kill as NOT_STARTED defers without charging a host attempt', SETTLES_WITHIN, async (t) => {
-  const stand = standInCodex();
-  const probePids = join(stand.dir, 'probe-pids');
-  const sessions = join(stand.dir, 'sessions');
-  // The documented debug prompt-input probe records readiness before awaiting filesystem events.
-  fs.writeFileSync(join(stand.dir, 'codex'), [
-    `#!${process.execPath}`,
-    '// ABOUTME: Records probe readiness and waits for filesystem events without arming a timer.',
-    "import { appendFileSync, watch } from 'node:fs';",
-    "if (process.argv.includes('debug') && process.argv.includes('prompt-input')) {",
-    `watch(${JSON.stringify(stand.dir)}, () => {});`,
-    `appendFileSync(${JSON.stringify(probePids)}, String(process.pid) + '\\n');`,
-    '} else {',
-    `appendFileSync(${JSON.stringify(sessions)}, 'session\\n');`,
-    '}',
-  ].join('\n'));
-  const probes = () => fs.existsSync(probePids) ? fs.readFileSync(probePids, 'utf8').split('\n').slice(0, -1).map(Number) : [];
-  fs.writeFileSync(probePids, '');
-  assert.deepEqual(probes(), [], 'an opened but unwritten PID file is not probe readiness');
-  fs.writeFileSync(probePids, '12');
-  assert.deepEqual(probes(), [], 'an incomplete PID record is not probe readiness');
-  fs.writeFileSync(probePids, '');
-  const formerPath = process.env.PATH;
-  process.env.PATH = stand.first();
-  t.after(() => { process.env.PATH = formerPath; });
+  const clock = manualClock();
+  const codex = logicalCodex({ hang: true }, { clock });
+  const probes = () => codex.probes().map(({ pid }) => pid);
   const making = makingWorkspaces(temporaryDirectory('rigger-adapter-refusal-'));
-  const built = onManualHost(t, { cards: [{ ...readyCard(42), labels: ['type:change', 'maker:codex'] }, 95], concurrency: 1, makerHold: false,
+  const built = world({ clock, codex, cards: [{ ...readyCard(42), labels: ['type:change', 'maker:codex'] }, 95], concurrency: 1, makerHold: false,
     workspace: async (number) => {
       const made = await making(number);
       if (number === 42 && !fs.existsSync(join(made.path, '.git'))) {
         gitIn(made.repository, 'commit', '--allow-empty', '-m', 'fixture');
-        fs.rmdirSync(made.path);
+        fs.rmSync(made.path, { recursive: true });
         worktreeAt(made.repository, made.path, 'rigger-42');
       }
       fs.mkdirSync(join(made.path, '.claude', 'agents'), { recursive: true });
@@ -2380,7 +2231,7 @@ test('a no-clock maker whose adapter wraps a refused probe kill as NOT_STARTED d
       return made;
     },
   });
-  const clock = realHost.clock;
+
   const emitter = built.sink.emitter.bind(built.sink);
   let refused = 0;
   built.sink.emitter = (context) => {
@@ -2397,7 +2248,7 @@ test('a no-clock maker whose adapter wraps a refused probe kill as NOT_STARTED d
   for (let probe = 1; probe <= 2; probe += 1) {
     await positive(() => ended() || probes().length >= probe);
     if (ended()) break;
-    assert.ok(probes().every((pid) => Number.isSafeInteger(pid) && pid > 0), 'probe readiness records actual positive process IDs');
+    assert.ok(probes().every((pid) => Number.isSafeInteger(pid) && pid > 0), 'probe readiness records positive process IDs');
     await clock.advance(clock.now() + 60_000);
   }
   await positive(() => ended());
@@ -2409,103 +2260,15 @@ test('a no-clock maker whose adapter wraps a refused probe kill as NOT_STARTED d
   assert.equal(first.outcome.reason.code, 'NOT_STARTED');
   assert.deepEqual(first.outcome.reason.startCause, { kind: 'event-unrecorded' });
   assert.equal(first.outcome.reason.cause.code, EVENT_REFUSED, 'L1 retains the actual recording provenance');
-  assert.equal(fs.existsSync(sessions), false, 'no Codex agent session starts');
+  assert.equal(codex.sessions().length, 0, 'no Codex agent session starts');
   assert.deepEqual(built.agent.runs().map(({ card }) => card), [95], 'the freed slot still reaches the peer maker');
   assert.equal(built.events().some(({ event }) => event === 'admission.close'), false);
 });
 
-/** The first condition still missing from a timed single-pull world. */
-function targetBoundary(record, bodyStart, now = () => performance.now()) {
-  const { built, limit, begun } = record;
-  const elapsedMs = now() - bodyStart;
-  if (!built) return { phase: 'W', cell: `W-b-${limit ?? 'N'}`, world: limit ?? 'N', maker: 'not reached', elapsedMs, beforeBound: elapsedMs < SETTLES_WITHIN.timeout, lastBoundary: 'construction.start', firstMissingCondition: 'world construction end' };
-  const phases = built.phaseTrace;
-  const has = (name) => phases.some(({ phase }) => phase === name);
-  const attempts = built.attempts;
-  const makerAttempts = attempts.filter(({ layer, event, fields, accepted }) => layer === 'L3' && event === 'dispatch' && fields.role !== undefined && accepted);
-  const markerCards = new Set(phases.filter(({ phase }) => phase === 'held.marker.observed').map(({ card }) => card));
-  const pendingMaker = makerAttempts.find(({ card }) => !markerCards.has(card)) ?? makerAttempts.at(-1);
-  const maker = pendingMaker ? { card: pendingMaker.card, dispatch: pendingMaker.dispatch } : 'not reached';
-  const lastBoundary = phases.at(-1)?.phase ?? 'construction.end';
-  const answer = (phase, firstMissingCondition, reachedMaker = maker) => ({ phase, cell: firstMissingCondition.startsWith('none;') ? 'complete' : `${phase}-b-${limit ?? 'N'}`, world: limit ?? 'N', maker: reachedMaker, elapsedMs, beforeBound: elapsedMs < SETTLES_WITHIN.timeout, begun, lastBoundary, firstMissingCondition });
-  const identity = (attempt) => ({ card: attempt.card, dispatch: attempt.dispatch });
-  if (!has('warm.end') || !has('pull.call')) return answer('W', has('warm.end') ? 'pull call' : 'second real warm completion');
-  if (!attempts.some(({ layer, event, accepted }) => layer === 'L3' && event === 'pull' && accepted)) {
-    const read = phases.findLast(({ phase }) => phase === 'readColumns.start' || phase === 'readPriority.start');
-    return answer('Q', read ? `${read.phase.replace('.start', '')} completion and first claim` : 'first claim after pull trigger and pre-claim reads');
-  }
-  if (makerAttempts.some(({ card }) => !markerCards.has(card)) || !has('markers.held')) return answer('D', `held marker for claimed maker ${pendingMaker?.card ?? 'not reached'}`);
-  if (!has('columns.read.end')) return answer('H', 'post-marker columnsOf/readItems completion');
-  if (!has('release.call')) return answer('H', 'release call after post-marker read');
-  const exited = new Set(attempts.filter(({ layer, event }) => layer === 'L1' && event === 'dispatch.end').map(({ dispatch }) => dispatch));
-  const pendingExit = makerAttempts.find(({ dispatch }) => !exited.has(dispatch));
-  if (pendingExit) return answer('P', `stand-in exit and L1 dispatch.end for maker ${pendingExit.card}`, identity(pendingExit));
-  const settledCards = new Set(phases.filter(({ phase }) => phase === 'l2.settled.end').map(({ card }) => card));
-  const pendingSettlement = makerAttempts.find(({ card }) => !settledCards.has(card));
-  if (pendingSettlement) return answer('S2', `L2 settlement end for maker ${pendingSettlement.card}`, identity(pendingSettlement));
-  const postDecided = new Set(phases.filter(({ phase, action }) => phase === 'l3.decision' && action !== 'dispatch').map(({ card }) => card));
-  const pendingDecision = makerAttempts.find(({ card }) => !postDecided.has(card));
-  if (pendingDecision) return answer('S4', `post-settlement L3 decision for maker ${pendingDecision.card}`, identity(pendingDecision));
-  const released = new Set(attempts.filter(({ layer, event }) => layer === 'L3' && event === 'slot.release').map(({ card }) => card));
-  const pendingRelease = makerAttempts.find(({ card }) => !released.has(card));
-  if (pendingRelease) return answer('S4', `slot release and freed return for maker ${pendingRelease.card}`, identity(pendingRelease));
-  if (!has('pull.settled')) return answer('S4', 'trigger worked-claims completion and pull settlement');
-  return answer('E', has('directory.asserted') ? 'none; exact directory assertion completed' : 'exact directory assertion');
-}
-
-/** Keeps the loop target's result to fixed phase and timing fields. */
-function boundedPhaseResult(record, bodyStart, guardReport) {
-  const boundary = targetBoundary(record, bodyStart);
-  const readOperation = boundary.phase === 'Q'
-    ? ({ 'readColumns.start': 'readColumns', 'readPriority.start': 'readPriority' }[boundary.lastBoundary] ?? null)
-    : null;
-  const complete = boundary.phase === 'E' && boundary.lastBoundary === 'directory.asserted';
-  const guardBeforeInnerBound = complete ? 'not needed' : guardReport ? (guardReport.beforeBound ? 'before' : 'late') : 'absent';
-  const incompleteEvidence = complete ? 'none'
-    : !record.built ? 'world absent'
-      : guardBeforeInnerBound === 'absent' ? 'guard absent'
-        : guardBeforeInnerBound === 'late' ? 'guard late' : 'none';
-  return {
-    world: boundary.world,
-    phase: boundary.phase,
-    elapsedMs: Math.max(0, Math.min(20_000, Math.round(boundary.elapsedMs))),
-    lastBoundary: boundary.lastBoundary,
-    readOperation,
-    guardBeforeInnerBound,
-    incompleteEvidence,
-  };
-}
-
-/** A condition-based phase guard which reports only while the named progress condition is false. */
-async function diagnosticGuard({ done, snapshot, within }) {
-  try {
-    await waitFor(done, within);
-  } catch (failure) {
-    if (!failure.message?.includes(`did not hold within ${within} ms`)) throw failure;
-    return snapshot();
-  }
-  return undefined;
-}
-
 /** Settles once `built`'s maker stand-in holds at least `cards` cards, as `until` waits. */
 const makersHold = (built, cards, t) => until(() => built.dispatches.held() >= cards, t);
 
-test('a wait on a condition that never holds, in a test bounded at 10,000 ms, rejects once half that bound has passed and before the bound, naming the condition and its bound in milliseconds', SETTLES_WITHIN, async () => {
-  const neverHolds = () => 'the board' === 'empty';
-  const within = SETTLES_WITHIN.timeout / 2;
-  const began = performance.now();
-
-  await assert.rejects(waitFor(neverHolds, within), (failure) => {
-    assert.match(failure.message, /'the board' === 'empty'/);
-    assert.match(failure.message, /\b5000 ms\b/);
-    return true;
-  });
-  const took = performance.now() - began;
-  assert.ok(took >= 5_000 && took < 10_000, `the wait rejected after ${took} ms`);
-});
-
 /** The numbers of `cards`, the board items a single pull handed the maker, in the order handed. */
-const numbersOf = (cards) => cards.map((card) => card.number);
 
 test('`loop`\'s single pull hands the maker stand-in exactly the cards it claimed', SETTLES_WITHIN, async (t) => {
   const built = world({ concurrency: 3 });
@@ -2521,59 +2284,6 @@ test('`loop`\'s single pull hands the maker stand-in exactly the cards it claime
   built.dispatches.releaseAll();
   await pulled;
 });
-
-/**
- * One single pull of a world's `loop` over `cards` under `concurrency`, with limit `limit` where it
- * is not undefined, every maker stand-in held, in the test `t`. Answers the numbers of the cards
- * handed to the maker stand-in, and each card's column before any is released, with what `world`
- * built and `release`, which releases every maker stand-in and settles once the pull has.
- *
- * It reads them once the pull has settled, having claimed nothing to hold, or once the maker
- * stand-in holds a card for every pull event, since the pull records each claim's pull event in
- * the step that claims it, before any card reaches the maker.
- */
-async function claimOnce({ cards = [1, 2, 3, 4], concurrency, limit } = {}, t) {
-  const begun = performance.now();
-  const record = t.rigger596Worlds ? { limit, begun, built: null, constructionEnd: 'not reached' } : null;
-  if (record) t.rigger596Worlds.push(record);
-  const built = world({ cards, concurrency });
-  if (record) {
-    record.built = built;
-    record.constructionEnd = performance.now();
-  }
-  if (record && limit === undefined && process.env.RIGGER_596_TARGET_HOLD === 'second') {
-    t.rigger596ReleaseHold = built.fake.holdNextRead();
-  }
-  if (process.env.RIGGER_596_PHASE_ACTIVE) {
-    const readItems = built.fake.operations.readItems;
-    built.fake.operations.readItems = async (...args) => {
-      built.phaseTrace.push({ phase: 'columns.readItems.start', at: performance.now() });
-      try { return await readItems(...args); }
-      finally { built.phaseTrace.push({ phase: 'columns.readItems.end', at: performance.now() }); }
-    };
-  }
-  built.phaseTrace.push({ phase: 'pull.call', at: performance.now() });
-  let settled = false;
-  const pulled = built.loop.pull(limit).finally(() => {
-    settled = true;
-    built.phaseTrace.push({ phase: 'pull.settled', at: performance.now() });
-  });
-  await until(() => settled || (built.dispatches.held() > 0 && built.dispatches.held() === cardsOf(built, 'pull').length), t);
-  if (process.env.RIGGER_596_PHASE_ACTIVE) built.sampleTrace();
-  built.phaseTrace.push({ phase: 'markers.held', at: performance.now(), cards: built.dispatches.holding() });
-  const claimed = numbersOf(built.handed.map(({ card }) => card));
-  built.phaseTrace.push({ phase: 'columns.read.start', at: performance.now() });
-  const columns = await columnsOf(built.fake);
-  built.phaseTrace.push({ phase: 'columns.read.end', at: performance.now() });
-  const release = async () => {
-    built.phaseTrace.push({ phase: 'release.call', at: performance.now(), cards: built.dispatches.holding() });
-    built.dispatches.releaseAll();
-    await pulled;
-    if (process.env.RIGGER_596_PHASE_ACTIVE) built.sampleTrace();
-    built.phaseTrace.push({ phase: 'release.end', at: performance.now() });
-  };
-  return { claimed, columns, built, release };
-}
 
 test('given concurrency 3, four pullable cards and a claim limit of 1, `loop`\'s single pull claims exactly one card', SETTLES_WITHIN, async (t) => {
   const { claimed, columns, release } = await claimOnce({ concurrency: 3, limit: 1 }, t);
@@ -2683,30 +2393,28 @@ test('a claim limit that is not a positive whole number is refused naming the cl
 
 /**
  * Two concurrent single pulls on one `loop` handle, each with limit `limit`, over one pullable
- * card, while the fake board holds both pulls' reads unresolved and every maker stand-in is held.
- * Answers what each read returned, the cards the two pulls handed the maker stand-in together, and
- * the board's writes, the last two read before any maker stand-in is released.
+ * card, whose first move the board takes only once both pulls have read it, and every maker
+ * stand-in held. Answers what each read returned, the board's writes before any maker stand-in is
+ * released, and the cards the two pulls handed the maker stand-in by the time both have settled.
  */
 async function twoClaims(limit, t) {
   const fake = boardOf([7]);
-  const releases = [];
   const answered = [];
-  const board = handleOn(fake, {
-    beforeRead: () => releases.push(fake.holdNextRead()),
-    onRead: (items) => answered.push(items.map((item) => [item.number, item.column])),
-  });
-  const built = world({ fake, concurrency: 2, board });
+  const board = handleOn(fake, { onRead: (items) => answered.push(items.map((item) => [item.number, item.column])) });
+  const items = { ...fake.operations, moveItem: async (...args) => {
+    await until(() => answered.length === 2, t);
+    return fake.operations.moveItem(...args);
+  } };
+  const built = world({ fake, items, concurrency: 2, board });
 
   const pulls = [built.loop.pull(limit), built.loop.pull(limit)];
-  await until(() => releases.length === 2, t);
-  assert.equal(releases.length, 2, 'both reads are held at once');
-  releases.forEach((release) => release());
   await until(() => answered.length === 2 && built.dispatches.held() >= 1, t);
-  const claimed = [...built.dispatches.started];
   const writes = fake.writes();
-  built.dispatches.releaseAll();
-  await Promise.all(pulls);
-  return { answered, claimed, writes };
+  let ended = false;
+  const settled = Promise.allSettled(pulls).then((all) => { ended = true; return all; });
+  await until(() => { built.dispatches.releaseAll(); return ended; }, t);
+  for (const { status, reason } of await settled) assert.equal(status, 'fulfilled', reason?.stack);
+  return { answered, claimed: [...built.dispatches.started], writes };
 }
 
 test('given one pullable card, two concurrent `loop`\'s single pulls each with a claim limit of 1 claim it exactly once, though both reads returned it as Ready', SETTLES_WITHIN, async (t) => {
@@ -2718,7 +2426,6 @@ test('given one pullable card, two concurrent `loop`\'s single pulls each with a
 });
 
 /** Each claim limit the event items are shown under: 1, and none. */
-const LIMITS = [1, undefined];
 
 test('each card `loop`\'s single pull claims from the ready column, with a claim limit of 1 and with none, has one L2 transition event from ready into coding', SETTLES_WITHIN, async (t) => {
   for (const limit of LIMITS) {
@@ -2775,116 +2482,22 @@ test('given concurrency 3, no ready card, and one dispatchable card each in codi
   await release();
 });
 
-test('after `loop`\'s single pull returns, the state directory holds nothing but the event stream', SETTLES_WITHIN, async (t) => {
-  const bodyStart = performance.now();
-  const deadline = bodyStart + 10_000;
-  synchronousDeadline = deadline;
-  const stopSynchronousTrace = startSynchronousTrace();
-  process.env.RIGGER_596_PHASE_ACTIVE = '1';
-  t.rigger596Worlds = [];
-  let finished = false;
-  let guardReport;
-  let guardRecord;
-  let bodyEnd;
-  const guard = diagnosticGuard({
-    done: () => finished,
-    snapshot: () => {
-      const record = t.rigger596Worlds.find(({ built }) => !built || !built.phaseTrace.some(({ phase }) => phase === 'directory.asserted')) ?? t.rigger596Worlds.at(-1) ?? { limit: 1, begun: bodyStart };
-      guardRecord = record;
-      return targetBoundary(record, bodyStart);
-    },
-    within: 8_000,
-  }).then((report) => {
-    if (!report) return;
-    guardReport = report;
-    console.error(`RIGGER596_GUARD ${JSON.stringify(report)}`);
-    console.error(`RIGGER596_RESULT ${JSON.stringify(boundedPhaseResult(guardRecord, bodyStart, report))}`);
-    t.rigger596ReleaseHold?.();
-  });
-  t.after(async () => {
-    const traceEnd = bodyEnd ?? performance.now();
-    t.rigger596ReleaseHold?.();
-    finished = true;
-    await guard;
-    for (const limit of LIMITS) {
-      const record = t.rigger596Worlds.find((each) => each.limit === limit);
-      console.error(`RIGGER596_RESULT ${JSON.stringify(boundedPhaseResult(record ?? { limit, built: null }, bodyStart, guardReport))}`);
-      if (!record) {
-        console.error(`RIGGER596_TRACE ${JSON.stringify({ limit: limit ?? 'N', bodyStart, deadline, construction: 'not reached', pull: 'not reached', laterPhases: 'not reached' })}`);
-        continue;
-      }
-      const { built, begun, constructionEnd } = record;
-      if (!built) {
-        console.error(`RIGGER596_TRACE ${JSON.stringify({ limit: limit ?? 'N', bodyStart, deadline, bodyEnd: bodyEnd ?? 'not reached', begun, constructionEnd, pull: 'not reached', laterPhases: 'not reached', synchronousCalls: synchronousSummary(bodyStart, deadline, t.rigger596Worlds, traceEnd) })}`);
-        continue;
-      }
-      built.sampleTrace();
-      const attempts = built.attempts.map(({ layer, card, dispatch, event, accepted, at, fields }) => ({ layer, card, dispatch, event, accepted, at: at ?? 'not reached', fields }));
-      const runs = built.agent.runs().map(({ card, role, pid }) => ({ card, role, pid }));
-      const boundary = targetBoundary(record, bodyStart);
-      console.error(`RIGGER596_TRACE ${JSON.stringify({ limit: limit ?? 'N', bodyStart, deadline, bodyEnd: bodyEnd ?? 'not reached', begun, constructionEnd, boundary, synchronousCalls: synchronousSummary(bodyStart, deadline, t.rigger596Worlds, traceEnd), phaseTrace: built.phaseTrace, attempts, runs, board: built.fake.requests(), directory: readdirSync(built.directory, { recursive: true }) })}`);
-      built.closeTrace();
-    }
-    delete process.env.RIGGER_596_PHASE_ACTIVE;
-    stopSynchronousTrace();
-  });
-  for (const limit of LIMITS) {
-    const { claimed, built, release } = await claimOnce({ concurrency: 3, limit }, t);
-    await release();
-
-    assert.ok(claimed.length > 0, String(limit));
-    assert.deepEqual(readdirSync(built.directory, { recursive: true }).filter((path) => !/^output(?:\/d-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}(?:\/(?:stdout|stderr))?)?$/.test(path)), ['events.jsonl', 'groups.json'], String(limit));
-    built.phaseTrace.push({ phase: 'directory.asserted', at: performance.now(), files: readdirSync(built.directory, { recursive: true }) });
-  }
-  bodyEnd = performance.now();
+test('after `loop`\'s single pull returns, the state directory holds nothing but the event stream', { timeout: BACKSTOP }, async (t) => {
+  await checkDirectory(claimOnce, t);
 });
 
 test('a target boundary uses its supplied clock on both sides of the single-pull deadline', () => {
   const record = { built: null, limit: undefined };
-  const before = targetBoundary(record, 100, () => 10_099);
-  const atBound = targetBoundary(record, 100, () => 10_100);
-  const after = targetBoundary(record, 100, () => 10_101);
+  const before = targetBoundary(record, 100, () => BACKSTOP + 99);
+  const atBound = targetBoundary(record, 100, () => BACKSTOP + 100);
+  const after = targetBoundary(record, 100, () => BACKSTOP + 101);
 
-  assert.equal(before.elapsedMs, 9_999);
+  assert.equal(before.elapsedMs, BACKSTOP - 1);
   assert.equal(before.beforeBound, true);
-  assert.equal(atBound.elapsedMs, 10_000);
+  assert.equal(atBound.elapsedMs, BACKSTOP);
   assert.equal(atBound.beforeBound, false);
-  assert.equal(after.elapsedMs, 10_001);
+  assert.equal(after.elapsedMs, BACKSTOP + 1);
   assert.equal(after.beforeBound, false);
-});
-
-/** Reads terminal world results while preserving interim reports for the child diagnostic. */
-function completedWorldResults(output) {
-  const results = output.split('\n').filter((line) => line.includes('RIGGER596_RESULT '))
-    .map((line) => JSON.parse(line.slice(line.indexOf('RIGGER596_RESULT ') + 'RIGGER596_RESULT '.length)))
-    .filter(({ phase, lastBoundary }) => phase === 'E' && lastBoundary === 'directory.asserted');
-  assert.equal(results.length, 2, 'one bounded result per completed world');
-  assert.deepEqual(results.map(({ world }) => world), [1, 'N'], 'one completed result for each expected world');
-  return results;
-}
-
-test('a completed single-pull target reports bounded results for both worlds', { timeout: 20_000 }, () => {
-  const env = { ...process.env };
-  delete env.NODE_TEST_CONTEXT;
-  const targetName = "after `loop`'s single pull returns, the state directory holds nothing but the event stream";
-  const target = spawnSync(process.execPath, [
-    '--test',
-    `--test-name-pattern=^${targetName}$`,
-    decodeURIComponent(new URL(import.meta.url).pathname),
-  ], { env, encoding: 'utf8', timeout: 18_000 });
-  const output = `${target.stdout ?? ''}\n${target.stderr ?? ''}`;
-  assert.equal(target.status, 0, `ordinary target exited ${target.status}; signal ${target.signal ?? 'none'}; error ${target.error?.code ?? 'none'}`);
-  const results = completedWorldResults(output);
-  assert.deepEqual(results.map(({ world, phase, lastBoundary, guardBeforeInnerBound, incompleteEvidence }) =>
-    ({ world, phase, lastBoundary, guardBeforeInnerBound, incompleteEvidence })), [
-    { world: 1, phase: 'E', lastBoundary: 'directory.asserted', guardBeforeInnerBound: 'not needed', incompleteEvidence: 'none' },
-    { world: 'N', phase: 'E', lastBoundary: 'directory.asserted', guardBeforeInnerBound: 'not needed', incompleteEvidence: 'none' },
-  ]);
-  for (const result of results) {
-    assert.deepEqual(Object.keys(result).sort(), ['elapsedMs', 'guardBeforeInnerBound', 'incompleteEvidence', 'lastBoundary', 'phase', 'readOperation', 'world'].sort());
-    assert.equal(result.readOperation, null);
-    assert.ok(Number.isFinite(result.elapsedMs) && result.elapsedMs >= 0 && result.elapsedMs < SETTLES_WITHIN.timeout);
-  }
 });
 
 test('completed-world evidence excludes an earlier interim guard result', () => {
@@ -2909,218 +2522,6 @@ test('completed-world evidence rejects missing, duplicate and unfinished worlds'
   assert.throws(() => completedWorldResults(`${first}\n${first}`), /one completed result for each expected world/, 'duplicate first world cannot replace the second');
   assert.throws(() => completedWorldResults(`${first}\n${second}\n${second}`), /one bounded result per completed world/, 'extra duplicate terminal');
   assert.throws(() => completedWorldResults(`${first}\n${pending}`), /one bounded result per completed world/, 'a pending world is not completed');
-});
-
-test('a loop world records its stand-in warm before the pull can begin', () => {
-  const built = world({ cards: [], concurrency: 1 });
-
-  assert.deepEqual(built.phaseTrace.map(({ phase }) => phase), ['warm.start', 'warm.end']);
-  assert.ok(built.phaseTrace[0].at <= built.phaseTrace[1].at);
-});
-
-test('a held pre-claim read reports the missing Q boundary before the single-pull timeout', SETTLES_WITHIN, async () => {
-  const fake = boardOf([1, 2, 3, 4]);
-  const releaseRead = fake.holdNextRead();
-  const bodyStart = performance.now();
-  process.env.RIGGER_596_PHASE_ACTIVE = '1';
-  const built = world({ fake, concurrency: 3 });
-  built.phaseTrace.push({ phase: 'pull.call', at: performance.now() });
-  let settled = false;
-  const pulled = built.loop.pull(1).finally(() => { settled = true; });
-  try {
-    const report = await diagnosticGuard({
-      done: () => settled || built.handed.length > 0,
-      snapshot: () => targetBoundary({ limit: 1, built, begun: bodyStart }, bodyStart),
-      within: 250,
-    });
-    console.error(`RIGGER596_CONTROL ${JSON.stringify(report)}`);
-    assert.equal(report.phase, 'Q');
-    assert.equal(report.world, 1);
-    assert.equal(report.maker, 'not reached');
-    assert.equal(report.lastBoundary, 'readColumns.start');
-    assert.match(report.firstMissingCondition, /readColumns/);
-    assert.ok(report.elapsedMs < SETTLES_WITHIN.timeout, `guard reported after ${report.elapsedMs} ms`);
-    assert.equal(built.handed.length, 0);
-  } finally {
-    releaseRead();
-    await waitFor(() => built.dispatches.held() === 1 || settled);
-    built.dispatches.releaseAll();
-    await pulled;
-    built.closeTrace();
-    delete process.env.RIGGER_596_PHASE_ACTIVE;
-  }
-});
-
-/** Classifies a nested target from its process result and bounded phase records. */
-function childOutcome(child, output = '') {
-  const records = [];
-  for (const line of output.split('\n')) {
-    const at = line.indexOf('RIGGER596_RESULT ');
-    if (at < 0) continue;
-    try {
-      const record = JSON.parse(line.slice(at + 'RIGGER596_RESULT '.length));
-      if (['W', 'Q', 'D', 'H', 'P', 'S2', 'S4', 'E'].includes(record.phase)
-          && ['before', 'late', 'absent', 'not needed'].includes(record.guardBeforeInnerBound)
-          && ['none', 'world absent', 'guard absent', 'guard late'].includes(record.incompleteEvidence)) records.push(record);
-    } catch { /* An incomplete child record is absent evidence. */ }
-  }
-  const observed = records.findLast(({ phase, guardBeforeInnerBound }) => phase !== 'E' && guardBeforeInnerBound !== 'not needed')
-    ?? records.at(-1);
-  const errorCode = child.error?.code ?? null;
-  const kind = errorCode === 'ETIMEDOUT' ? 'parent timeout'
-    : errorCode ? 'launch error'
-      : child.signal ? 'signal'
-        : child.status !== 0 && output.includes('test timed out after 10000ms') ? 'inner target timeout'
-          : child.status !== 0 ? 'nonzero exit' : 'exited zero';
-  return {
-    kind,
-    status: child.status ?? null,
-    errorCode,
-    signal: child.signal ?? null,
-    phase: observed?.phase ?? null,
-    guardBeforeInnerBound: observed?.guardBeforeInnerBound ?? 'absent',
-    incompleteEvidence: observed?.incompleteEvidence ?? 'phase and guard absent',
-  };
-}
-
-/** Reads only the actual recorded stand-in identities from the target's two TRACE worlds. */
-function recordedStandInPids(output) {
-  const lines = output.split('\n').filter((line) => line.includes('RIGGER596_TRACE '));
-  assert.equal(lines.length, 2, 'recorded stand-in provenance needs both worlds exactly once');
-  let traces;
-  try {
-    traces = lines.map((line) => JSON.parse(line.slice(line.indexOf('RIGGER596_TRACE ') + 'RIGGER596_TRACE '.length)));
-  } catch {
-    assert.fail('recorded stand-in provenance contains malformed JSON');
-  }
-  assert.ok(traces.every((trace) => trace !== null && typeof trace === 'object' && !Array.isArray(trace)), 'recorded stand-in provenance needs trace objects');
-  assert.deepEqual(traces.map(({ limit }) => limit === undefined ? 'N' : limit), [1, 'N'], 'recorded stand-in provenance needs both distinct worlds');
-  const pids = [];
-  for (const trace of traces) {
-    assert.ok(Array.isArray(trace.runs) && trace.runs.length > 0, 'recorded stand-in provenance needs a nonempty run record per world');
-    for (const run of trace.runs) {
-      assert.ok(run !== null && typeof run === 'object' && Number.isSafeInteger(run.pid) && run.pid > 0, 'recorded stand-in provenance needs positive integer PIDs');
-      pids.push(run.pid);
-    }
-  }
-  assert.equal(new Set(pids).size, pids.length, 'recorded stand-in provenance contains duplicate PIDs');
-  return pids;
-}
-
-/** Observes each proven run identity without treating a live or refused probe as absence. */
-function recordedStandInAbsence(output, probe = (pid, signal) => process.kill(pid, signal)) {
-  return recordedStandInPids(output).map((pid) => {
-    try {
-      probe(pid, 0);
-      return { pid, state: 'present' };
-    } catch (error) {
-      return { pid, state: error?.code === 'ESRCH' ? 'absent' : 'unknown' };
-    }
-  });
-}
-
-/** Retains only this held child's separate returned bytes and private observation record. */
-function heldChildCustody(prefix, child) {
-  if (prefix === undefined) return () => {};
-  assert.ok(typeof prefix === 'string' && prefix.startsWith('/') && !prefix.includes('\0'), 'held-child custody prefix refused');
-  const privateCreate = { flag: 'wx', mode: 0o600 };
-  try {
-    for (const stream of ['stdout', 'stderr']) {
-      if (Buffer.isBuffer(child[stream])) fs.writeFileSync(`${prefix}.${stream}.original`, child[stream], privateCreate);
-    }
-  } catch (error) {
-    throw Object.assign(new Error('held-child custody refused'), { code: error.code });
-  }
-  return (observation) => {
-    const retained = {
-      child: { status: child.status ?? null, errorCode: child.error?.code ?? null, signal: child.signal ?? null },
-      streams: {
-        stdout: Buffer.isBuffer(child.stdout) ? 'buffer' : child.stdout == null ? 'missing' : 'non-buffer',
-        stderr: Buffer.isBuffer(child.stderr) ? 'buffer' : child.stderr == null ? 'missing' : 'non-buffer',
-      },
-      observation,
-    };
-    try {
-      fs.writeFileSync(`${prefix}.absence-observation.json`, JSON.stringify(retained), privateCreate);
-    } catch (error) {
-      throw Object.assign(new Error('held-child custody refused'), { code: error.code });
-    }
-  };
-}
-
-test('the target guard reports a held second-world board read before its shared bound', { timeout: 20_000 }, () => {
-  const custodyPrefix = process.env.RIGGER1099_PRIVATE_EVIDENCE_PREFIX;
-  const env = { ...process.env, RIGGER_596_TARGET_HOLD: 'second' };
-  delete env.NODE_TEST_CONTEXT;
-  delete env.RIGGER1099_PRIVATE_EVIDENCE_PREFIX;
-  const targetName = "after `loop`'s single pull returns, the state directory holds nothing but the event stream";
-  const target = spawnSync(process.execPath, [
-    '--test',
-    `--test-name-pattern=^${targetName}$`,
-    decodeURIComponent(new URL(import.meta.url).pathname),
-  ], {
-    env,
-    encoding: 'buffer',
-    timeout: 18_000,
-  });
-  const finishCustody = heldChildCustody(custodyPrefix, target);
-  const output = `${target.stdout ?? ''}\n${target.stderr ?? ''}`;
-  const child = childOutcome(target, output);
-  console.error(`RIGGER596_CHILD ${JSON.stringify(child)}`);
-  const probes = [];
-  let observations;
-  try {
-    observations = recordedStandInAbsence(output, (pid, signal) => {
-      try {
-        const answer = process.kill(pid, signal);
-        probes.push({ pid, signal, result: 'returned', errorCode: null });
-        return answer;
-      } catch (error) {
-        probes.push({ pid, signal, result: 'threw', errorCode: typeof error?.code === 'string' ? error.code : null });
-        throw error;
-      }
-    });
-  } finally {
-    finishCustody({
-      provenance: observations === undefined ? null : { worlds: 2, runs: observations.length, pids: observations.map(({ pid }) => pid) },
-      observations: observations ?? null,
-      probes,
-    });
-  }
-  assert.ok(Buffer.isBuffer(target.stdout) && Buffer.isBuffer(target.stderr), 'held target capture needs both original Buffer streams');
-  assert.equal(target.error === undefined, true, 'held target must return without a launch or capture error');
-  assert.equal(target.signal, null, 'held target must return without a terminating signal');
-  assert.ok(observations.every(({ state }) => state === 'absent'), 'each recorded stand-in must be absent after child exit');
-  const guardLine = output.split('\n').find((line) => line.includes('RIGGER596_GUARD '));
-  assert.ok(guardLine, JSON.stringify(child));
-  const report = JSON.parse(guardLine.slice(guardLine.indexOf('RIGGER596_GUARD ') + 'RIGGER596_GUARD '.length));
-  assert.equal(report.phase, 'Q');
-  assert.equal(report.world, 'N');
-  assert.equal(report.maker, 'not reached');
-  assert.equal(report.lastBoundary, 'readColumns.start');
-  assert.match(report.firstMissingCondition, /readColumns completion and first claim/);
-  assert.ok(report.elapsedMs >= 8_000 && report.elapsedMs < SETTLES_WITHIN.timeout, `guard elapsed ${report.elapsedMs} ms`);
-  assert.equal(report.beforeBound, true);
-  const results = output.split('\n').filter((line) => line.includes('RIGGER596_RESULT '))
-    .map((line) => JSON.parse(line.slice(line.indexOf('RIGGER596_RESULT ') + 'RIGGER596_RESULT '.length)));
-  const heldWorld = results.find(({ world }) => world === 'N');
-  assert.deepEqual(heldWorld && {
-    world: heldWorld.world,
-    phase: heldWorld.phase,
-    lastBoundary: heldWorld.lastBoundary,
-    readOperation: heldWorld.readOperation,
-    guardBeforeInnerBound: heldWorld.guardBeforeInnerBound,
-    incompleteEvidence: heldWorld.incompleteEvidence,
-  }, {
-    world: 'N',
-    phase: 'Q',
-    lastBoundary: 'readColumns.start',
-    readOperation: 'readColumns',
-    guardBeforeInnerBound: 'before',
-    incompleteEvidence: 'none',
-  });
-  assert.equal(target.status, 0, JSON.stringify(child));
-  console.error(`RIGGER596_TARGET_CONTROL ${JSON.stringify(report)}`);
 });
 
 test('recorded stand-in provenance requires two distinct nonempty worlds and unique valid PIDs', () => {
@@ -3312,7 +2713,7 @@ test('a child outcome uses a bounded observed Q record and distinguishes an inne
   assert.equal(observed.guardBeforeInnerBound, 'before');
   assert.equal(observed.incompleteEvidence, 'none');
 
-  const timedOut = childOutcome({ status: 1, error: undefined, signal: null }, `${record}\ntest timed out after 10000ms`);
+  const timedOut = childOutcome({ status: 1, error: undefined, signal: null }, `${record}\ntest timed out after ${BACKSTOP}ms`);
   assert.equal(timedOut.kind, 'inner target timeout');
   assert.equal(timedOut.phase, 'Q');
   const unrelatedExit = childOutcome({ status: 1, error: undefined, signal: null }, record);
@@ -3555,8 +2956,8 @@ test('across a `loop`\'s single pull the sink refused and a later one it accepte
   built.dispatches.releaseAll();
   await next;
 
-  // The accepted pull's own events, and no other: R-SCHED-4 has only the owner and a repeated
-  // infrastructure failure change admission, and the halt is neither.
+  // The accepted pull's own events, and no other: R-SCHED-174 names what changes
+  // admission, and the halt is not among it.
   const pulled = new Set(['L3 trigger', 'L3 pull', 'L2 transition', 'L3 slot.release', 'L3 dispatch', 'L1 workspace.made', 'L1 dispatch.start', 'L1 dispatch.end']);
   pulled.add('L0 call.end');
   pulled.add('L2 acceptance.history');
@@ -4104,7 +3505,9 @@ test('resume removes the closer through admission and the next pull claims as wh
   const next = built.loop.pull();
   const done = settledOf(next);
   try {
-    await positive(() => done() || built.dispatches.heldNow(83));
+    await positive(() => done() || built.dispatches.heldNow(83), BACKSTOP);
+    // A pull that settled without holding card 83 never will, so L3 ends here rather than wait on it.
+    if (done() && !built.dispatches.heldNow(83)) throw new Error('the pull settled without holding card 83');
     assert.deepEqual(built.dispatches.started, [83]);
     await positive(() => built.dispatches.heldNow(83));
     assert.deepEqual(built.dispatches.started, [83]);
@@ -4257,7 +3660,7 @@ test('a closed removal followed by unchanged refusal or injected ignore runs onc
       const reached = await handle.run().catch((held) => { failure = held; });
       assert.equal(calls, 1, `${action}: invocation ${invocation} repeats no unchanged cleanup`);
       assert.equal(failure, undefined, failure?.message);
-      assert.deepEqual(reached, [action === 'refuse' ? { card: number, action, reason: 'missing acceptance' } : { card: number, action }]);
+      assert.deepEqual(reached, [action === 'refuse' ? { card: number, action, reason: 'missing acceptance: no plain `- ` bullet under a heading that is exactly `Acceptance`' } : { card: number, action }]);
       assert.deepEqual(built.fake.writes(), []);
       assert.deepEqual(built.dispatches.started, []);
     }
@@ -4309,7 +3712,7 @@ test('a refused redo start after closed cleanup releases once without an immedia
 
 
 // proves R-WORK-56
-test('closed cleanup composes each Owner write rejection with actual cleanup failure and excludes that outer claim until the next invocation', BOUNDS[60_000], async () => {
+test('closed cleanup composes each Owner write rejection with actual cleanup failure and excludes that outer claim until the next invocation', SETTLES_WITHIN, async () => {
   for (const column of [COLUMNS.review, COLUMNS.owner]) for (const cleanupFails of [false, true]) for (const rejected of ['postIssueComment', 'moveItem', 'addIssueLabel']) {
     const number = 194;
     const cleanup = new Error('/escalations/rigger-194/reviewer remains: partial removal');
@@ -4389,7 +3792,7 @@ import { repositoryIn } from './git-repository.mjs';
 import { removeCardDirectories } from '../src/execution/workspace.mjs';
 
 // proves R-WORK-56, R-RECORD-9
-test('an actual closed cleanup names its unrecorded removal while a one-shot refusal permits ordinary dispatch and persistent refusal prevents it', BOUNDS[60_000], async (t) => {
+test('an actual closed cleanup names its unrecorded removal while a one-shot refusal permits ordinary dispatch and persistent refusal prevents it', SETTLES_WITHIN, async (t) => {
   for (const persistent of [false, true]) {
     const number = 196;
     const repository = repositoryIn('rigger-closed-record-repository-');
@@ -4440,7 +3843,7 @@ test('an actual closed cleanup names its unrecorded removal while a one-shot ref
 
 
 // proves R-WORK-40
-test('a held Review judge whose pull closes keeps the card directories until the first eligible pull after its dispatch ends', BOUNDS[60_000], async (t) => {
+test('a held Review judge whose pull closes keeps the card directories until the first eligible pull after its dispatch ends', SETTLES_WITHIN, async (t) => {
   const number = 197;
   const pull = 1970;
   const removed = [];
@@ -4481,7 +3884,7 @@ import { pullFor } from './judge-world.mjs';
 
 
 // proves R-WORK-40
-test('another cards held maker does not exclude an eligible closed cleanup when a concurrency slot remains', BOUNDS[60_000], async (t) => {
+test('another cards held maker does not exclude an eligible closed cleanup when a concurrency slot remains', SETTLES_WITHIN, async (t) => {
   const target = 198;
   const other = 199;
   const removed = [];
@@ -4509,7 +3912,7 @@ test('another cards held maker does not exclude an eligible closed cleanup when 
 
 
 // proves R-WORK-56
-test('a closed cleanup rechecks claim availability after an independently delayed facts read', BOUNDS[60_000], async (t) => {
+test('a closed cleanup is claimed once where a second pull waits on the delayed facts read of the first', SETTLES_WITHIN, async (t) => {
   const number = 200;
   const built = world({ cards: [cardIn(number, COLUMNS.owner)], forge: { pullRequests: [{ number: 733, head: `rigger-${number}`, sha: 'd6d079f3258e1b74aad7baf725895b8d74c5b315', closed: true }] } });
   const settings = { ...config, concurrency: 2, board: { ...config.board, columns: COLUMNS } };
@@ -4542,17 +3945,16 @@ test('a closed cleanup rechecks claim availability after an independently delaye
   second = handle.pull(1);
   const ended = settledOf(second);
   second.catch(() => {});
-  await waitFor(() => ended() || removals > 0);
-  assert.equal(removals, 1);
   releaseFacts();
-  await waitFor(() => firstEnded() || removals > 1);
-  assert.equal(removals, 1, 'stale facts must not enter a second removal');
-  assert.deepEqual(await first, [], 'the stale facts caller takes no second same-card claim');
+  await waitFor(() => ended() || removals > 1);
+  assert.equal(removals, 1, 'the second pull must not enter a second removal');
+  assert.deepEqual(await second, [], 'the second pull takes no second same-card claim');
   assert.equal(removals, 1);
+  assert.equal(firstEnded(), false, 'the first pull\'s claim is still at its removal');
   assert.deepEqual(cardsOf(built, 'slot.release'), []);
   assert.equal((built.repository.held().issues[0].comments ?? []).length, 0);
   releaseRemoval();
-  const reached = await second;
+  const reached = await first;
   assert.equal(reached[0].action, 'escalate');
   assert.deepEqual(cardsOf(built, 'pull'), [number]);
   assert.deepEqual(cardsOf(built, 'slot.release'), [number]);
@@ -4560,7 +3962,7 @@ test('a closed cleanup rechecks claim availability after an independently delaye
 
 
 // proves R-WORK-56
-test('one closed claim spans delayed removal and every following owner write without duplicate cleanup or early release', BOUNDS[60_000], async (t) => {
+test('one closed claim spans delayed removal and every following owner write without duplicate cleanup or early release', SETTLES_WITHIN, async (t) => {
   const number = 201;
   const entered = [];
   const releases = [];
@@ -4608,7 +4010,7 @@ test('one closed claim spans delayed removal and every following owner write wit
 
 
 // proves R-WORK-56, R-WORK-39
-test('reopening before closed facts prevents removal while reopening after the selected snapshot restores no removed directory', BOUNDS[60_000], async () => {
+test('reopening before closed facts prevents removal while reopening after the selected snapshot restores no removed directory', SETTLES_WITHIN, async () => {
   for (const when of ['before', 'after']) {
     const number = 202;
     const repository = repositoryIn('rigger-closed-reopen-repository-');
@@ -4646,11 +4048,12 @@ test('reopening before closed facts prevents removal while reopening after the s
 
 import { clonedFromOrigin } from './git-repository.mjs';
 import { makeWorkspace } from '../src/execution/workspace.mjs';
+import { agentFiles } from './verb-consumer.mjs';
 
 // proves R-WORK-56, R-WORK-37
-test('a new attempt after closed cleanup retains the real directories it creates on later eligible-looking Coding reads after dispatch ends', BOUNDS[60_000], async (t) => {
+test('a new attempt after closed cleanup retains the real directories it creates on later eligible-looking Coding reads after dispatch ends', SETTLES_WITHIN, async (t) => {
   const number = 203;
-  const { repository } = clonedFromOrigin(temporaryDirectory('rigger-closed-coding-git-'));
+  const { repository } = clonedFromOrigin(temporaryDirectory('rigger-closed-coding-git-'), agentFiles(config));
   const root = temporaryDirectory('rigger-closed-coding-root-');
   let built;
   let removals = 0;
@@ -4724,7 +4127,7 @@ test('a failed closed cleanup followed by escalation stays withheld until the ow
 });
 
 // proves R-LOOP-2, R-ESCALATE-4
-test('L3 stamps the maker id and routes its issue note to Owner without dispatching a judge', { timeout: 20_000 }, async (t) => {
+test('L3 stamps the maker id and routes its issue note to Owner without dispatching a judge', SETTLES_WITHIN, async (t) => {
   const number = 939;
   const note = (id) => [
     'I cannot meet acceptance item 1.',
@@ -4769,7 +4172,7 @@ test('L3 stamps the maker id and routes its issue note to Owner without dispatch
 });
 
 // proves R-LOOP-2, R-ESCALATE-4
-test('a refused maker note escalation keeps the card out of later pulls in the invocation', { timeout: 20_000 }, async (t) => {
+test('a refused maker note escalation keeps the card out of later pulls in the invocation', SETTLES_WITHIN, async (t) => {
   const number = 940;
   const refusal = new Error('the issue comment write was refused');
   const fake = boardOf([number]);
@@ -5213,19 +4616,6 @@ test('J15: absent and empty clocks retain the same run answer and event sequence
   assert.deepEqual(observed[1], observed[0]);
 });
 
-test('J16: the default clock fires a report while a claim holds run open', async () => {
-  const built = reportWorld(undefined);
-  const { stop } = keptUp(built);
-  try {
-    await positive(() => built.dispatches.held() === 1);
-    await positive(() => built.l3Events().some(({ event, outcome }) => event === 'trigger.outcome' && outcome === 'job'));
-    assert.equal(built.l3Events().filter(({ trigger }) => trigger === 'clock').length, 1);
-  } finally {
-    built.dispatches.releaseAll();
-    await stop();
-  }
-});
-
 /** How many `trigger` events of kind `kind` L3 has recorded in `built`. */
 const count = (built, kind) => triggersOf(built).filter((trigger) => trigger === kind).length;
 
@@ -5247,7 +4637,9 @@ test('L1: run stays up past the drain while a report trigger is declared, record
     await clock.advance(CLOCK_START + 5_000);
     assert.equal(ended(), false, 'run did not end at the drain');
     assert.equal(count(built, 'drain'), 1, 'one drain for the idle period');
-    assert.deepEqual(settledIn(handed), [{ status: 'fulfilled', value: [] }], 'the drain handed the verb what settled');
+    const [drain, ...polls] = handed;
+    assert.deepEqual(drain.settled, { status: 'fulfilled', value: [] }, 'the drain handed the verb what settled');
+    assert.deepEqual(polls.map(({ settled, later, drain: again }) => ({ settled, later, again })), [{ settled: { status: 'fulfilled', value: [] }, later: true, again: undefined }], 'the one later poll handed over its account alone');
   } finally {
     await stop();
   }
@@ -5514,7 +4906,8 @@ test('L12: a poll whose trigger event the sink refuses claims nothing, hands the
     const before = tried();
     await clock.advance(CLOCK_START + 2000);
     assert.equal(tried(), before + 1, 'the next poll fired on schedule');
-    assert.equal(settledIn(handed).length, 2, 'the accepted poll hands nothing over');
+    assert.equal(settledIn(handed).length, 3);
+    assert.deepEqual(settledIn(handed)[2], { status: 'fulfilled', value: [] }, 'the accepted poll hands over its account alone, and not the refusal again');
   } finally {
     await stop();
   }
@@ -5557,7 +4950,7 @@ test('each hand-over of a clock-held run is handed before the next poll fires', 
     await clock.advance(CLOCK_START + 1000);
     await clock.advance(CLOCK_START + 2000);
     assert.equal(tried(), 3, 'the first pull and two polls');
-    assert.deepEqual(order, [1, 2], 'each hand-over came after its own pull and before the next poll');
+    assert.deepEqual(order, [1, 2, 3], 'each hand-over came after its own pull and before the next poll');
   } finally {
     controller.abort();
     await running;
@@ -5578,9 +4971,11 @@ async function endHeldVerb({ ended }, trace) {
  * once the stop has fired and the stopping call has returned, as a maker whose start was slow
  * under load does. It answers as `run` answers a stopped run with nothing left to write.
  */
-const verbWithLateMaker = ({ stop }) => new Promise((resolve, reject) => {
+const verbWithLateMaker = ({ stop, host }) => new Promise((resolve, reject) => {
   stop.addEventListener('abort', () => setImmediate(() => {
-    const maker = childProcess.spawn('claude', ['--append-system-prompt-file', 'engineer.md'], { stdio: ['pipe', 'ignore', 'ignore'] });
+    const maker = host.spawn('claude', ['--append-system-prompt-file', 'engineer.md'], { env: {}, cwd: process.cwd(), stdio: ['pipe', 'ignore', 'ignore'] });
+    maker.stdout.resume();
+    maker.stderr.resume();
     maker.once('error', reject);
     maker.once('close', (code) => resolve({ text: '', code }));
     maker.stdin.end('The work for card #10.');
@@ -5605,11 +5000,11 @@ test('L7: through the run verb, a clock-held run fires a pull at its slot releas
   const { agent, consumer, running, stop, ended } = keptUpRunVerb({ items: [verbCard(10, 'Ready')], plan: { 10: { engineer: { hold: true, pr: true } } }, clock });
   const pulls = () => (fs.existsSync(streamPath(`${consumer}/.rigger`)) ? readEventsAt(`${consumer}/.rigger`) : []).filter(({ event, trigger }) => event === 'trigger' && trigger === 'pull').length;
   try {
-    await trace('positive: agent.held(10)', positive(() => agent.held(10)));
+    await trace('positive: agent.held(10)', positive(() => agent.held(10), BACKSTOP));
     assert.equal(pulls(), 1);
     l7Trace.released();
     agent.release(10);
-    await trace('positive: pulls() === 2', positive(() => pulls() === 2, 11_961));
+    await trace('positive: pulls() === 2', positive(() => pulls() === 2));
     l7Trace.ended();
     assert.equal(clock.now(), CLOCK_START, 'the second pull was the slot release\'s, not a poll');
   } finally {
@@ -5661,18 +5056,18 @@ test('L15: the run verb writes a report firing\'s hand-over as it settles, rende
 
 test('L16: one idle poll with admission open makes the forge calls the journal measures, for two board states', async (t) => {
   const states = [
-    { name: 'one card in Done', a: 0, r: 0, cards: [cardIn(20, COLUMNS.done)], pullRequests: [] },
-    { name: 'two cards in Owner, each holding one open pull request', a: 2, r: 2, cards: [cardIn(20, COLUMNS.owner), cardIn(21, COLUMNS.owner)],
+    { name: 'one card in Done', a: 0, r: 0, o: 0, cards: [cardIn(20, COLUMNS.done)], pullRequests: [] },
+    { name: 'two cards in Owner, each holding one open pull request', a: 2, r: 2, o: 2, cards: [cardIn(20, COLUMNS.owner), cardIn(21, COLUMNS.owner)],
       pullRequests: [20, 21].map((number) => ({ number: 1000 + number, head: `rigger-${number}`, sha: String(number).padStart(40, '0') })) },
   ];
   const counted = [];
-  for (const { name, a, r, cards, pullRequests } of states) {
+  for (const { name, a, r, o, cards, pullRequests } of states) {
     const clock = manualClock();
     const fake = boardOf(cards);
     const calls = [];
     const handle = handleOn(fake);
     const board = Object.fromEntries(Object.entries(handle).map(([read, call]) => [read, (...args) => { calls.push(read); return call(...args); }]));
-    const built = reportWorld(clock, { fake, board, triggers: HOUR_AWAY, forge: { pullRequests } });
+    const built = reportWorld(clock, { fake, board, triggers: HOUR_AWAY, forge: { pullRequests, issues: cards.map(({ number }) => ({ number })) } });
     for (const [read, call] of Object.entries(built.repository.operations)) {
       built.repository.operations[read] = (...args) => { calls.push(read); return call(...args); };
     }
@@ -5686,16 +5081,17 @@ test('L16: one idle poll with admission open makes the forge calls the journal m
       assert.equal(count(built, 'pull'), pulls + 1, 'one idle poll');
       assert.equal(built.l3Events().filter(({ event }) => event === 'pull').length, claims, 'the poll claimed nothing');
       const poll = calls.slice(before);
-      counted.push({ name, a, r, calls: poll.length, judged: 3 + a + 6 * r });
-      t.diagnostic(`${name}: ${poll.length} forge calls (${poll.join(', ')}); judged 3 + a + 6r = ${3 + a + 6 * r}`);
+      counted.push({ name, a, r, o, calls: poll.length, judged: 3 + a + 6 * r + o });
+      t.diagnostic(`${name}: ${poll.length} forge calls (${poll.join(', ')}); judged 3 + a + 6r + o = ${3 + a + 6 * r + o}`);
     } finally {
       await stop();
     }
   }
   // Derived from "What a poll costs"'s premise list, not from the code: readColumns and readPriority
   // once each; readBranches once where any card is in Ready, Coding, Review or Owner; one pull
-  // request read per such card; and six reads for each card holding one open pull request.
-  assert.deepEqual(counted.map(({ calls }) => calls), [2, 2 + 1 + 2 + 2 * 6]);
+  // request read per such card; six reads for each card holding one open pull request; and one read of
+  // the issue's timeline for each such card in Owner that shows no escalation label.
+  assert.deepEqual(counted.map(({ calls }) => calls), [2, 2 + 1 + 2 + 2 * 6 + 2]);
 });
 
 // proves R-SCHED-28
@@ -5705,7 +5101,7 @@ test('L14: a drain that reads admission closed writes each card that settled bes
   const triggers = { hourly: { interval: 1000, anchor: new Date(CLOCK_START).toISOString(), catchUp: 'skip', job: 'report' } };
   const { agent, consumer, written, running, stop, ended } = keptUpRunVerb({ items: [verbCard(10, 'Ready')], plan: { 10: { engineer: { hold: true, exit: 1 } } }, clock, triggers });
   try {
-    await trace('positive: agent.held(10)', positive(() => agent.held(10)));
+    await trace('positive: agent.held(10)', positive(() => agent.held(10), BACKSTOP));
     seed(`${consumer}/.rigger`, 'owner-a1.json', closerText({ reason: 'owner paused claims' }));
     agent.release(10);
     await trace('positive: written.length === 1', positive(() => written.length === 1));
@@ -5756,13 +5152,13 @@ test('L2: with no clock declared, a run that fails answers the merge base\'s fai
 });
 
 // proves R-SCHED-28
-test('L14: at a drain the run verb writes each card that settled since the previous drain, and does not exit', BOUNDS[60_000], async () => {
+test('L14: at a drain the run verb writes each card that settled since the previous drain, and does not exit', SETTLES_WITHIN, async () => {
   const trace = keptUpTrace('L14 settled at drain');
   const clock = manualClock();
   const { written, running, stop } = keptUpRunVerb({ items: [verbCard(10, 'Ready')], plan: { 10: { engineer: { pr: true }, reviewer: { findings: true } } }, clock });
   const ended = settledOf(running);
   try {
-    await trace('positive: written.length === 1', positive(() => written.length === 1, BOUNDS[60_000].timeout / 2));
+    await trace('positive: written.length === 1', positive(() => written.length === 1));
     const lines = written[0].split('\n');
     assert.match(lines[0], /^rigger run: claimed #10 from board \d+; its maker exited 0 and pull request #\d+ is open from rigger-10, so the card is in review/);
     assert.equal(lines[1], 'rigger run: card #10\'s judge `reviewer` exited 0');
@@ -5811,7 +5207,7 @@ const HAND_OVER_WAYS = [
 
 const NOTICE = /^rigger run: the notice for hold /gm;
 for (const { way, plan, held, refuse, card, lines, code, closer = ['owner-a1.json', closerText({ reason: 'owner paused claims' })], items = [], failingRead, notices = 0, poll = false } of HAND_OVER_WAYS) {
-  test(`hand-over ways: ${way}: the verb writes each card that settled, each line beside it, and the status`, BOUNDS[60_000], async (t) => {
+  test(`hand-over ways: ${way}: the verb writes each card that settled, each line beside it, and the status`, SETTLES_WITHIN, async (t) => {
     const trace = keptUpTrace(`hand-over ways: ${way}`);
     const clock = manualClock();
     const append = fs.appendFileSync;
@@ -5832,18 +5228,19 @@ for (const { way, plan, held, refuse, card, lines, code, closer = ['owner-a1.jso
     syncBuiltinESMExports();
     try {
       if (held !== undefined) {
-        await trace('positive: agent.held(10, held)', positive(() => agent.held(10, held), BOUNDS[60_000].timeout / 3));
+        await trace('positive: agent.held(10, held)', positive(() => agent.held(10, held)));
         seed(`${consumer}/.rigger`, ...closer);
         agent.release(10, held);
       }
-      await trace('positive: written.length > 0', positive(() => written.length > 0, BOUNDS[60_000].timeout / 3));
+      await trace('positive: written.length > 0', positive(() => written.length > 0));
       if (poll) {
-        // An idle poll after the hand-over hands over only what it read: under a closed
-        // admission, its closers (L10), and nothing the previous hand-over already carried.
+        // An idle poll after the hand-over says only what differs from what the run last said
+        // (`R-SCHED-158`): the board, which no hand-over had said, and neither the closer the first
+        // one named nor anything else it carried.
         await trace('clock.advance(+1000)', clock.advance(CLOCK_START + 1000));
-        assert.equal(written.length, 2, 'the idle poll under a closed admission named its closers');
-        assert.match(written[1], /^rigger run: admission is closed by /m);
-        assert.doesNotMatch(written[1], /claimed #10|no card was pullable|the notice for hold|refused/, 'the idle poll repeats nothing');
+        assert.equal(written.length, 2, 'the idle poll under a closed admission said what the board holds');
+        assert.match(written[1], /^rigger run: as this poll read it, the board holds work/);
+        assert.doesNotMatch(written[1], /admission is closed|claimed #10|no card was pullable|the notice for hold|refused/, 'the idle poll repeats nothing');
       }
       const answer = await trace('stop', stop());
       t.diagnostic(JSON.stringify({ written, answer }));
@@ -5863,12 +5260,12 @@ for (const { way, plan, held, refuse, card, lines, code, closer = ['owner-a1.jso
   });
 }
 
-test('hand-over ways: a card L2 refuses is written at the drain, and an idle poll that refuses it again hands nothing more over', BOUNDS[60_000], async () => {
+test('hand-over ways: a card L2 refuses is written at the drain, and an idle poll that refuses it again hands nothing more over', SETTLES_WITHIN, async () => {
   const trace = keptUpTrace('hand-over ways: L2 refusal');
   const clock = manualClock();
   const { written, running, stop } = keptUpRunVerb({ items: [REFUSED_CARD], clock });
   try {
-    await trace('positive: written.length === 1', positive(() => written.length === 1, BOUNDS[60_000].timeout / 4));
+    await trace('positive: written.length === 1', positive(() => written.length === 1));
     assert.match(written[0], /^rigger run: from board \d+, no card was pullable$/m);
     assert.equal(written[0].match(/#11\b/g)?.length, 1, 'the refusal is written once, at the drain');
     for (const at of [1000, 2000, 3000]) await trace(`clock.advance(+${at})`, clock.advance(CLOCK_START + at));
@@ -5881,12 +5278,12 @@ test('hand-over ways: a card L2 refuses is written at the drain, and an idle pol
   }
 });
 
-test('hand-over ways: a refusal met at each of several pulls before the first hand-over is written once in it', BOUNDS[60_000], async (t) => {
+test('hand-over ways: a refusal met at each of several pulls before the first hand-over is written once in it', SETTLES_WITHIN, async (t) => {
   const trace = keptUpTrace('hand-over ways: several pulls');
   const clock = manualClock();
   const { written, running, stop } = keptUpRunVerb({ items: [verbCard(10, 'Ready'), REFUSED_CARD], plan: DELIVERED, clock });
   try {
-    await trace('positive: written.length === 1', positive(() => written.length === 1, BOUNDS[60_000].timeout / 4));
+    await trace('positive: written.length === 1', positive(() => written.length === 1));
     t.diagnostic(JSON.stringify(written));
     assert.match(written[0], IN_REVIEW, 'card #10 delivered, its slot released before the first hand-over');
     assert.equal(written[0].match(/#11\b/g)?.length, 1, 'the refusal is written once in the first hand-over');
@@ -5903,8 +5300,6 @@ test('A5: the run verb hands L3 its record, so a trigger the stream already arms
   const { gitIn, repositoryAt, withOrigin } = await import('./git-repository.mjs');
   const { COLUMNS: VERB_COLUMNS, FIELDS, PROJECT, REPO, consumerConfig } = await import('./verb-consumer.mjs');
   const { onClock } = await import('./clock-report-verb-world.mjs');
-  const { withFirstOnPath } = await import('./process-fixtures.mjs');
-  const { dirname } = await import('node:path');
   const anchor = new Date(CLOCK_START).toISOString();
   const hourly = { interval: 3_600_000, anchor, catchUp: 'skip', job: 'report' };
   const root = temporaryDirectory('rigger-verb-record-');
@@ -5919,13 +5314,14 @@ test('A5: the run verb hands L3 its record, so a trigger the stream already arms
     { ts: anchor, run: 'r-earlier', layer: 'L3', event: 'run.start', concurrency: 1 },
     { ts: anchor, run: 'r-earlier', layer: 'L3', event: 'trigger.armed', name: 'armed', interval: hourly.interval, anchor },
   ].map((event) => `${JSON.stringify(event)}\n`).join(''));
-  const fake = installFakeGh(temporaryDirectory('rigger-verb-record-gh-'), {
+  const fake = forgeAt(temporaryDirectory('rigger-verb-record-gh-'), {
     repo: REPO, project: PROJECT, board: { columns: VERB_COLUMNS, fields: FIELDS, items: [] }, origin: `${root}/origin.git`,
   });
   const clock = manualClock(CLOCK_START + 1000);
   const written = [];
   const controller = new AbortController();
-  const running = onClock(clock, () => withFirstOnPath(dirname(fake.gh), () => runVerb({ target: consumer, clock, write: (text) => written.push(text), stop: controller.signal })));
+  const { options } = verbWorld(consumer, fake, clock);
+  const running = onClock(clock, () => runVerb({ ...options, write: (text) => written.push(text), stop: controller.signal }));
   running.catch(() => {});
   const ofThisRun = () => readEventsAt(`${consumer}/.rigger`).filter(({ run }) => run !== 'r-earlier');
   try {
@@ -5945,7 +5341,7 @@ async function makerSettlementRefusal(t, changeKind = false) {
   const root = temporaryDirectory('rigger-maker-settlement-');
   const making = makingWorkspaces(root);
   const paths = new Map();
-  const built = onManualHost(t, {
+  const built = world({
     cards: [42, { ...readyCard(95), labels: ['type:handoff'] }], concurrency: 1, makerHold: false, fresh: false,
     kinds: { change: { ...KINDS.change, judges: ['owner'] }, handoff: { ...KINDS.change, select: { labels: ['type:handoff'] } }, correction: { ...KINDS.change, select: { labels: ['type:correction'] } } },
     workspace: async (number) => { const made = await making(number); paths.set(number, made.path); return made; },
@@ -6036,7 +5432,7 @@ test('a refused maker settlement keeps a changed maker identity eligible and ret
 
 // Each settlement producer retains its own refusal while the next pull omits the same action.
 // proves R-RECORD-9, R-SCHED-6, R-WORK-56
-test('settlement recording refusals retain original causes and omit the selected action across maker judge removal and merge paths', BOUNDS[60_000], async (t) => {
+test('settlement recording refusals retain original causes and omit the selected action across maker judge removal and merge paths', SETTLES_WITHIN, async (t) => {
   const cases = [
     ['maker.failed', 'L2', 'maker.failed'], ['maker.withheld', 'L2', 'review.withheld'],
     ['maker.transition', 'L2', 'transition'], ['maker.end', 'L1', 'dispatch.end'],
@@ -6067,7 +5463,7 @@ test('settlement recording refusals retain original causes and omit the selected
       fs.mkdirSync(scratch, { recursive: true });
       fs.writeFileSync(join(scratch, 'kept.txt'), 'the actual directory to remove');
     }
-    built = onManualHost(t, { cards: [initial, { ...readyCard(95), labels: ['type:handoff'] }], concurrency: 1, makerHold: false, fresh: false,
+    built = world({ cards: [initial, { ...readyCard(95), labels: ['type:handoff'] }], concurrency: 1, makerHold: false, fresh: false,
       kinds: { change: { ...KINDS.change, judges: judging || continuingMaker ? ['reviewer'] : ['owner'] }, handoff: { ...KINDS.change, select: { labels: ['type:handoff'] } } },
       workspace: async (card) => { const made = await making(card); paths.set(card, made.path); return made; },
       ...(stage === 'judge.withheld' ? { judgeDirectory: (card, role, at) => makeJudgeDirectory({ root, topic: 'rigger-{number}', repository: join(root, 'absent-repository'), card, role, head: at, sink: built.sink }) } : {}),
@@ -6162,7 +5558,7 @@ test('settlement recording refusals retain original causes and omit the selected
 
 // Every fresh admission consults invocation memory; asks progressing an admitted judge retain its retry.
 // proves R-SCHED-6, R-RECORD-9, R-WORK-56
-test('judge selection memory covers pull fresh-maker continuing-maker and removal-redo entries in every identity state', { timeout: 120_000 }, async (t) => {
+test('judge selection memory covers pull fresh-maker continuing-maker and removal-redo entries in every identity state', SETTLES_WITHIN, async (t) => {
   const { columnChanges } = await import('../src/workflow/transitions.mjs');
   const { makingJudgeDirectories } = await import('./loop-world.mjs');
   for (const entry of ['pull', 'fresh-maker', 'continuing-maker', 'removal-redo']) {
@@ -6195,7 +5591,7 @@ test('judge selection memory covers pull fresh-maker continuing-maker and remova
       const steps = provisioning ? { prepare: { run: 'true', required: true } } : {};
       // These are fake-repository's documented PR/comment shapes, as in the reviewer's real-L2 probe.
       // Ready with a deleted line selects a fresh maker; Review with closed history selects removal.
-      const built = onManualHost(t, { cards: [card], kinds, concurrency: 1, fresh: false, makerHold: false,
+      const built = world({ cards: [card], kinds, concurrency: 1, fresh: false, makerHold: false,
         forge: { pullRequests: [{ number: 733, head: 'rigger-42', sha: seeded ? oldHead : givenHead, mergeBase: 'b'.repeat(40),
           diff: 'diff --git a/help b/help\n', closed: !seeded && ['fresh-maker', 'removal-redo'].includes(entry),
           comments: seeded ? covered : entry === 'continuing-maker' ? continuation() : targetComments,
@@ -6205,7 +5601,7 @@ test('judge selection memory covers pull fresh-maker continuing-maker and remova
       const making = makingWorkspaces(root);
       const directories = makingJudgeDirectories(root);
       const settings = { ...config, concurrency: 1, clock: undefined, kinds, provisioning: steps };
-      const clock = { ...manualClock(), pause: async () => {} };
+      const clock = manualClock(CLOCK_START, { onPause: async () => {} });
       let phase = seeded ? 'seed' : entry === 'pull' ? 'target' : 'prepare';
       let seedEnded = false;
       let transitioned = false;
@@ -6283,7 +5679,7 @@ test('judge selection memory covers pull fresh-maker continuing-maker and remova
         kill: async () => {}, workspace: making, workspaceTip: async () => newHead,
         judgeDirectory: async (...args) => { const made = await directories(...args); locations.set(args[1], made.main); return made; },
         removeDirectories: async () => { removals += 1; }, state: built.directory,
-        environment: { ...process.env, PATH: built.agent.first() }, run: 'r-test', clock, host: { ...realHost, clock },
+        environment: { ...process.env, PATH: built.agent.first() }, run: 'r-test', clock, host: { ...built.agent.host, clock },
       });
       const result = await handle.run().then((value) => ({ value }), (failure) => ({ failure }));
       const reached = result.value ?? result.failure?.reached ?? [];
@@ -6407,7 +5803,7 @@ test('Table C C1: a continuing maker that exits 0 at the head it was given escal
 // proves R-LOOP-32
 test('Table C C2: with rounds remaining the unchanged head escalates at once and spends no round', async () => {
   const head = 'a'.repeat(40);
-  const built = world({ ...returnedAt(head, { rounds: 3 }), clock: { now: () => 0, pause: async () => assert.fail('the first read showed the head') } });
+  const built = world({ ...returnedAt(head, { rounds: 3 }), clock: manualClock(0, { onPause: async () => assert.fail('the first read showed the head') }) });
   const before = await heldOf(built, 96);
 
   await continuingPull(built);
@@ -6446,7 +5842,7 @@ test('Table C C3: in a kept-up run later pulls dispatch nothing for the escalate
 // proves R-LOOP-32
 test('Table C C4: after a no-clock run the escalation label holds the next invocation back', SETTLES_WITHIN, async (t) => {
   const head = 'a'.repeat(40);
-  const built = onManualHost(t, { ...returnedAt(head), concurrency: 1, fresh: false });
+  const built = world({ ...returnedAt(head), concurrency: 1, fresh: false });
   const before = await heldOf(built, 96);
 
   await drive(built);
@@ -6555,7 +5951,7 @@ test('Table C C8: a tip at the given head that the forge never shows runs the ex
 // proves R-LOOP-32
 test('Table C C9: a continuing maker that exits non-zero at the head it was given stays in coding and escalates nothing', async () => {
   const head = 'a'.repeat(40);
-  const built = world({ ...returnedAt(head), fresh: false, answer: () => ({ exit: 7, output: '' }), clock: { now: () => 0, pause: async () => assert.fail('a failed maker reads no forge head') } });
+  const built = world({ ...returnedAt(head), fresh: false, answer: () => ({ exit: 7, output: '' }), clock: manualClock(0, { onPause: async () => assert.fail('a failed maker reads no forge head') }) });
   const before = await heldOf(built, 96);
   const pulled = built.loop.pull();
   await positive(() => built.dispatches.holding().includes(96));
@@ -6574,7 +5970,7 @@ test('Table C C9: a continuing maker that exits non-zero at the head it was give
 
 // proves R-LOOP-32
 test('Table C C10: a fresh maker that exits 0 moves to review and escalates nothing', async () => {
-  const built = world({ cards: [readyCard(96)], clock: { now: () => 0, pause: async () => assert.fail('a fresh maker waits for no head') } });
+  const built = world({ cards: [readyCard(96)], clock: manualClock(0, { onPause: async () => assert.fail('a fresh maker waits for no head') }) });
   const before = await heldOf(built, 96);
 
   await continuingPull(built);
@@ -6619,7 +6015,7 @@ test('Table C C12: a forge read that fails at the unchanged head stays in coding
 // proves R-LOOP-32
 test('Table C C12: a refused escalation comment at the unchanged head fails the run, naming it, and no second maker runs', SETTLES_WITHIN, async (t) => {
   const head = 'a'.repeat(40);
-  const built = onManualHost(t, { ...returnedAt(head), concurrency: 1, fresh: false });
+  const built = world({ ...returnedAt(head), concurrency: 1, fresh: false });
   built.repository.postIssueComment = async () => { throw new Error('the issue comment write was refused'); };
   const before = await heldOf(built, 96);
 
@@ -6629,4 +6025,21 @@ test('Table C C12: a refused escalation comment at the unchanged head fails the 
   const [{ category, reason }, ...others] = escalationsOf(built, 96);
   assert.deepEqual({ category, reason, others }, { category: 'ambiguous', reason: unchangedReason(head), others: [] });
   await leftInCoding(built, 96, before);
+});
+
+// The break: a trial admits the merge first in pull order, which dispatches no role and so can
+// answer nothing, or takes the merge beside it.
+// proves R-SCHED-176
+test('a trial due while the card first in pull order answers merge admits the first card whose answer dispatches a role, and the merge waits', async () => {
+  const head = '8'.repeat(40);
+  const clock = manualClock(CLOCK_START);
+  const directory = stateOf();
+  seed(directory, 'hold-a.json', JSON.stringify({ reason: 'a usage limit', time: CLOCK_START - 3_600_000, run: 'r-earlier', limit: { provider: 'claude' } }));
+  const built = world({
+    cards: [cardIn(82, COLUMNS.owner), readyCard(95)], concurrency: 1, directory, clock,
+    forge: { pullRequests: [{ number: 182, head: 'rigger-82', sha: head, mergeable: 'mergeable', comments: [markerComment({ card: 82, pull: 182, head, body: PASSING, role: 'owner' })] }] },
+  });
+  await settling(built, settledOf(built.loop.pull()));
+  assert.deepEqual(built.l3Events().filter(({ event }) => event === 'pull').map(({ card, trial }) => ({ card, trial })), [{ card: 95, trial: true }]);
+  assert.deepEqual(built.l3Events().filter(({ event }) => event === 'merge.end'), [], 'the merge waits');
 });

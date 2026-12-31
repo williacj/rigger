@@ -2,6 +2,7 @@
 // creating a field, adding a column and creating a label, each one write through its own side's
 // runner. It also holds the adapter's operations to the fake board's.
 
+import './gh-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -351,7 +352,7 @@ test('the adapter\'s operations, reads and writes alike, are exactly the fake bo
 });
 
 test('every command the forge adapter runs is gh', async () => {
-  // The forge adapter's share of `R-SAFE-2`: every call it makes to the forge is handed to the
+  // The forge adapter's share of `R-SAFE-11`: every call it makes to the forge is handed to the
   // runner's spawn as `gh`, which holds the credentials the owner already gave it. It declares no
   // proof of the requirement, whose other network paths, git and the agent CLIs, it never reaches.
   const send = forge();

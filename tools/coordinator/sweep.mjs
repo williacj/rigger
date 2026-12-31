@@ -8,8 +8,11 @@
 //
 // RIGGER_WORKTREE_ROOT (default $HOME/GitHub/rigger-worktrees) is the root whose own entries it
 // reads. RIGGER_CONFIG (default the rigger.config.mjs of the checkout holding this file) names the
-// config it reads `repo` and `worktrees.topic` from. SWEEP_READ_TIMEOUT (default 60) is how many
-// seconds a read of the forge may take before it counts as unanswered.
+// config it reads `repo` and `worktrees.topic` from. Where that file's directory holds a
+// rigger.pin.json, it reads rigger.config.mjs at the commit the pin names instead, from the repository
+// holding that directory, and refuses a pin it cannot read before any read of the forge or removal
+// (D38 rules 2 and 3). SWEEP_READ_TIMEOUT (default 60) is how many seconds a read of the forge may
+// take before it counts as unanswered.
 //
 // It reads only entries whose whole name matches one of these, where <pr>, <card> and <round> are
 // runs of decimal digits and <role> is architect, engineer, pm, reviewer or spike-engineer:
@@ -32,6 +35,9 @@ import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
+import { PIN, parsePin, pinnedText, refusingImports } from '../../src/config/pin.mjs';
+import { gitEnvironment } from '../../src/substrate/git-environment.mjs';
+
 const ROLES = '(?:architect|engineer|pm|reviewer|spike-engineer)';
 const PATTERNS = [
   { kind: 'judge', match: new RegExp(`^judge-([0-9]+)-codex-r[0-9]+$`) },
@@ -53,9 +59,13 @@ function fail(message) {
   process.exit(2);
 }
 
-/** Runs a command, returning its status, output, and whether it failed to start or to answer. */
+/**
+ * Runs a command, returning its status, output, and whether it failed to start or to answer. The
+ * child inherits no variable that redirects git, so each git or gh it runs acts on the repository the
+ * call names (`src/substrate/git-environment.mjs`).
+ */
 function call(command, args, { cwd, timeout } = {}) {
-  const result = spawnSync(command, args, { cwd, encoding: 'utf8', timeout, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' }, maxBuffer: 256 * 1024 * 1024 });
+  const result = spawnSync(command, args, { cwd, encoding: 'utf8', timeout, env: gitEnvironment({ ...process.env, GIT_OPTIONAL_LOCKS: '0' }), maxBuffer: 256 * 1024 * 1024 });
   if (result.error?.code === 'ETIMEDOUT') return { silent: true };
   if (result.error) return { missing: result.error.code === 'ENOENT', error: result.error.message };
   return { status: result.status, stdout: result.stdout, stderr: result.stderr.trim() };
@@ -168,10 +178,10 @@ class Sweep {
     if (remote.status !== 0) return `cannot read the forge's refs: ${remote.stderr || remote.error}`;
     const refs = remote.stdout.split('\n').filter(Boolean).map((line) => line.split('\t')).filter(([, ref]) => !ref.endsWith('^{}'));
     const advertised = [...new Set(refs.map(([sha]) => sha))];
-    const present = spawnSync('git', ['-C', dir, 'cat-file', '--batch-check=%(objectname) %(objecttype)'], { input: advertised.join('\n') + '\n', encoding: 'utf8' });
+    const present = spawnSync('git', ['-C', dir, 'cat-file', '--batch-check=%(objectname) %(objecttype)'], { input: advertised.join('\n') + '\n', encoding: 'utf8', env: gitEnvironment() });
     const local = new Set(present.stdout.split('\n').filter((line) => line.endsWith(' commit')).map((line) => line.split(' ')[0]));
     const heads = git('rev-parse', '--verify', '-q', 'HEAD').status === 0 ? ['HEAD'] : [];
-    const unheld = spawnSync('git', ['-C', dir, 'rev-list', '--branches', '--tags', ...heads, '--stdin'], { input: [...local].map((sha) => `^${sha}`).join('\n') + '\n', encoding: 'utf8' });
+    const unheld = spawnSync('git', ['-C', dir, 'rev-list', '--branches', '--tags', ...heads, '--stdin'], { input: [...local].map((sha) => `^${sha}`).join('\n') + '\n', encoding: 'utf8', env: gitEnvironment() });
     if (unheld.status !== 0) return `cannot list its commits: ${unheld.stderr.trim()}`;
     const commits = unheld.stdout.split('\n').filter(Boolean);
     if (commits.length === 0) return null;
@@ -253,6 +263,36 @@ class Sweep {
   }
 }
 
+/**
+ * Where the config at `file` is imported from, as `{ url, copy }`: the file itself where its directory
+ * holds no config pin, and otherwise `copy`, a directory of its own holding only rigger.config.mjs at
+ * the commit the pin names, read with git from the repository holding that directory, for the caller
+ * to remove once imported, and spelled by its real path, which the guard refusing its imports names.
+ * A pin it refuses ends the run.
+ */
+async function configUrl(file) {
+  const directory = dirname(file);
+  let text;
+  try {
+    text = readFileSync(join(directory, PIN), 'utf8');
+  } catch (error) {
+    if (error.code === 'ENOENT') return { url: pathToFileURL(file).href };
+    fail(`cannot read ${PIN} in ${directory}: ${error.message}`);
+  }
+  const { commit, problem } = parsePin(text);
+  if (problem) fail(problem);
+  const git = (args) => {
+    const said = call('git', ['-C', directory, ...args], { timeout: 60000 });
+    if (said.status === 0) return { stdout: said.stdout };
+    return { why: said.silent ? 'git did not answer' : `git ${args.join(' ')} answered ${said.status ?? said.error}: ${said.stderr ?? ''}` };
+  };
+  const read = await pinnedText(commit, 'rigger.config.mjs', git);
+  if (read.problem) fail(read.problem);
+  const copy = mkdtempSync(join(tmpdir(), 'sweep-config-'));
+  writeFileSync(join(copy, 'rigger.config.mjs'), read.text);
+  return { url: pathToFileURL(join(realpathSync(copy), 'rigger.config.mjs')).href, copy };
+}
+
 async function main() {
   const args = process.argv.slice(2);
   if (args.length > 1 || (args.length === 1 && args[0] !== '--list')) fail('usage: node tools/coordinator/sweep.mjs [--list]');
@@ -261,7 +301,12 @@ async function main() {
   try { root = realpathSync.native(given); } catch (error) { fail(`cannot read the root ${given}: ${error.message}`); }
   const configPath = process.env.RIGGER_CONFIG || join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'rigger.config.mjs');
   let config;
-  try { config = (await import(pathToFileURL(resolve(configPath)).href)).default; } catch (error) { fail(`cannot read the config ${configPath}: ${error.message}`); }
+  const { url, copy } = await configUrl(resolve(configPath));
+  let unread;
+  const load = async () => (await import(url)).default;
+  try { config = copy === undefined ? await load() : await refusingImports(url, load); } catch (error) { unread = error; }
+  if (copy !== undefined) rmSync(copy, { recursive: true, force: true });
+  if (unread !== undefined) fail(`cannot read the config ${configPath}: ${unread.message}`);
   const repo = config?.repo;
   const topic = config?.worktrees?.topic;
   if (typeof repo !== 'string' || !repo) fail(`the config ${configPath} names no repo`);

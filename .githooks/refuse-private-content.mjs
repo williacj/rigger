@@ -3,8 +3,9 @@
 // private list, read off what `pre-push` was handed. It reads every commit, tag and ref name the
 // push adds, and a refusal names a row and a place and never what it matched.
 //
-// The rows, the list and what is read are card #1486's. A host without the list can push nothing
-// but a deletion. The limits, none of which it sees past:
+// The rows, the list and what is read are card #1486's, but for C2's passing cell for a domain
+// whose last label is `lock`, which is card #1699's. A host without the list can push nothing but
+// a deletion. The limits, none of which it sees past:
 //
 // - the web editor, API commits, the forge's own merge commit, CI logs, the engine's data-ref push,
 //   which uses `--no-verify`, a push to another repository or gist, and a host without the hook;
@@ -27,6 +28,14 @@ const LOCAL = /[A-Za-z0-9._%+-]/;
 const DOMAIN = /(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}/y;
 const RESERVED = /\.(?:example|test|invalid|localhost)$|^example\.(?:com|net|org)$/;
 const UNIT = /\.(?:service|scope|slice|socket|target|timer)$/;
+/** A lock filename's last label, which is no top-level domain: card #1699's cell. */
+const LOCK = /\.lock$/;
+/**
+ * What may follow `lock` for that cell to pass: the line's end, a space, a tab, nine ASCII marks,
+ * or a full stop before one of the first three. Anything else may carry the domain on.
+ */
+const LOCK_END = /^(?:[ \t"'`)\]>,;:]|\.(?:[ \t]|$)|$)/;
+const lockEnds = (line, index) => LOCK_END.test(line.slice(index, index + 2));
 
 /**
  * C2: whether the line holds an address C2's passing cell does not cover. It walks out from each
@@ -44,7 +53,7 @@ function holdsAddress(line) {
     const local = line.slice(start, at).toLowerCase();
     const domain = found[0].toLowerCase();
     if (local === 'noreply' || local === 'no-reply' || domain === 'users.noreply.github.com') continue;
-    if (RESERVED.test(domain) || UNIT.test(domain) || /^\d/.test(domain) || line[DOMAIN.lastIndex] === ':') continue;
+    if (RESERVED.test(domain) || UNIT.test(domain) || (LOCK.test(domain) && lockEnds(line, DOMAIN.lastIndex)) || /^\d/.test(domain) || line[DOMAIN.lastIndex] === ':') continue;
     return true;
   }
   return false;

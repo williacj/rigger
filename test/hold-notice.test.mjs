@@ -265,7 +265,7 @@ async function followed(world, id, number, state = 'open', others = []) {
   return { ...ran, events, writes: world.calls.filter(([call]) => [...WRITES, 'removeIssueLabel', 'closeIssue'].includes(call)).map(([call, first]) => [call, first]) };
 }
 
-// proves R-SCHED-23
+// proves R-SCHED-175
 test('a hold\'s closer naming an open issue its notice reached keeps admission closed: L2 answers the issue, still the notice, places it in Owner where it is not, and writes nothing else', async () => {
   const world = forge({ issues: [opened(12, 'a1', { timeline: [LABELLED] })], items: [{ id: 'item-12', number: 12, column: 'Review' }] });
 
@@ -276,7 +276,7 @@ test('a hold\'s closer naming an open issue its notice reached keeps admission c
   assert.deepEqual(ran.writes, [['moveItem', 'item-12']]);
 });
 
-// proves R-SCHED-4, R-SCHED-23
+// proves R-SCHED-174, R-SCHED-175
 test('a close of the status issue after the hold\'s notice reached it, made while it carried the label, is the notice closed for that hold, whoever made it, even reopened since', async () => {
   // The owner, another account with write or triage access, a bot, a deleted account, a closing
   // keyword in a merged pull request (its merger's account), and a board workflow's automation.
@@ -295,7 +295,7 @@ test('a close of the status issue after the hold\'s notice reached it, made whil
   }
 });
 
-// proves R-SCHED-23
+// proves R-SCHED-175
 test('a close that came before the hold\'s notice reached the issue is not that hold\'s: open and labelled, it stays the notice; closed, L2 opens another and the closer is renamed to it', async () => {
   const before = [LABELLED, entry('closed', { actor: 'williacj' }), entry('reopened', { actor: 'williacj' }), said('Rigger closed admission again: x\n\nHold: `a1`\n')];
   const open = forge({ issues: [opened(12, 'z9', { timeline: before })], items: [{ id: 'item-12', number: 12, column: 'Owner' }] });
@@ -310,7 +310,7 @@ test('a close that came before the hold\'s notice reached the issue is not that 
   assert.deepEqual(moves.value, { issue: 13 });
 });
 
-// proves R-SCHED-23
+// proves R-SCHED-175
 test('a close made while the issue carried the label, the label then removed, still counts for the hold', async () => {
   const world = forge({ issues: [opened(12, 'a1', { state: 'closed', labels: [], timeline: [LABELLED, entry('closed', { actor: 'williacj' }), entry('unlabeled', { actor: 'williacj', label: STATUS })] })] });
 
@@ -320,7 +320,7 @@ test('a close made while the issue carried the label, the label then removed, st
   assert.deepEqual(ran.writes, []);
 });
 
-// proves R-SCHED-23, R-SCHED-27
+// proves R-SCHED-175, R-SCHED-27
 test('an issue whose status label was removed before it was closed, or that is still open without it, is no longer the notice: L2 finds or opens another and the closer is renamed to it; its close reopens nothing', async () => {
   for (const [state, extra] of [['closed', [entry('closed', { actor: 'williacj' })]], ['open', []]]) {
     const timeline = [LABELLED, entry('unlabeled', { actor: 'williacj', label: STATUS }), ...extra];
@@ -334,7 +334,7 @@ test('an issue whose status label was removed before it was closed, or that is s
   }
 });
 
-// proves R-SCHED-23
+// proves R-SCHED-175
 test('an issue `resume` removed the label from and then closed is no longer the notice of a closer `resume` did not read: L2 opens another, and the closer survives', async () => {
   const world = forge({ issues: [opened(12, 'a1', { state: 'closed', labels: [], timeline: [LABELLED, entry('unlabeled', { label: STATUS }), entry('closed')] })] });
 
@@ -344,7 +344,7 @@ test('an issue `resume` removed the label from and then closed is no longer the 
   assert.notEqual(ran.value.closed, true);
 });
 
-// proves R-SCHED-23
+// proves R-SCHED-175
 test('an issue deleted or transferred is no longer the notice: L2 opens another and the closer is renamed to it, and deleting never clears the hold', async () => {
   // L3 read `none`; and, read again by L2 between the two, `readIssue` answering null.
   for (const [state, issues] of [['none', []], ['open', []]]) {
@@ -357,7 +357,7 @@ test('an issue deleted or transferred is no longer the notice: L2 opens another 
   }
 });
 
-// proves R-SCHED-23
+// proves R-SCHED-175
 test('an open labelled issue the notice never reached, as after a crash in step 4, gets L2\'s comment naming the hold, then is placed in Owner', async () => {
   const world = forge({ issues: [opened(12, 'z9', { timeline: [LABELLED] })] });
 
@@ -368,7 +368,7 @@ test('an open labelled issue the notice never reached, as after a crash in step 
   assert.equal(holdOf(world.issues[0].comments[0]), 'a1');
 });
 
-// proves R-SCHED-23
+// proves R-SCHED-175
 test('an open issue whose placing on the board was refused is placed in Owner at the next trigger', async () => {
   const issue = opened(12, 'a1', { timeline: [LABELLED] });
   const refused = forge({ issues: [structuredClone(issue)], refuse: { addIssue: 'gh: addProjectV2ItemById timed out' } });
@@ -382,20 +382,20 @@ test('an open issue whose placing on the board was refused is placed in Owner at
   assert.deepEqual(next.onBoard, [{ id: 'item-12', number: 12, column: 'Owner' }]);
 });
 
-// proves R-SCHED-23
+// proves R-SCHED-175
 test('an issue whose read or timeline read is refused, or a page of it, counts as unreadable: L2 claims no close, names the issue in notice.failed, and writes nothing', async () => {
   for (const [refused, step] of [['readIssue', 'read issue #12'], ['readIssueTimeline', 'read issue #12\'s timeline']]) {
     const world = forge({ issues: [opened(12, 'a1', { state: 'closed', timeline: [LABELLED, entry('closed')] })], refuse: { [refused]: 'gh: HTTP 502' } });
 
     const ran = await followed(world, 'a1', 12, 'closed');
 
-    assert.deepEqual(ran.value, { failed: { step, cause: 'gh: HTTP 502' } }, refused);
+    assert.deepEqual(ran.value, { failed: { step, cause: 'gh: HTTP 502' }, unread: true }, refused);
     assert.deepEqual(ran.events, [{ layer: 'L2', event: 'notice.failed', hold: 'a1', step, cause: 'gh: HTTP 502' }], refused);
     assert.deepEqual(ran.writes, [], refused);
   }
 });
 
-// proves R-SCHED-23
+// proves R-SCHED-175
 test('a comment naming the hold\'s id by an account without write access, or one edited after it was posted, is not the notice reaching the issue, so a close after it is not the hold\'s', async () => {
   for (const comment of [said('Hold: `a1`', { author: 'stranger', permission: 'read' }), said('Hold: `a1`', { edited: true }), said('Hold: `a1`', { author: null, permission: 'none' })]) {
     const world = forge({ issues: [opened(12, 'z9', { timeline: [LABELLED, comment, entry('closed', { actor: 'williacj' }), entry('reopened', { actor: 'williacj' })] })] });
@@ -408,14 +408,14 @@ test('a comment naming the hold\'s id by an account without write access, or one
   }
 });
 
-// proves R-SCHED-23
+// proves R-SCHED-175
 test('a label event for another label is not a status-label change: a close after another label\'s removal still counts', async () => {
   const world = forge({ issues: [opened(12, 'a1', { state: 'closed', timeline: [LABELLED, entry('labeled', { label: 'type:change' }), entry('unlabeled', { label: 'type:change' }), entry('closed')] })] });
 
   assert.deepEqual((await followed(world, 'a1', 12, 'closed')).value, { issue: 12, closed: true });
 });
 
-// proves R-SCHED-23
+// proves R-SCHED-175
 test('the status label applied at the issue\'s opening is read as carried from the opening: a close with no later label event counts', async () => {
   // The timeline the read answers for an issue opened carrying the label: its label event first.
   const world = forge({ issues: [opened(12, 'a1', { state: 'closed', timeline: [LABELLED, entry('closed', { actor: 'github-project-automation[bot]' })] })] });
@@ -559,7 +559,7 @@ test('a write step rejected with no made mark, a refused event whose result exit
   }
 });
 
-// proves R-SCHED-23
+// proves R-SCHED-175
 test('following a closer naming an issue, each write the forge made whose record the sink refused, the comment, the board add and the move, is answered as made with its unrecorded events, and no notice.failed is recorded', async () => {
   const refusedRecord = (write, answer) => Object.assign(new Error(`the sink refused 1 L0 event: call.end went unrecorded (${write})`), { code: 'EVENT_REFUSED', made: { answer }, unrecorded: [{ event: 'call.end' }] });
   for (const [write, step] of [['postIssueComment', 'comment on issue #12'], ['addIssue', 'add issue #12 to the board'], ['moveItem', 'move issue #12 to Owner']]) {
@@ -582,7 +582,7 @@ test('following a closer naming an issue, each write the forge made whose record
 /** A Proxy throwing on every trap, as a thrower can hand one. */
 const hostile = () => new Proxy({}, Object.fromEntries(['get', 'set', 'has', 'ownKeys', 'getOwnPropertyDescriptor', 'getPrototypeOf', 'defineProperty', 'deleteProperty', 'apply', 'construct', 'isExtensible', 'preventExtensions', 'setPrototypeOf'].map((name) => [name, () => { throw new Error(`the proxy refused ${name}`); }])));
 
-// proves R-SCHED-23
+// proves R-SCHED-175
 test('causeOf answers one printable line for any thrown value and never throws itself', () => {
   const cases = [
     [new Error('plain'), 'plain'],
@@ -599,7 +599,7 @@ test('causeOf answers one printable line for any thrown value and never throws i
   for (const [thrown, said] of cases) assert.equal(causeOf(thrown), said);
 });
 
-// proves R-SCHED-23
+// proves R-SCHED-175
 test('a notice step that throws a value no template can print still ends the call with notice.failed naming the step and a printable cause', async () => {
   for (const [thrown, cause] of [[Symbol('gone'), 'Symbol(gone)'], [null, 'null'], [hostile(), 'a thrown object']]) {
     const world = forge({ issues: [opened(12, 'a1', { timeline: [LABELLED] })] });
@@ -607,12 +607,12 @@ test('a notice step that throws a value no template can print still ends the cal
 
     const ran = await followed(world, 'a1', 12);
 
-    assert.deepEqual(ran.value, { failed: { step: 'read issue #12\'s timeline', cause } }, cause);
+    assert.deepEqual(ran.value, { failed: { step: 'read issue #12\'s timeline', cause }, unread: true }, cause);
     assert.deepEqual(ran.events, [{ layer: 'L2', event: 'notice.failed', hold: 'a1', step: 'read issue #12\'s timeline', cause }], cause);
   }
 });
 
-// proves R-SCHED-23
+// proves R-SCHED-175
 test('a made write whose failure cannot hand over its unrecorded events is still answered as made, naming that its events could not be named', async () => {
   const world = forge({ issues: [opened(12, 'z9', { timeline: [LABELLED] })] });
   const comment = world.writes.postIssueComment;
@@ -626,7 +626,7 @@ test('a made write whose failure cannot hand over its unrecorded events is still
   assert.deepEqual(ran.value, { failed: { step: 'comment on issue #12', cause: 'the sink refused 1 L0 event', made: { answer: { id: 1 } }, unrecorded: [{ event: 'events it could not name' }] } });
 });
 
-// proves R-SCHED-23
+// proves R-SCHED-175
 test('causeOf answers a frozen object, an Error whose cause is itself, and an Error whose message is a Symbol, each in one printable line', () => {
   const cyclic = new Error('cyclic');
   cyclic.cause = cyclic;

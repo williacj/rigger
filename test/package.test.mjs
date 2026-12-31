@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import {
-  copyFileSync, existsSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync,
+  copyFileSync, cpSync, existsSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync,
 } from 'node:fs';
 import { mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -16,6 +16,7 @@ import { pathToFileURL } from 'node:url';
 
 import template from '../templates/rigger.config.mjs';
 import { help } from '../src/cli/verbs.mjs';
+import { markerCheck } from '../src/workflow/marker.mjs';
 import { gitEnvironment } from '../src/substrate/git-environment.mjs';
 import { packResult } from '../scripts/lib/pack-result.mjs';
 import { installFakeGh } from './fake-gh.mjs';
@@ -24,8 +25,10 @@ import { repositoryAt, withOrigin } from './git-repository.mjs';
 import { installFromTarball as installRigger } from './installed-rigger.mjs';
 import { gitCalls, gitRecording, holding } from './process-fixtures.mjs';
 import { stubGh } from './stub-gh.mjs';
+import { ROUND, verdictSaying } from './home-path-cases.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 import { installStandInAgent } from './stub-claude.mjs';
+import { agentFiles } from './verb-consumer.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const read = (...parts) => readFileSync(join(root, ...parts), 'utf8');
@@ -34,12 +37,15 @@ const workflow = read('.github', 'workflows', 'ci.yml');
 
 /**
  * Table P's rows P4 to P6 of card #1342: the resolver ("Document checking"), the gate script ("The
- * required check on the forge"), and the prepack recorder `D7` rule 4 relies on with its import.
- * Written out from the card, not read from `files`, so a `files` list that drifts is caught.
+ * required check on the forge"), and the prepack recorder `D7` rule 4 relies on with its import;
+ * and the verdict check a dispatched judge runs, which the architect placed beside the gate script
+ * on card #1800. Written out from the cards, not read from `files`, so a `files` list that drifts is
+ * caught.
  */
 const SANCTIONED_SCRIPTS = [
   'scripts/doc-reference-check.mjs',
   'scripts/gate-check.mjs',
+  'scripts/verdict-check.mjs',
   'scripts/record-commit.mjs',
   'scripts/lib/pack-result.mjs',
 ];
@@ -121,7 +127,7 @@ test('the refusal is printed however quiet the npm that launched the suite was t
   assert.match(said, /EBADENGINE|Unsupported engine/);
 });
 
-test('the package declares that it ships src/, templates/ and the four scripts ARCHITECTURE.md sanctions, and nothing else', () => {
+test('the package declares that it ships src/, templates/ and the five sanctioned scripts, and nothing else', () => {
   // Card #1342's Table P, under M8-U2 Q14: what npm always includes rides along, and of ours only
   // the engine, its templates, the resolver, the gate script and the prepack recorder with its
   // import. The listing test below asks npm what that declaration produces.
@@ -146,7 +152,7 @@ function packListing() {
 const heldUnder = (directory) =>
   gitIn(root, 'ls-files', '-z', '--', directory).split('\u0000').filter(Boolean);
 
-test('the tarball holds every file under src/ and templates/, of scripts/ only the sanctioned four, and of the rest only what npm always adds', () => {
+test('the tarball holds every file under src/ and templates/, of scripts/ only the sanctioned five, and of the rest only what npm always adds', () => {
   const { paths } = packListing();
 
   for (const directory of ['src/', 'templates/']) {
@@ -155,9 +161,9 @@ test('the tarball holds every file under src/ and templates/, of scripts/ only t
     const missing = held.filter((path) => !paths.includes(path));
     assert.deepEqual(missing, [], `the tarball leaves out what git holds under ${directory}`);
   }
-  // Table P's rows P4 to P6 are the only scripts that ship; any other path under scripts/ is P8.
+  // Table P's rows P4 to P6 and the verdict check are the only scripts that ship; any other path under scripts/ is P8.
   const unsanctioned = paths.filter((path) => path.startsWith('scripts/') && !SANCTIONED_SCRIPTS.includes(path));
-  assert.deepEqual(unsanctioned, [], 'the tarball carries a script outside Table P\'s rows P4 to P6');
+  assert.deepEqual(unsanctioned, [], 'the tarball carries a script outside Table P\'s rows P4 to P6 and the verdict check');
 
   // npm adds the manifest, the README and the licence to every tarball whatever `files` says, so
   // those three are the only paths outside the declared directories a pack may carry.
@@ -301,7 +307,7 @@ test('the installed rigger once, run against a fixture repository and a fake boa
     board: { ...template.board, project: 3 },
     kinds: Object.fromEntries(Object.entries(template.kinds).map(([name, kind]) => [name, { ...kind, provisioning: [] }])),
   };
-  const fixture = withOrigin(repositoryAt(join(directory, 'fixture'), { 'rigger.config.mjs': `export default ${JSON.stringify(config)};\n` }), join(directory, 'origin.git'));
+  const fixture = withOrigin(repositoryAt(join(directory, 'fixture'), { 'rigger.config.mjs': `export default ${JSON.stringify(config)};\n`, ...agentFiles(config) }), join(directory, 'origin.git'));
   mkdirSync(join(directory, 'fake'));
   // The stand-in agent the maker runs as, beside the fake `gh`, so the narrow PATH finds it.
   const agent = installStandInAgent(join(directory, 'fake'));
@@ -326,8 +332,9 @@ test('the installed rigger once, run against a fixture repository and a fake boa
   assert.deepEqual(agent.runs().map(({ cwd, role }) => ({ cwd, role })), [{ cwd: realpathSync(workspace), role: 'engineer' }], said);
 });
 
-test('every script the repository defines is reachable from npm run', () => {
-  const commands = Object.values(manifest.scripts).join(' ');
+test('every script the repository defines is reachable from npm run, or from the check a dispatched judge\'s instruction names', () => {
+  const asked = { card: 1, pull: 2, head: '3'.repeat(40), digest: '4'.repeat(64), role: 'reviewer', provider: 'claude', items: ['An item.'], evidence: '5'.repeat(64) };
+  const commands = [...Object.values(manifest.scripts), markerCheck(asked)].join(' ');
   const defined = readdirSync(join(root, 'scripts')).filter((name) => name.endsWith('.mjs'));
   assert.ok(defined.length > 0);
   for (const name of defined) {
@@ -473,7 +480,7 @@ for (const [row, consumer, files] of [
 ]) {
   test(`${row}: in ${consumer}, every npm, npx or node command the installed init forks is defined there or sits in a passage conditioned on the repository defining it`, () => {
     const scratch = repositoryIn(`rigger-starter-commands-${row}-`, files);
-    const init = runInstalled(['init'], scratch);
+    const init = runInstalled(['init', '--starter', 'engineering'], scratch);
     assert.equal(init.status, 0, init.stderr);
 
     const commands = commandsIn(writtenBy(scratch, Object.keys(files).map((path) => join(scratch, path))));
@@ -486,8 +493,8 @@ for (const [row, consumer, files] of [
   });
 }
 
-test('the package is version 0.1.0, the first release M8-U2 Q9 a rules', () => {
-  assert.equal(manifest.version, '0.1.0');
+test('the package is version 0.4.0', () => {
+  assert.equal(manifest.version, '0.4.0');
 });
 
 test('the package publishes with public access, so npx can serve the scoped name', () => {
@@ -496,10 +503,10 @@ test('the package publishes with public access, so npx can serve the scoped name
   assert.equal(manifest.publishConfig?.access, 'public');
 });
 
-test('the tarball holds each of the four sanctioned scripts', () => {
+test('the tarball holds each of the five sanctioned scripts', () => {
   const { paths } = packListing();
   const absent = SANCTIONED_SCRIPTS.filter((path) => !paths.includes(path));
-  assert.deepEqual(absent, [], 'the tarball leaves out a script Table P\'s rows P4 to P6 ship');
+  assert.deepEqual(absent, [], 'the tarball leaves out a script Table P\'s rows P4 to P6 or the verdict check ship');
 });
 
 test('a tarball packed from the head, installed outside the checkout, runs rigger --help and records the head commit', () => {
@@ -525,4 +532,57 @@ test('the installed package resolves scripts/gate-check.mjs by the path src/cli/
   const imported = await import(new URL(specifier, pathToFileURL(verdict)).href);
 
   assert.equal(typeof imported.defaultConfig, 'function');
+});
+
+// Only a real shell and a real node show that the line's words, and the file URL standing for an
+// install path that is no plain word, reach the script as written.
+// Host reason: wiring.
+// Ordinary decision counterpart: test/verdict-check.test.mjs :: from a package installed under any path, the check names its script in a line of plain words
+// proves R-LOOP-46
+test('installed under a plain path or one holding what a shell reads, the check a judge\'s instruction names runs from a real shell for any role name', async () => {
+  const installedAt = join(installFromTarball().consumer, 'node_modules', '@williacj', 'rigger');
+  const odd = join(realpathSync(temporaryDirectory('rigger-odd-install-')), 'a *(b)\'"`id`$HOME;é%20');
+  for (const part of ['package.json', 'src', 'scripts']) cpSync(join(installedAt, part), join(odd, part), { recursive: true });
+  const id = 'd-11111111-2222-3333-4444-555555555555';
+  const digest = 'b'.repeat(64);
+  const shells = ['/bin/sh', '/bin/bash', '/bin/zsh'].filter((path) => existsSync(path));
+  const directory = temporaryDirectory('rigger-odd-verdict-');
+  for (const at of [installedAt, odd]) {
+    const { markerCheck: checkFrom } = await import(pathToFileURL(join(at, 'src', 'workflow', 'marker.mjs')).href);
+    for (const role of ['reviewer', '-reviewer', '=ls', '~', '*', '$HOME\'"`id`;é']) {
+      const command = checkFrom({ card: 1, pull: 2, head: '3'.repeat(40), digest, role, provider: 'claude', items: ['An item.'], evidence: digest }).replace('<the dispatch id>', id);
+      const lines = ['Sound.', '```rigger-marker', 'card: 1', 'pull: 2', `head: ${'3'.repeat(40)}`, `digest: ${digest}`, `role: ${role}`, 'provider: claude', 'verdict: sound', 'item 1: met', 'coverage: covered', `dispatch: ${id}`, `evidence: ${digest}`, '```', ''];
+      for (const shell of shells) {
+        writeFileSync(join(directory, '.rigger-verdict.md'), lines.join('\n'));
+        const readable = spawnSync(shell, ['-c', command], { cwd: directory, encoding: 'utf8', env: gitEnvironment() });
+        assert.deepEqual([readable.status, readable.stdout], [0, 'readable\n'], `${shell}: ${command}: ${readable.stderr}`);
+        writeFileSync(join(directory, '.rigger-verdict.md'), lines.toSpliced(1, 0, '').join('\n'));
+        const refused = spawnSync(shell, ['-c', command], { cwd: directory, encoding: 'utf8', env: gitEnvironment() });
+        assert.deepEqual([refused.status, refused.stdout.split('\n')[0]], [1, 'refused'], `${shell}: ${command}: ${refused.stderr}`);
+      }
+    }
+  }
+});
+
+// Only a process of its own shows that the check reads the home directory its environment names.
+// Host reason: wiring.
+// Ordinary decision counterpart: test/home-path.test.mjs :: the check refuses an otherwise readable verdict exactly where its text names the home directory, whatever its line endings
+// proves R-LOOP-49
+test('the installed check, run as a process with HOME naming a directory, refuses a verdict holding that path and reads it once ~ replaces it', () => {
+  const script = join(installFromTarball().consumer, 'node_modules', '@williacj', 'rigger', 'scripts', 'verdict-check.mjs');
+  const file = join(temporaryDirectory('rigger-check-verdict-'), 'verdict.md');
+  const { count, ...round } = ROUND;
+  const args = Object.entries({ ...round, items: count }).flatMap(([name, value]) => [`--${name}`, String(value)]);
+
+  const home = temporaryDirectory('rigger-check-home-');
+  const check = (text) => {
+    writeFileSync(file, verdictSaying(text));
+    return spawnSync(process.execPath, [script, file, ...args], { encoding: 'utf8', env: { ...gitEnvironment(), HOME: home } });
+  };
+
+  const refused = check(`kept ${home}/run.log`);
+  assert.deepEqual([refused.status, refused.stdout.split('\n')[0]], [1, 'refused'], refused.stderr);
+  assert.match(refused.stdout, /\bline 16\b.*write ~/);
+  const readable = check('kept ~/run.log');
+  assert.deepEqual([readable.status, readable.stdout], [0, 'readable\n'], readable.stderr);
 });

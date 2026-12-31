@@ -416,6 +416,7 @@ test('the fake gh does not model an options write that changes a held option\'s 
  */
 const ADAPTER_TESTS = ['forge-read.test.mjs', 'forge-adapter.test.mjs', 'forge-runners.test.mjs', 'forge-board-owner.test.mjs', 'forge-priority.test.mjs', 'forge-board-sharing.test.mjs'];
 ADAPTER_TESTS.push('acceptance-history.test.mjs');
+ADAPTER_TESTS.push('settings-write.test.mjs');
 
 /**
  * The arguments of every `gh` request the forge adapter issues while `file` runs, recorded by
@@ -501,7 +502,7 @@ test('the fake gh and adapter command inventories agree except the refused unfla
   if (!hasInstalledGh()) return t.skip('no installed real gh available for the recorder control');
   // Recorded rather than listed: each file runs as it does in the suite, and every request the
   // adapter's read, item-write and schema-write sides hand a runner is kept, with the item-write
-  // runner's own read. A runner sends every request as `gh` (`R-SAFE-2`), so a request is its
+  // runner's own read. A runner sends every request as `gh` (`R-SAFE-11`), so a request is its
   // arguments. What a test hands a runner itself is the test's command, not the adapter's, and
   // is not recorded.
   const issued = new Set(ADAPTER_TESTS.flatMap(commandsIssuedBy).map(commandOf));
@@ -675,6 +676,20 @@ test('a diff the fake gh declines to serve is rejected by the repository read, n
   await onPath(fake, () => assert.rejects(reads().readDiff(302), /pull request #302.*Not Found \(HTTP 404\)/));
 });
 
+test('the fake gh and the fake repository serve the comparison of a held merge base and head, refuse a scripted one, and hold no other', async () => {
+  const diff = 'diff --git a/a.txt b/a.txt\n+\x1b\n';
+  const [base, head] = ['b'.repeat(40), 'a'.repeat(40)];
+  const held = { pullRequests: [{ number: 301, head: 'rigger-7', sha: head, diff, mergeBase: base }] };
+  const refused = { pullRequests: [{ ...held.pullRequests[0], comparisonDeclined: 'too large' }] };
+  const through = (facts) => repositoryReads(BOARD, { send: forgeWithDiff(diff, facts).send });
+
+  for (const [serving, refusing] of [[through(), through({ comparisonDeclined: 'too large' })], [createFakeRepository(held).operations, createFakeRepository(refused).operations]]) {
+    assert.equal(await serving.readComparisonDiff(base, head), diff);
+    await assert.rejects(refusing.readComparisonDiff(base, head), /too large/);
+    await assert.rejects(serving.readComparisonDiff(head, base), /404|holds no comparison/);
+  }
+});
+
 test("the fake repository's reads are exactly the repository read side's, compared both ways", () => {
   // In-process worlds stand the fake repository in for the read side, so each must offer what the other does.
   const fake = Object.keys(createFakeRepository().operations);
@@ -692,14 +707,14 @@ test('the fake repository answers in process what the fake gh answers for the sa
   const main = gitIn(origin, 'rev-parse', 'refs/heads/main').trim();
   const seed = {
     branches: ['rigger-214'],
-    pullRequests: [{ number: 301, head: 'rigger-214', sha: sha(301), diff: 'd', mergeBase: sha(1), comments: [{ body: 'x', createdAt: '2026-10-01T09:30:00Z' }] }, { number: 299, head: 'rigger-214', sha: sha(299), merged: true }],
+    pullRequests: [{ number: 301, head: 'rigger-214', sha: sha(301), diff: 'd', mergeBase: sha(1), body: 'What and why.', comments: [{ body: 'x', createdAt: '2026-10-01T09:30:00Z' }] }, { number: 299, head: 'rigger-214', sha: sha(299), merged: true }],
     issues: [{ number: 214, body: 'Why.', labels: ['type:change', 'area:forge'] }, { number: 216, body: '', labels: [], repository: 'someone/elsewhere' }],
     origin,
     repo: WHERE.repo,
   };
   const fake = installed({ columns: ['Review'], items: CARDS });
   seedRepository(fake, seed);
-  const calls = [['readPullRequests', 'rigger-214'], ['readBranches', ['rigger-214', 'rigger-216']], ['readDiff', 301], ['readMergeBase', 301], ['readComments', 301], ['readDefaultBranch'], ['readIssue', 214], ['readIssue', 216], ['readIssue', 301], ['readPullRequestByNumber', 301], ['readPullRequestByNumber', 299], ['readFileAt', main, 'README'], ['readFileAt', main, 'absent.txt']];
+  const calls = [['readPullRequests', 'rigger-214'], ['readBranches', ['rigger-214', 'rigger-216']], ['readDiff', 301], ['readMergeBase', 301], ['readPullRequestBody', 301], ['readPullRequestBody', 299], ['readComments', 301], ['readDefaultBranch'], ['readIssue', 214], ['readIssue', 216], ['readIssue', 301], ['readPullRequestByNumber', 301], ['readPullRequestByNumber', 299], ['readFileAt', main, 'README'], ['readFileAt', main, 'absent.txt']];
   calls.push(['readIssueComments', 214]);
 
   const { operations } = createFakeRepository(seed);
@@ -987,7 +1002,7 @@ test('the fake repository environment reads agree with the real adapter through 
   const seed = { environments: { release: {
     can_admins_bypass: false,
     deployment_branch_policy: { protected_branches: false, custom_branch_policies: true },
-    branch_policies: [{ name: 'trunk', type: 'branch' }],
+    branch_policies: [{ id: 31, name: 'trunk', type: 'branch' }],
     variables: { APP_ID: '12345' },
     secrets: ['APP_KEY'],
   } } };

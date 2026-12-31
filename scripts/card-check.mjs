@@ -2,7 +2,7 @@
 // strict spike-registration scope and an acceptance over 30 items, with advisory hints apart.
 // It refuses no card.
 
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -12,7 +12,7 @@ import { landsIn, covers } from './preflight.mjs';
 import { CONFIG, documentChecking } from './doc-reference-check.mjs';
 import { acceptanceItems } from '../src/workflow/form-check.mjs';
 
-const REQUIREMENTS = 'docs/spec/requirements.md';
+const REQUIREMENTS = 'docs/spec/requirements';
 const RETIRED = ['docs/spec/requirements-retired.md', 'docs/spec/decisions-retired.md'];
 const SKILL = '.claude/skills/spec-style/SKILL.md';
 // The most items an acceptance holds in this repository (the acceptance skill).
@@ -67,7 +67,10 @@ const pinned = (fence) => fence.info.split(/\s+/)[0] === 'markdown';
 export function inputs(root) {
   const live = join(root, REQUIREMENTS);
   const allocated = new Set([
-    ...named([live], () => idRows(readFileSync(live, 'utf8'))),
+    ...named([live], () => readdirSync(live)).sort().flatMap((name) => {
+      const file = join(live, name);
+      return named([file], () => idRows(readFileSync(file, 'utf8')));
+    }),
     ...named(RETIRED.map((path) => join(root, path)), () => retiredIds(root)),
   ]);
   const skill = join(root, SKILL);

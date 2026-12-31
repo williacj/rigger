@@ -1,6 +1,7 @@
 // ABOUTME: Tests the maker-only git-directory handoff through L1 and the provider adapters,
 // using real git fixtures and controlled process-table answers without an agent session.
 
+import { isCodexProbe } from './stub-claude.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { realpathSync } from 'node:fs';
@@ -32,8 +33,13 @@ import { gitIn, repositoryAt, worktreeAt } from './git-repository.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 import { stepDispatch } from '../src/execution/step.mjs';
 import { dirname } from 'node:path';
+import { basename } from 'node:path';
 import { readdirSync } from 'node:fs';
 import { manualClock } from './clock-report-world.mjs';
+import { ADDING } from '../src/substrate/worktrees.mjs';
+import { detachedWorktreeAt, worktreeList } from './git-repository.mjs';
+import { listingCommandLines } from './process-fixtures.mjs';
+import { removeScratch } from '../src/execution/workspace.mjs';
 
 /** Real git exits naturally; the documented ps contract answers that its group is then absent. */
 function processTable(t) {
@@ -177,7 +183,7 @@ test('a Codex maker through L1 adds exactly the four git roots beside its tempor
 
   const common = join(request.repository, '.git');
   const added = invoked.args.flatMap((arg, index) => invoked.args[index - 1] === '--add-dir' ? [arg] : []);
-  assert.deepEqual(added, [join(common, 'worktrees', 'rigger-42'), join(common, 'objects'), join(common, 'refs'), join(common, 'logs'), join(request.scratch, 'engineer', 'tmp')]);
+  assert.deepEqual(added, [join(common, 'worktrees', 'rigger-42'), join(common, 'objects'), join(common, 'refs'), join(common, 'logs'), join(request.scratch, 'maker', 'tmp')]);
   assert.equal(events.filter((event) => event.event === 'call.end' && event.operation === 'rev-parse').length, 1, 'the git-directory read must happen once');
 });
 
@@ -226,6 +232,7 @@ async function scheduledMaker(t, { missingGit = false, routed = false, continuin
   const sessions = [];
   const host = { ...realHost,
     spawn(command, args, options) {
+      if (command === 'git' || (command === 'codex' && isCodexProbe(args))) return realHost.spawn(command, args, options);
       if (command === '/bin/sh') return recordedChild(sessions, command, args, options);
       assert.equal(command, provider);
       if (provider === 'codex') assert.equal(args[0], 'exec');
@@ -319,7 +326,7 @@ test('judges and provisioning steps receive no maker git-directory grants', asyn
   const invoked = await roleDispatch({ ...request, answer: { ...request.answer, role: 'reviewer', provider: 'codex' }, reach: [head] });
 
   const added = invoked.args.flatMap((arg, index) => invoked.args[index - 1] === '--add-dir' ? [arg] : []);
-  assert.deepEqual(added, [head, join(request.scratch, 'reviewer', 'tmp')]);
+  assert.deepEqual(added, [head, join(request.scratch, 'maker', 'tmp')]);
   assert.deepEqual(events.filter((event) => event.operation === 'rev-parse'), []);
   assert.deepEqual(stepDispatch({ run: 'git status', timeout: 1000 }, request.cwd, {}), {
     command: '/bin/sh', args: ['-c', 'git status'], cwd: request.cwd, workspace: request.cwd, env: {}, timeout: 1000,
@@ -332,7 +339,11 @@ test('a Claude maker invocation is byte-identical to an unmarked dispatch and ne
   const given = { ...request, answer: { ...request.answer, provider: 'claude' }, env: { HOME: root } };
 
   const unmarked = await roleDispatch(given);
-  const maker = await roleDispatch({ ...given, maker: true });
+  // The first dispatch ends as Rigger ends one, or the second would be made beside its directory.
+  const state = join(root, 'state');
+  const ended = await removeScratch({ host: realHost, state, path: unmarked.scratch, card: given.card, role: given.answer.role, dispatch: given.id, escalated: false, repository: given.repository, sink: given.sink, record: () => events });
+  assert.deepEqual(ended, { left: [], unrecorded: [] });
+  const maker = await roleDispatch({ ...given, state, maker: true });
 
   assert.deepEqual(maker, unmarked);
   assert.deepEqual(events.filter((event) => event.operation === 'rev-parse'), []);
@@ -344,7 +355,7 @@ test('a role routed by L3 receives only its temporary root and no git-directory 
   assert.equal(outcome.status, 'fulfilled', outcome.reason?.stack);
   assert.equal(invocations.length, 2, 'the maker and its routed role both reached the controlled agent');
   const added = invocations[1].flatMap((arg, index) => invocations[1][index - 1] === '--add-dir' ? [arg] : []);
-  assert.deepEqual(added, [join(request.scratch, 'pm', 'tmp')]);
+  assert.deepEqual(added, [join(scratchMade(events, 'pm'), 'tmp')]);
   const routed = events.find((event) => event.layer === 'L3' && event.event === 'dispatch' && event.role === 'pm');
   assert.ok(routed, 'L3 recorded the routed dispatch');
   assert.equal(events.filter((event) => event.event === 'call.end' && event.operation === 'rev-parse' && event.dispatch === routed.dispatch).length, 0, 'the routed role read git directories');
@@ -363,13 +374,13 @@ test('the template and repository Codex declarations each select their own sandb
 
 // Continuing delivery uses the same maker mark after L2 selects the existing line from its verdict.
 test('a continuing Codex maker selected by L3 receives the same four git roots', async (t) => {
-  const { request, invocations, outcome, workspaceHeads, head } = await scheduledMaker(t, { continuing: true });
+  const { request, invocations, outcome, workspaceHeads, head, events } = await scheduledMaker(t, { continuing: true });
   assert.equal(outcome.status, 'fulfilled', outcome.reason?.stack);
   assert.deepEqual(workspaceHeads, [head], 'L2 selected the existing forge head for the continuing workspace');
   assert.equal(invocations.length, 1);
   const common = join(request.repository, '.git');
   const added = invocations[0].flatMap((arg, index) => invocations[0][index - 1] === '--add-dir' ? [arg] : []);
-  assert.deepEqual(added, [join(common, 'worktrees', 'rigger-42'), join(common, 'objects'), join(common, 'refs'), join(common, 'logs'), join(request.scratch, 'engineer', 'tmp')]);
+  assert.deepEqual(added, [join(common, 'worktrees', 'rigger-42'), join(common, 'objects'), join(common, 'refs'), join(common, 'logs'), join(scratchMade(events, 'engineer'), 'tmp')]);
 });
 
 /** Every directory above `path`, nearest first, as Claude Code's own `CLAUDE.md` search reaches them. */
@@ -411,6 +422,20 @@ function wholeInvocation(handed, root) {
   return JSON.parse(JSON.stringify({ ...handed, ...folder, ...codexHome(handed.env.CODEX_HOME), args: stableArgs(handed.args, root), input: handed.input.toString('utf8') }).split(root).join('<root>'));
 }
 
+/** The scratch directory L1 recorded making for `role` in `events`, whose name comes from the dispatch's own id. */
+function scratchMade(events, role) {
+  const made = events.filter((event) => event.event === 'workspace.made' && event.role === role);
+  assert.equal(made.length, 1, `L1 made ${made.length} scratch directories for ${role}`);
+  return made[0].path;
+}
+
+/** `value` with the scratch directory `path` of a dispatch of `role` spelled `<its base>/<role>`, as the literals below name it. */
+function inRoleScratch(value, path, role) {
+  const text = JSON.stringify(value);
+  assert.ok(text.includes(path), `nothing names the scratch directory ${path}`);
+  return JSON.parse(text.split(path).join(join(dirname(path), role)));
+}
+
 /** A role's dispatch in each shape L3 gives one, with a prompt of two parts so neither can be lost. */
 async function dispatched(t, shape, provider, { declared = false } = {}) {
   const { request, root } = layout(t);
@@ -431,13 +456,13 @@ async function dispatched(t, shape, provider, { declared = false } = {}) {
   const handed = await roleDispatch({ ...request, env: { HOME: root },
     answer: { ...request.answer, role, provider, instruction: 'Do the work.\n', evidence: 'Card #42: the evidence.\n' },
     cwd: main, directory: place ?? request.directory, reach: shape === 'judge' ? [join(place, 'head')] : [], maker: shape === 'maker' });
-  return wholeInvocation(handed, root);
+  return inRoleScratch(wholeInvocation(handed, root), '<root>/scratch/rigger-42/maker', role);
 }
 
 // The merge base's whole invocations, literal, so that no code under test can agree with itself. Read
 // by running merge-base production over these fixtures; `proof:diff` shows them passing there too.
 const FIXTURE_PROMPT = 'Do the work.\nCard #42: the evidence.\n';
-const SKILLS_OFF = 'skills.config=[{path = "/private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/14e5e87e-e900-48c7-97f1-e0486606347c/scratchpad/c489-probe/home/skills/.system/imagegen/SKILL.md", enabled = false}, {path = "/private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/14e5e87e-e900-48c7-97f1-e0486606347c/scratchpad/c489-probe/home/skills/.system/openai-docs/SKILL.md", enabled = false}, {path = "/private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/14e5e87e-e900-48c7-97f1-e0486606347c/scratchpad/c489-probe/home/skills/.system/skill-creator/SKILL.md", enabled = false}, {path = "/private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/14e5e87e-e900-48c7-97f1-e0486606347c/scratchpad/c489-probe/home/skills/.system/skill-installer/SKILL.md", enabled = false}, {path = "/private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/14e5e87e-e900-48c7-97f1-e0486606347c/scratchpad/c489-probe/repo/.agents/skills/c489-agentsdir-skill/SKILL.md", enabled = false}, {path = "/private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/14e5e87e-e900-48c7-97f1-e0486606347c/scratchpad/c489-probe/repo/.codex/skills/c489-codexdir-skill/SKILL.md", enabled = false}]';
+const SKILLS_OFF = 'skills.config=[{path = "/private/tmp/claude-501/-Users-example-GitHub-rigger/14e5e87e-e900-48c7-97f1-e0486606347c/scratchpad/c489-probe/home/skills/.system/imagegen/SKILL.md", enabled = false}, {path = "/private/tmp/claude-501/-Users-example-GitHub-rigger/14e5e87e-e900-48c7-97f1-e0486606347c/scratchpad/c489-probe/home/skills/.system/openai-docs/SKILL.md", enabled = false}, {path = "/private/tmp/claude-501/-Users-example-GitHub-rigger/14e5e87e-e900-48c7-97f1-e0486606347c/scratchpad/c489-probe/home/skills/.system/skill-creator/SKILL.md", enabled = false}, {path = "/private/tmp/claude-501/-Users-example-GitHub-rigger/14e5e87e-e900-48c7-97f1-e0486606347c/scratchpad/c489-probe/home/skills/.system/skill-installer/SKILL.md", enabled = false}, {path = "/private/tmp/claude-501/-Users-example-GitHub-rigger/14e5e87e-e900-48c7-97f1-e0486606347c/scratchpad/c489-probe/repo/.agents/skills/c489-agentsdir-skill/SKILL.md", enabled = false}, {path = "/private/tmp/claude-501/-Users-example-GitHub-rigger/14e5e87e-e900-48c7-97f1-e0486606347c/scratchpad/c489-probe/repo/.codex/skills/c489-codexdir-skill/SKILL.md", enabled = false}]';
 
 /** The merge base's `codex exec` argument list for a role in `cwd`, reaching `reached` and running under `role`. */
 const codexArgs = (cwd, role, reached, instructions = '# Fixture agent\\n') => [
@@ -462,7 +487,7 @@ const claudeDispatch = (cwd, workspace, role, settings, servers = []) => ({
   provider: 'claude', command: 'claude', input: FIXTURE_PROMPT, cwd, workspace, scratch: `<root>/scratch/rigger-42/${role}`, timeout: 1000,
   args: ['-p', '--output-format', 'stream-json', '--verbose', '--include-hook-events', '--model', 'sonnet', '--strict-mcp-config', ...servers,
     '--setting-sources', 'project', '--settings', settings,
-    '--disallowedTools', 'EnterWorktree,ExitWorktree,Task,Workflow,ListAgents,SendMessage,PushNotification,RemoteTrigger,DesignSync',
+    '--disallowedTools', 'EnterWorktree,ExitWorktree,Task,Workflow,ListAgents,SendMessage,PushNotification,RemoteTrigger,DesignSync,SavePlugin,PublishPlugin',
     '--no-session-persistence', '--disable-slash-commands', '--no-chrome', '--append-system-prompt-file', `${cwd}/agent.md`],
   env: { HOME: '<root>', CLAUDE_CODE_TMPDIR: `${cwd}/.claude-tmp` },
   folder: { home: '<root>/.claude', name: '<cwd>' },
@@ -514,10 +539,10 @@ test('a Claude routed role dispatch equals the merge base whole, prompt included
 
 // Invariant guard M3 at L3's own site, where a false maker mark would be set.
 test('a role L3 routes reaches the agent with the merge base argument list whole', async (t) => {
-  const { root, invocations, outcome } = await scheduledMaker(t, { routed: true });
+  const { root, invocations, outcome, events } = await scheduledMaker(t, { routed: true });
   assert.equal(outcome.status, 'fulfilled', outcome.reason?.stack);
   assert.equal(invocations.length, 2, 'the maker and its routed role both reached the controlled agent');
-  assert.deepEqual(JSON.parse(JSON.stringify(invocations[1]).split(root).join('<root>')), codexArgs(`${ROUTED}/main`, 'pm', [], '# Fixture routed role\\n'));
+  assert.deepEqual(JSON.parse(JSON.stringify(inRoleScratch(invocations[1], scratchMade(events, 'pm'), 'pm')).split(root).join('<root>')), codexArgs(`${ROUTED}/main`, 'pm', [], '# Fixture routed role\\n'));
 });
 
 /** One Codex judge L3 starts on a pull request awaiting its verdict, whose argument list the agent receives. */
@@ -540,6 +565,7 @@ async function scheduledJudge(t, { step = false } = {}) {
   const invocations = [];
   const sessions = [];
   const host = { ...realHost, spawn(command, args, options) {
+    if (command === 'git' || (command === 'codex' && isCodexProbe(args))) return realHost.spawn(command, args, options);
     if (command === '/bin/sh') return recordedChild(sessions, command, args, options);
     assert.equal(command, 'codex');
     invocations.push(args);
@@ -562,9 +588,9 @@ async function scheduledJudge(t, { step = false } = {}) {
 
 // Invariant guard M2 at L3's own site, where a false maker mark would be set.
 test('a judge L3 starts reaches the agent with the merge base argument list whole', async (t) => {
-  const { root, invocations, outcome } = await scheduledJudge(t);
+  const { root, invocations, outcome, events } = await scheduledJudge(t);
   assert.equal(invocations.length, 1, `one judge reached the controlled agent: ${outcome.reason?.stack}`);
-  assert.deepEqual(JSON.parse(JSON.stringify(invocations[0]).split(root).join('<root>')), codexArgs(`${JUDGE}/main`, 'reviewer', [`${JUDGE}/head`]));
+  assert.deepEqual(JSON.parse(JSON.stringify(inRoleScratch(invocations[0], scratchMade(events, 'reviewer'), 'reviewer')).split(root).join('<root>')), codexArgs(`${JUDGE}/main`, 'reviewer', [`${JUDGE}/head`]));
 });
 
 // A marked Codex maker differs from the merge base by its four git roots and by nothing else.
@@ -573,15 +599,19 @@ test('a Codex maker dispatch equals the merge base whole but for its four git ro
   assert.deepEqual(await dispatched(t, 'maker', 'codex'), codexDispatch(WORKTREE, WORKTREE, 'engineer', [`${common}/worktrees/rigger-42`, `${common}/objects`, `${common}/refs`, `${common}/logs`]));
 });
 
+/** This package's root, which the check command a judge's prompt names lies under. */
+const PACKAGE = join(import.meta.dirname, '..');
+
 /**
  * The `at`th process L0 started, whole, with the L1 record of its start. The host's path is `<root>`,
- * and that dispatch's own id alone is `d-<uuid>`: a prompt holding any other id does not compare.
+ * this package's is `<package>`, and that dispatch's own id alone is `d-<uuid>`: a prompt holding any
+ * other id does not compare.
  */
 function startedAs(sessions, at, root, events) {
   assert.ok(at < sessions.length, `process ${at} never started: only ${sessions.length} did`);
   const start = events.filter((event) => event.event === 'dispatch.start' && event.layer === 'L1')[at];
   const { args, ...session } = sessions[at];
-  return JSON.parse(JSON.stringify({ ...session, args: stableArgs(args, root), start }).split(root).join('<root>').split(start.dispatch).join('d-<uuid>'));
+  return JSON.parse(JSON.stringify({ ...session, args: stableArgs(args, root), start }).split(root).join('<root>').split(PACKAGE).join('<package>').split(start.dispatch).join('d-<uuid>'));
 }
 
 // The merge base's dispatches as L0 handed them to the process, read by running merge-base production
@@ -589,6 +619,7 @@ function startedAs(sessions, at, root, events) {
 const ROUTED_START = {
   "command": "codex",
   "env": {
+    "RIGGER_DISPATCH": "d-<uuid>",
     "HOME": "<root>",
     "CODEX_HOME": "<root>/scratch/rigger-42/pm/codex-home",
     "TMPDIR": "<root>/scratch/rigger-42/pm/tmp",
@@ -626,6 +657,7 @@ const ROUTED_START = {
 const JUDGE_START = {
   "command": "codex",
   "env": {
+    "RIGGER_DISPATCH": "d-<uuid>",
     "HOME": "<root>",
     "CODEX_HOME": "<root>/scratch/rigger-42/reviewer/codex-home",
     "TMPDIR": "<root>/scratch/rigger-42/reviewer/tmp",
@@ -638,7 +670,7 @@ const JUDGE_START = {
     "pipe",
     "pipe"
   ],
-  "input": "Rigger dispatched this session, unattended, as the judge `reviewer` of pull request #77, at head `aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa`.\nWhat follows is a floor, never a limit: you may read beyond what you were given.\nThe pull request's head, with the card's provisioning steps run in it, is in the `head` directory beside your working directory. Build and test in the `head` directory, and never edit it.\nBefore ruling, run `git diff bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa` in your working directory as its own tool call, even when the evidence below includes the diff.\nRun any command in `head` as one line: `cd ../head && <command>`.\nNever run git in `head`; run git commands in your working directory.\nYour working directory is not provisioned; never build or test there. Read a command's exit status from the tool's result.\nUse a separate tool call for each command, with no extra shell operations, pipes, groups, variables, or status probes such as `$?`, `${...}` or `$(...)`. Keep the `cd ../head && <command>` line by itself.\nRule on every acceptance item below, by its number, as met or unmet, then write your verdict as one comment on pull request #77.\nIts first line is yours, for the person reading the pull request. Its second line opens this block, which you fill in and write exactly once, under no other fence, leaving out the two optional lines where they do not apply:\n\n```rigger-marker\ncard: 42\npull: 77\nhead: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\ndigest: 127e331847a30d7a2ef7d5b39015176fd4a901696101c70fe3d4f946278b410e\nrole: reviewer\nprovider: codex\nverdict: <sound, needs revision or critical>\nitem 1: <met or unmet>\ncoverage: <covered or insufficient: whether the acceptance covered what the card asked>\ncoverageReason: <one line: why the acceptance does not cover what the card asked, written only where coverage is insufficient>\ntoSound: <one line: what would make the work sound, written only where the verdict is not sound>\ndispatch: d-<uuid>\nevidence: 55b8d927df6a6860ccf74ad449fffd7623c49bbace1a359ba1de5a23b675781f\n```\n\nThe acceptance items, by number:\n1. The widget turns blue when pressed.\n\nCard #42: Card 42\n\nAcceptance, whose digest your marker carries, 127e331847a30d7a2ef7d5b39015176fd4a901696101c70fe3d4f946278b410e:\n- The widget turns blue when pressed.\n\nPull request #77, from base bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb to head aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.\n\nDiff:\ndiff --git a/delivery b/delivery\n",
+  "input": "Rigger dispatched this session, unattended, as the judge `reviewer` of pull request #77, at head `aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa`.\nWhat follows is a floor, never a limit: you may read beyond what you were given.\nThe pull request's head, with the card's provisioning steps run in it, is in the `head` directory beside your working directory. Build and test in the `head` directory, and never edit it.\nWhere a check needs the code changed, change it in a disposable copy of the head under your temporary directory, test it there, and remove the copy when you finish.\nBefore ruling, run `git diff bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa` in your working directory as its own tool call, even when the evidence below includes the diff.\nRun any command in `head` as one line: `cd ../head && <command>`.\nNever run git in `head`; run git commands in your working directory.\nYour working directory is not provisioned; never build or test there. Read a command's exit status from the tool's result.\nUse a separate tool call for each command, with no extra shell operations, pipes, groups, variables, or status probes such as `$?`, `${...}` or `$(...)`. Keep the `cd ../head && <command>` line by itself.\nRule on every acceptance item below, by its number, as met or unmet, then write your verdict as one comment on pull request #77.\nIts first line is yours, for the person reading the pull request. Its second line opens this block, which you fill in and write exactly once, under no other fence, leaving out the two optional lines where they do not apply:\n\n```rigger-marker\ncard: 42\npull: 77\nhead: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\ndigest: 127e331847a30d7a2ef7d5b39015176fd4a901696101c70fe3d4f946278b410e\nrole: reviewer\nprovider: codex\nverdict: <sound, needs revision or critical>\nitem 1: <met or unmet>\ncoverage: <covered or insufficient: whether the acceptance covered what the card asked>\ncoverageReason: <one line: why the acceptance does not cover what the card asked, written only where coverage is insufficient>\ntoSound: <one line: what would make the work sound, written only where the verdict is not sound>\ndispatch: d-<uuid>\nevidence: 55b8d927df6a6860ccf74ad449fffd7623c49bbace1a359ba1de5a23b675781f\n```\n\nWrite the comment to `.rigger-verdict.md` in your working directory. Then check it as the gate will read it, by running exactly this command in your working directory, as its own tool call:\n`node <package>/scripts/verdict-check.mjs .rigger-verdict.md --card 42 --pull 77 --head aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa --digest 127e331847a30d7a2ef7d5b39015176fd4a901696101c70fe3d4f946278b410e --items 1 --role reviewer --provider codex --dispatch d-<uuid> --evidence 55b8d927df6a6860ccf74ad449fffd7623c49bbace1a359ba1de5a23b675781f`\nIt prints `readable`, or `refused` and each fault. Correct the file and run the check again until it prints `readable`.\nPost only a comment the check reads as readable, with `gh pr comment 77 --body-file .rigger-verdict.md`. Never edit a comment you have posted: post a new one instead.\n\nThe acceptance items, by number:\n1. The widget turns blue when pressed.\n\nCard #42: Card 42\n\nAcceptance, whose digest your marker carries, 127e331847a30d7a2ef7d5b39015176fd4a901696101c70fe3d4f946278b410e:\n- The widget turns blue when pressed.\n\nPull request #77, from base bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb to head aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.\n\nDiff:\ndiff --git a/delivery b/delivery\n",
   "start": {
     "layer": "L1",
     "card": 42,
@@ -660,6 +692,7 @@ const JUDGE_START = {
 const CLAUDE_MAKER_START = {
   "command": "claude",
   "env": {
+    "RIGGER_DISPATCH": "d-<uuid>",
     "HOME": "<root>",
     "CLAUDE_CODE_TMPDIR": "<root>/rigger-42/.claude-tmp"
   },
@@ -670,7 +703,7 @@ const CLAUDE_MAKER_START = {
     "pipe",
     "pipe"
   ],
-  "input": "Rigger dispatched this session, unattended, as the maker for card #42.\nThis workspace is on the card's line of work, the branch `rigger-42`.\nOnce your work meets every acceptance item below, open a pull request from `rigger-42`.\nNever switch this workspace off `rigger-42`, never detach `HEAD`, and never add a worktree inside this workspace.\nWhere you cannot meet an acceptance item, write this block to `.rigger-escalation.md` in the directory this session started in, filling each field:\n```rigger-escalation\ncategory: <recorded-decision, critical, or ambiguous>\nitem: <the item ordinal>\nreason: <one line naming why>\ndispatch: d-<uuid>\n```\nCount the item ordinal from 1 over the acceptance items in the evidence below, in order.\nWrite the note once, never edit it, then run exactly `gh issue comment 42 --body-file .rigger-escalation.md` from the directory this session started in and end your session after posting it.\n\nCard #42: Card 42\n\nAcceptance:\n- The widget turns blue when pressed.\n",
+  "input": "Rigger dispatched this session, unattended, as the maker for card #42.\nThis workspace is on the card's line of work, the branch `rigger-42`.\nOnce your work meets every acceptance item below, open a pull request from `rigger-42`.\nNever switch this workspace off `rigger-42`, never detach `HEAD`, and never add a worktree inside this workspace.\nThis dispatch is stopped after less than 1 minute. Commit as you go: a stop keeps your commits on this machine, and loses edits you have not committed.\nWhere you cannot meet an acceptance item, write this block to `.rigger-escalation.md` in the directory this session started in, filling each field:\n```rigger-escalation\ncategory: <recorded-decision, critical, or ambiguous>\nitem: <the item ordinal>\nreason: <one line naming why>\ndispatch: d-<uuid>\n```\nCount the item ordinal from 1 over the acceptance items in the evidence below, in order.\nWrite the note once, never edit it, then run exactly `gh issue comment 42 --body-file .rigger-escalation.md` from the directory this session started in and end your session after posting it.\n\nCard #42: Card 42\n\nAcceptance:\n- The widget turns blue when pressed.\n",
   "start": {
     "layer": "L1",
     "card": 42,
@@ -685,6 +718,7 @@ const CLAUDE_MAKER_START = {
 const CODEX_MAKER_START = {
   "command": "codex",
   "env": {
+    "RIGGER_DISPATCH": "d-<uuid>",
     "HOME": "<root>",
     "CODEX_HOME": "<root>/scratch/rigger-42/engineer/codex-home",
     "TMPDIR": "<root>/scratch/rigger-42/engineer/tmp",
@@ -697,7 +731,7 @@ const CODEX_MAKER_START = {
     "pipe",
     "pipe"
   ],
-  "input": "Rigger dispatched this session, unattended, as the maker for card #42.\nThis workspace is on the card's line of work, the branch `rigger-42`.\nOnce your work meets every acceptance item below, open a pull request from `rigger-42`.\nNever switch this workspace off `rigger-42`, never detach `HEAD`, and never add a worktree inside this workspace.\nWhere you cannot meet an acceptance item, write this block to `.rigger-escalation.md` in the directory this session started in, filling each field:\n```rigger-escalation\ncategory: <recorded-decision, critical, or ambiguous>\nitem: <the item ordinal>\nreason: <one line naming why>\ndispatch: d-<uuid>\n```\nCount the item ordinal from 1 over the acceptance items in the evidence below, in order.\nWrite the note once, never edit it, then run exactly `gh issue comment 42 --body-file .rigger-escalation.md` from the directory this session started in and end your session after posting it.\n\nCard #42: Card 42\n\nAcceptance:\n- The widget turns blue when pressed.\n",
+  "input": "Rigger dispatched this session, unattended, as the maker for card #42.\nThis workspace is on the card's line of work, the branch `rigger-42`.\nOnce your work meets every acceptance item below, open a pull request from `rigger-42`.\nNever switch this workspace off `rigger-42`, never detach `HEAD`, and never add a worktree inside this workspace.\nThis dispatch is stopped after less than 1 minute. Commit as you go: a stop keeps your commits on this machine, and loses edits you have not committed.\nWhere you cannot meet an acceptance item, write this block to `.rigger-escalation.md` in the directory this session started in, filling each field:\n```rigger-escalation\ncategory: <recorded-decision, critical, or ambiguous>\nitem: <the item ordinal>\nreason: <one line naming why>\ndispatch: d-<uuid>\n```\nCount the item ordinal from 1 over the acceptance items in the evidence below, in order.\nWrite the note once, never edit it, then run exactly `gh issue comment 42 --body-file .rigger-escalation.md` from the directory this session started in and end your session after posting it.\n\nCard #42: Card 42\n\nAcceptance:\n- The widget turns blue when pressed.\n",
   "start": {
     "layer": "L1",
     "card": 42,
@@ -712,6 +746,7 @@ const CODEX_MAKER_START = {
 const MAKER_STEP_START = {
   "command": "/bin/sh",
   "env": {
+    "RIGGER_DISPATCH": "d-<uuid>",
     "HOME": "<root>"
   },
   "cwd": "<root>/rigger-42",
@@ -739,6 +774,7 @@ const MAKER_STEP_START = {
 const JUDGE_STEP_START = {
   "command": "/bin/sh",
   "env": {
+    "RIGGER_DISPATCH": "d-<uuid>",
     "HOME": "<root>"
   },
   "cwd": "<root>/judges/rigger-42/reviewer/head",
@@ -772,21 +808,21 @@ test('a role L3 routes reaches the agent with the merge base prompt, environment
   assert.equal(sessions.length, 2, 'the maker and its routed role both reached the controlled agent');
   const start = events.filter((event) => event.event === 'dispatch.start' && event.layer === 'L1')[1];
   assert.ok(sessions[1].input.includes(`dispatch: ${start.dispatch}`), 'the prompt does not name the dispatch L1 started');
-  assert.deepEqual(startedAs(sessions, 1, root, events), { ...ROUTED_START, args: codexArgs(`${ROUTED}/main`, 'pm', [], '# Fixture routed role\\n') });
+  assert.deepEqual(inRoleScratch(startedAs(sessions, 1, root, events), scratchMade(events, 'pm').replace(root, '<root>'), 'pm'), { ...ROUTED_START, args: codexArgs(`${ROUTED}/main`, 'pm', [], '# Fixture routed role\\n') });
 });
 
 // Invariant guard M3 at L3's own site: an escalation that carries a head keeps it within the role's reach.
 test('a role L3 routes with a head reaches the agent as at the merge base', async (t) => {
   const { root, events, sessions, outcome } = await scheduledMaker(t, { routed: true, pinned: true, routedHead: true });
   assert.equal(outcome.status, 'fulfilled', outcome.reason?.stack);
-  assert.deepEqual(startedAs(sessions, 1, root, events), { ...ROUTED_START, args: codexArgs(`${ROUTED}/main`, 'pm', [`${ROUTED}/head`], '# Fixture routed role\\n') });
+  assert.deepEqual(inRoleScratch(startedAs(sessions, 1, root, events), scratchMade(events, 'pm').replace(root, '<root>'), 'pm'), { ...ROUTED_START, args: codexArgs(`${ROUTED}/main`, 'pm', [`${ROUTED}/head`], '# Fixture routed role\\n') });
 });
 
 // Invariant guard M2 at L3's own site: what L3 adds to a judge reaches no argument.
 test('a judge L3 starts reaches the agent with the merge base prompt, environment and timeout', async (t) => {
   const { root, events, sessions, outcome } = await scheduledJudge(t);
   assert.equal(sessions.length, 1, `one judge reached the controlled agent: ${outcome.reason?.stack}`);
-  assert.deepEqual(startedAs(sessions, 0, root, events), { ...JUDGE_START, args: codexArgs(`${JUDGE}/main`, 'reviewer', [`${JUDGE}/head`]) });
+  assert.deepEqual(inRoleScratch(startedAs(sessions, 0, root, events), scratchMade(events, 'reviewer').replace(root, '<root>'), 'reviewer'), { ...JUDGE_START, args: codexArgs(`${JUDGE}/main`, 'reviewer', [`${JUDGE}/head`]) });
 });
 
 // Invariant guard M4 at L3's own site: L3's maker mark changes nothing else a Claude maker receives.
@@ -802,7 +838,7 @@ test('a Codex maker L3 selects reaches the agent with the merge base prompt, env
   const { root, events, sessions, outcome } = await scheduledMaker(t, { pinned: true });
   assert.equal(outcome.status, 'fulfilled', outcome.reason?.stack);
   const common = '<root>/repository/.git';
-  assert.deepEqual(startedAs(sessions, 0, root, events), { ...CODEX_MAKER_START, args: codexArgs(WORKTREE, 'engineer', [`${common}/worktrees/rigger-42`, `${common}/objects`, `${common}/refs`, `${common}/logs`]) });
+  assert.deepEqual(inRoleScratch(startedAs(sessions, 0, root, events), scratchMade(events, 'engineer').replace(root, '<root>'), 'engineer'), { ...CODEX_MAKER_START, args: codexArgs(WORKTREE, 'engineer', [`${common}/worktrees/rigger-42`, `${common}/objects`, `${common}/refs`, `${common}/logs`]) });
 });
 
 // Invariant guard M2 at L3's own site: a step before a maker is started as at the merge base.
@@ -820,4 +856,80 @@ test('a step L3 runs in a judge head starts as at the merge base', async (t) => 
 // Invariant guard M4 for a shipped-shaped consumer: declared rules and servers are as the merge base carried them.
 test('a Claude maker with declared rules and servers equals the merge base whole, prompt included', async (t) => {
   assert.deepEqual(await dispatched(t, 'maker', 'claude', { declared: true }), claudeDispatch(WORKTREE, WORKTREE, 'engineer', DECLARED_SETTINGS, ['--mcp-config', `${WORKTREE}/.mcp.json`]));
+});
+
+// proves R-WORK-13
+test('a worktree lock git worktree add wrote is left where a listed process could be that add, and taken away where none is', async (t) => {
+  processTable(t);
+  const directory = temporaryDirectory('rigger-worktree-lock-');
+  const repository = repositoryAt(join(directory, 'repository'), { README: 'one\n' });
+  const unlock = (path, ...lines) => workspaces({ host: listingCommandLines(lines), repository, emitter: { emit: () => {} } }).unlock(path);
+  const locked = () => /\nlocked/.test(worktreeList(repository));
+  const shell = { line: '/bin/zsh', name: '/bin/zsh' };
+  // Each row is git's own add of `name`, however git is spelled and whatever options it has.
+  const adds = (name) => [
+    `git worktree add --quiet --detach ${name}`,
+    `/usr/bin/git worktree add /a/${name}`,
+    `GIT worktree add ${name}`,
+    `git -C  -c core.bare=false worktree add ../${name} HEAD`,
+    `git -c user.name=a\u2028b worktree add ../${name}`,
+    { line: `/Applications/My Tools/git worktree add ${name}`, name: '/Applications/My Tools/git' },
+    { line: `/Applications/My Tools/git -c a=/b/git worktree add ${name}`, name: '/Applications/My Tools/git' },
+    { line: `/My Tools/git worktree add ${name}`, name: 'git-2.54' },
+    { line: `/Applications/My Tools/git worktree add ${name}` }, // Its own name cannot be read.
+  ];
+  // No row here is git's own add, though each speaks of one of `name`.
+  const others = (name) => [
+    shell,
+    ...['git', '/usr/bin/git', '/My Tools/git -c a=b'].map((git) => ({ line: `/bin/sh -c read line; : ${git} worktree add ${name}`, name: '/bin/sh' })),
+    { line: `/srv/git repos/sh -c /usr/bin/git worktree add ${name}`, name: '/srv/git repos/sh' },
+    { line: `-zsh -c x/git worktree add ${name}`, name: '-zsh' },
+    { line: `node /x/git worktree add ${name}`, name: 'node' },
+    `git worktree remove ${name}`, `git worktree lock add ${name}`, `git commit -m worktree adds ${name}`, `gitk worktree add ${name}`,
+    `/bin/sleep 5\u2028\u20296 ${name}`,
+    // Another user's. `ps` on macOS prints the uid of `nobody` as -2.
+    ...['-2', '0'].map((uid) => ({ line: `git worktree add ${name}`, uid })),
+  ];
+
+  // `ps` prints printable ASCII as itself, so an add that names neither directory is another's.
+  for (const name of ['rigger-44', 'two words', '!#$%&\'()*+,-.;<=>?@[\\]^_`{|}~', 'a\\012b']) {
+    const path = detachedWorktreeAt(repository, join(directory, name), 'HEAD', '--lock', '--reason', ADDING);
+    for (const row of [...adds(name), ...adds(name.toUpperCase())]) {
+      await assert.rejects(unlock(path, shell, row), /is a live one/, JSON.stringify(row));
+      assert.equal(locked(), true, JSON.stringify(row));
+    }
+    await unlock(path, ...others(name), 'git worktree add ../rigger-5', 'git worktree add main');
+    assert.equal(locked(), false, name);
+  }
+  // It may print any other character another way, so any add at all may be the one. The first is what it printed for U+1FAE9.
+  for (const name of ['rigger-\u{1FAE9}-44', 'd\u00e9p\u00f4t', 'cafe\u0301', 'rigger-\u212a44', '\u65e5\u672c', 'a\u200bb', 'a\u2028b', 'a\tb', 'a\u007fb', 'a\u00a0b']) {
+    const path = detachedWorktreeAt(repository, join(directory, name), 'HEAD', '--lock', '--reason', ADDING);
+    for (const row of [...adds('rigger-^AM-zM-i-44'), ...adds('main')]) {
+      await assert.rejects(unlock(path, shell, row), /is a live one/, JSON.stringify([name, row]));
+      assert.equal(locked(), true, JSON.stringify([name, row]));
+    }
+    await unlock(path, ...others('main'));
+    assert.equal(locked(), false, name);
+  }
+  // An add by the user Rigger runs as counts where `ps` prints that user's uid as a negative number.
+  const nobodys = detachedWorktreeAt(repository, join(directory, 'nobodys'), 'HEAD', '--lock', '--reason', ADDING);
+  const asNobody = { ...listingCommandLines([{ line: 'git worktree add nobodys', uid: '-2' }]), uid: () => 4_294_967_294 };
+  await assert.rejects(workspaces({ host: asNobody, repository, emitter: { emit: () => {} } }).unlock(nobodys), /is a live one/);
+  await unlock(nobodys);
+
+  // A path that is a symbolic link is known to git by the directory it reaches, and an add may name either.
+  for (const [target, link, rows] of [
+    ['target', 'another-name', ['git worktree add another-name', 'git worktree add target']],
+    ['plain', 'l\u00efnk', ['git worktree add main']],
+    ['t\u00e4rget', 'plain-link', ['git worktree add main']],
+  ]) {
+    const alias = join(directory, link);
+    symlinkSync(detachedWorktreeAt(repository, join(directory, target), 'HEAD', '--lock', '--reason', ADDING), alias);
+    for (const row of rows) {
+      await assert.rejects(unlock(alias, row), /is a live one/, row);
+      assert.equal(locked(), true, row);
+    }
+    await unlock(alias, ...others(target), ...others(link));
+    assert.equal(locked(), false, target);
+  }
 });

@@ -189,6 +189,20 @@ test("given a config whose role's labels names tier:high, against a repository l
   assert.ok((await held(model)).labels.includes('tier:high'), 'the fake repository holds no tier:high afterwards');
 });
 
+test('given a config declaring the hand label hand-work, against a repository lacking it, setup-board creates exactly that label', async () => {
+  const { ran, writes } = await setUp(COMPLETE, { ...CONFIG, handLabels: ['hand-work'] });
+
+  assert.equal(ran.status, 0, ran.stderr);
+  assert.deepEqual(writes, [{ operation: 'createLabel', args: ['hand-work'] }]);
+});
+
+test('given a config declaring the hand label Hand-Work, against a repository holding hand-work, setup-board makes no write', async () => {
+  const { ran, writes } = await setUp({ ...COMPLETE, labels: [...DECLARED_LABELS, 'hand-work'] }, { ...CONFIG, handLabels: ['Hand-Work'] });
+
+  assert.equal(ran.status, 0, ran.stderr);
+  assert.deepEqual(writes, []);
+});
+
 /**
  * Whether two label names differ only in letter case. Written with `toLowerCase`, independently of
  * the code under test, and every name compared here is ASCII (#301's scope).

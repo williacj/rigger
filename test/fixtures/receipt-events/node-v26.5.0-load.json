@@ -10,7 +10,7 @@
       "tags": [],
       "line": 1,
       "column": 1,
-      "file": "/Users/cjwilliams/GitHub/rigger-worktrees/rigger-1038/test/fixtures/receipt-events/subject.mjs"
+      "file": "/Users/example/GitHub/rigger-worktrees/rigger-1038/test/fixtures/receipt-events/subject.mjs"
     }
   },
   {
@@ -24,14 +24,14 @@
       "tags": [],
       "line": 1,
       "column": 1,
-      "file": "/Users/cjwilliams/GitHub/rigger-worktrees/rigger-1038/test/fixtures/receipt-events/subject.mjs"
+      "file": "/Users/example/GitHub/rigger-worktrees/rigger-1038/test/fixtures/receipt-events/subject.mjs"
     }
   },
   {
     "type": "test:stderr",
     "data": {
       "file": "test/fixtures/receipt-events/subject.mjs",
-      "message": "file:///Users/cjwilliams/GitHub/rigger-worktrees/rigger-1038/test/fixtures/receipt-events/subject.mjs:8\n"
+      "message": "file:///Users/example/GitHub/rigger-worktrees/rigger-1038/test/fixtures/receipt-events/subject.mjs:8\n"
     }
   },
   {
@@ -66,7 +66,7 @@
     "type": "test:stderr",
     "data": {
       "file": "test/fixtures/receipt-events/subject.mjs",
-      "message": "    at file:///Users/cjwilliams/GitHub/rigger-worktrees/rigger-1038/test/fixtures/receipt-events/subject.mjs:8:29\n"
+      "message": "    at file:///Users/example/GitHub/rigger-worktrees/rigger-1038/test/fixtures/receipt-events/subject.mjs:8:29\n"
     }
   },
   {
@@ -135,7 +135,7 @@
       "tags": [],
       "line": 1,
       "column": 1,
-      "file": "/Users/cjwilliams/GitHub/rigger-worktrees/rigger-1038/test/fixtures/receipt-events/subject.mjs"
+      "file": "/Users/example/GitHub/rigger-worktrees/rigger-1038/test/fixtures/receipt-events/subject.mjs"
     }
   },
   {
@@ -148,7 +148,7 @@
       "tags": [],
       "line": 1,
       "column": 1,
-      "file": "/Users/cjwilliams/GitHub/rigger-worktrees/rigger-1038/test/fixtures/receipt-events/subject.mjs"
+      "file": "/Users/example/GitHub/rigger-worktrees/rigger-1038/test/fixtures/receipt-events/subject.mjs"
     }
   },
   {
@@ -181,7 +181,7 @@
       "tags": [],
       "line": 1,
       "column": 1,
-      "file": "/Users/cjwilliams/GitHub/rigger-worktrees/rigger-1038/test/fixtures/receipt-events/subject.mjs"
+      "file": "/Users/example/GitHub/rigger-worktrees/rigger-1038/test/fixtures/receipt-events/subject.mjs"
     }
   },
   {

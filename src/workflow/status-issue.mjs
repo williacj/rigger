@@ -3,6 +3,7 @@
 // which also follows the notice on an issue a closer names and closes the status issues for `resume`.
 
 import { FIXED_LABELS } from '../config/validate.mjs';
+import { withoutHome } from '../substrate/home-path.mjs';
 
 import { WRITERS } from './marker.mjs';
 import { firstAbove } from './first-above.mjs';
@@ -18,28 +19,53 @@ const failedPart = (failure) => (failure.step !== undefined ? `step \`${failure.
   : failure.maker !== undefined ? `maker \`${failure.maker}\`` : failure.judge !== undefined ? `judge \`${failure.judge}\`` : failure.workspace !== undefined ? 'workspace' : 'dispatch');
 
 /**
+ * Why admission closed for L2's `hold` answer for one dispatch its provider stopped at a usage
+ * limit (`R-FAIL-9`), as the closer records it: the card, the role, the dispatch, the provider, and
+ * the time the limit resets, or that it is not known.
+ */
+export const limitReason = ({ card, role, dispatch, limit: { provider, resetsAt } }) => `card #${card}'s role \`${role}\` was stopped at a usage limit of its provider \`${provider}\`, in dispatch ${dispatch}, and ${resetsAt === undefined ? 'its reset time is not known' : `the limit resets at ${resetsAt}`}`;
+
+/**
  * The status issue's body for hold `id`: its closer's `reason` and `run`, and, where it is opened at
  * the hold, from L2's `hold` answer, the failing card, each attempt's class and what failed, the
  * dispatch ids of the attempts that recorded one, and `admission`, the admission directory's path.
+ * A hold one dispatch caused, stopped at a usage limit, names no attempt: its provider, the time the
+ * limit resets, or that it is not known, and that dispatch's id stand in their place.
+ * Where no `hold` answer is at hand, as at a later trigger, the closer's usage limit `limit` says
+ * the same of the limit (`R-SCHED-177`). It names no home directory (`R-SAFE-13`).
  */
-export function holdBody({ id, reason, run, hold, admission }) {
-  const attempts = hold === undefined ? [] : [hold.firstFailure, hold.failure];
-  const dispatches = attempts.map((failure) => failure?.dispatch).filter((dispatch) => dispatch !== undefined);
+export function holdBody({ id, reason, run, hold, admission, limit: linked }) {
+  const limit = hold?.limit ?? linked;
+  const attempts = hold === undefined || limit !== undefined ? [] : [hold.firstFailure, hold.failure];
+  const dispatches = (limit === undefined ? attempts : [hold]).map((failure) => failure?.dispatch).filter((dispatch) => dispatch !== undefined);
   const lines = [
     ...(hold === undefined ? [] : [`- Card: #${hold.card}`]),
+    ...(limit === undefined ? [] : [`- Provider: ${limit.provider}`, `- Limit resets: ${limit.resetsAt ?? 'not known'}`, `- ${admitsAgain(limit)}`]),
     ...attempts.map((failure, at) => `- Attempt ${at + 1}: ${failure.class}, ${failedPart(failure)}`),
     ...(dispatches.length === 0 ? [] : [`- Dispatch ids: ${dispatches.join(', ')}`]),
     `- Run: ${run}`,
     ...(admission === undefined ? [] : [`- Admission record: ${admission}`]),
   ];
-  return `${TITLE}: ${reason}\n\n${lines.join('\n')}\n\n${holdLine(id)}\n`;
+  return withoutHome(`${TITLE}: ${reason}\n\n${lines.join('\n')}\n\n${holdLine(id)}\n`);
 }
 
 /**
- * The comment for hold `id` on a status issue already open (`R-SCHED-25`): its closer's `reason`,
- * and the failing `card` where the hold names one.
+ * When Rigger admits cards again after usage limit `limit` (`R-SCHED-177`, `R-SCHED-178`): at its
+ * reset time where its CLI gave one, and otherwise once a trial card's dispatch meets no limit.
  */
-export const holdComment = ({ id, reason, card }) => `Rigger closed admission again: ${reason}\n\n${card === undefined ? '' : `- Card: #${card}\n\n`}${holdLine(id)}\n`;
+const admitsAgain = ({ provider, resetsAt }) => (resetsAt === undefined
+  ? `Rigger admits cards again once a trial card's dispatch on ${provider} meets no usage limit; it admits one an hour after this close, and doubles that wait, up to 24 hours, for each trial the limit refuses`
+  : `Rigger admits cards again at ${resetsAt}, when the limit resets`);
+
+/**
+ * The comment for hold `id` on a status issue already open (`R-SCHED-25`): its closer's `reason`,
+ * the failing `card` where the hold names one, and, for a usage limit `limit`, when Rigger admits
+ * cards again. A trial's refused dispatch says so. It names no home directory (`R-SAFE-13`).
+ */
+export const holdComment = ({ id, reason, card, limit }) => withoutHome(`${limit?.trial ? 'Rigger\'s trial card met the usage limit again, so admission stays closed' : 'Rigger closed admission again'}: ${reason}\n\n${card === undefined ? '' : `- Card: #${card}\n`}${limit === undefined ? '' : `- ${admitsAgain(limit)}\n`}${card === undefined && limit === undefined ? '' : '\n'}${holdLine(id)}\n`);
+
+/** The comment Rigger leaves on each status issue it closes once usage limits reset (`R-SCHED-180`). */
+const RESET = 'Rigger reopened admission: the usage limit that closed it has reset.\n';
 
 /**
  * One printable line saying what `thrown` was, whatever value was thrown, and never itself a
@@ -68,27 +94,49 @@ const madeOf = (failure) => {
   }
 };
 
+/**
+ * Each step a limit's reset left undone of `notice.close`'s answer, its `left` and `unread`, as L3
+ * records a failed notice's step: the listing of the labelled issues, then each issue left open.
+ */
+export const closeFailures = ({ left = [], unread }) => [...(unread === undefined ? [] : [{ step: `read the open issues labelled ${FIXED_LABELS.status}`, why: unread }]), ...left.map(({ issue, why }) => ({ issue, why, step: issue === undefined ? 'close the status issues' : `close the status issue #${issue}` }))];
+
 /** The hold's id the body or comment `text` names, or null where it names none. */
 export const holdOf = (text) => /^Hold: `([0-9a-z]+)`$/m.exec(String(text ?? ''))?.[1] ?? null;
 
 /**
- * Where hold `id`'s notice stands on an issue L2 read: `closed` where the timeline shows a close
- * after the notice reached it, made while the issue carried the status label `status`; otherwise
- * `reached` where the opening or a comment names the hold's id. `opened` is whether the issue's
- * opening names it, by an account with write access. A comment counts only where an account with
- * write access wrote it and it was never edited. The timeline's order is the order that counts, so
- * a close and a reopen between two reads still count, and a label applied at the opening is carried
- * from it.
+ * Where the notice of the holds `ids` stands on an issue L2 read: `closed` where the timeline shows
+ * a close after the notice reached it, made while the issue carried the status label `status`;
+ * otherwise `reached` where the opening or a comment names one of the holds' ids. `opened` is
+ * whether the issue's opening names one, by an account with write access. A comment counts only
+ * where an account with write access wrote it and it was never edited. The timeline's order is the
+ * order that counts, so a close and a reopen between two reads still count, and a label applied at
+ * the opening is carried from it.
  */
-function noticeIn(id, status, opened, timeline) {
+function noticeIn(ids, status, opened, timeline) {
   let reached = opened;
   let labelled = false;
   for (const entry of timeline) {
     if (entry.label === status) labelled = entry.kind === 'labeled';
-    if (entry.kind === 'comment' && holdOf(entry.body) === id && WRITERS.includes(entry.permission) && !entry.edited) reached = true;
+    if (entry.kind === 'comment' && ids.includes(holdOf(entry.body)) && WRITERS.includes(entry.permission) && !entry.edited) reached = true;
     if (entry.kind === 'closed' && reached && labelled) return { closed: true, reached };
   }
   return { closed: false, reached };
+}
+
+/**
+ * Whether the notice standing on an issue L2 read was closed since it was last written: the
+ * timeline shows a close made while the issue carried the status label `status`, after every
+ * comment naming a hold that counts as `noticeIn` says.
+ */
+function closedSince(status, timeline) {
+  let labelled = false;
+  let closed = false;
+  for (const entry of timeline) {
+    if (entry.label === status) labelled = entry.kind === 'labeled';
+    if (entry.kind === 'comment' && holdOf(entry.body) !== null && WRITERS.includes(entry.permission) && !entry.edited) closed = false;
+    if (entry.kind === 'closed' && labelled) closed = true;
+  }
+  return closed;
 }
 
 /**
@@ -100,13 +148,18 @@ function noticeIn(id, status, opened, timeline) {
  * L2 writes again. L2 holds no admission handle and no callback. Where a rename found its closer
  * gone, L3 ends the call, and L2 writes nothing more. It returns `{ issue }`, the status issue, or
  * `{ failed }`, naming the step it stopped at and the cause, and, where the forge made that step's
- * write, its `made` mark, and any `unrecorded` events where the sink refused them.
+ * write, its `made` mark, and any `unrecorded` events where the sink refused them. Where the step was
+ * a read of the issue the closer names, or of its timeline or its opener's permission, it also
+ * answers `unread`: the issue counts as unreadable, and L3 admits no trial at that trigger.
  *
  * For a closer naming an issue, L3 hands over `state`, the issue's state as it read it, and L2
  * follows the notice there, as `ARCHITECTURE.md`, "Failure model", says: it answers `{ issue,
  * closed: true }` where the notice closed for that hold, for L3 to remove its closer; places the
  * issue in Owner where it is still the notice, first commenting where the notice never reached it;
- * and otherwise finds or opens another, as the hold's steps 2 to 6 do.
+ * and otherwise finds or opens another, as the hold's steps 2 to 6 do. A trial's closer, which a
+ * `quiet` refusal links without a comment, follows the notice of the holds `beside`, the ids of the
+ * other closers naming that issue, as well as its own, where its own never reached the issue. Any
+ * other closer follows its own notice alone, and comments where that notice never reached the issue.
  *
  * The function also carries `close`, `rigger resume`'s third step.
  */
@@ -114,8 +167,10 @@ export function statusNotice({ reads, writes, board, items, columns, sink }) {
   const status = FIXED_LABELS.status;
   /** Whether `issue`, as `readIssue` answers it, is open and carries the status label. */
   const isStatus = (issue) => issue !== null && issue.state === 'open' && issue.labels.includes(status);
-  async function* notice({ closer, others = [], hold, admission, state }) {
+  async function* notice({ closer, others = [], hold, admission, state, quiet = false, beside = [] }) {
     let at;
+    // Whether the step that failed read the issue the closer names, so that issue counts as unreadable.
+    let reading = false;
     /** Answers `act`'s answer as the step `named`, so that a failure names that step. */
     const step = (named, act) => {
       at = named;
@@ -143,15 +198,22 @@ export function statusNotice({ reads, writes, board, items, columns, sink }) {
      */
     const followed = async (number) => {
       if (state === 'none') return 'gone';
+      reading = true;
       const issue = await step(`read issue #${number}`, () => reads.readIssue(number));
       if (issue === null) return 'gone';
       const timeline = await step(`read issue #${number}'s timeline`, () => reads.readIssueTimeline(number));
-      const opened = holdOf(issue.body) === closer.id && issue.author !== null
-        && WRITERS.includes(await step(`read ${issue.author}'s permission`, () => reads.readPermission(issue.author)));
-      const { closed, reached } = noticeIn(closer.id, status, opened, timeline);
+      /** Where the notice of the holds `ids` stands on the issue, as `noticeIn` says. */
+      const standing = async (ids) => noticeIn(ids, status, ids.includes(holdOf(issue.body)) && issue.author !== null
+        && WRITERS.includes(await step(`read ${issue.author}'s permission`, () => reads.readPermission(issue.author))), timeline);
+      // A refusal L3 calls `quiet`, linked without a comment, has as its notice that of the holds
+      // beside it on the issue; one its own notice reached, or any other, has only that, so no close
+      // before it counts, and a notice it still owes is made below.
+      const own = await standing([closer.id]);
+      const { closed, reached } = own.reached || !quiet ? own : await standing([closer.id, ...beside]);
+      reading = false;
       if (closed) return 'closed';
       if (!isStatus(issue)) return 'gone';
-      if (!reached) await step(`comment on issue #${number}`, () => writes.postIssueComment(number, holdComment({ id: closer.id, reason: closer.reason, card: hold?.card })));
+      if (!reached && !quiet) await step(`comment on issue #${number}`, () => writes.postIssueComment(number, holdComment({ id: closer.id, reason: closer.reason, card: hold?.card, limit: closer.limit })));
       return 'notice';
     };
     try {
@@ -182,14 +244,15 @@ export function statusNotice({ reads, writes, board, items, columns, sink }) {
         return { failed: { step: at, cause: causeOf(failure), made, ...(unrecorded === undefined ? {} : { unrecorded }) } };
       }
       const failed = { step: at, cause: causeOf(failure) };
+      const unread = reading ? { unread: true } : {};
       try {
         sink.emitter({ layer: 'L2' }).emit('notice.failed', { hold: closer.id, ...failed });
       } catch (refusal) {
         // The failure stays the answer, whatever it says was made, and the refused record of it is
         // added to its cause, so neither is lost to the caller.
-        return { failed: { ...failed, cause: `${failed.cause}; and the sink refused its notice.failed event: ${causeOf(refusal)}` } };
+        return { failed: { ...failed, cause: `${failed.cause}; and the sink refused its notice.failed event: ${causeOf(refusal)}` }, ...unread };
       }
-      return { failed };
+      return { failed, ...unread };
     }
 
     /** The hold's steps 2 to 5: picks an issue and comments on it, or opens one, answering its number. */
@@ -203,11 +266,15 @@ export function statusNotice({ reads, writes, board, items, columns, sink }) {
       }
       number ??= (await step(`read the open issues labelled ${status}`, () => reads.readLabelledIssues(status)))[0];
       if (number !== undefined) {
+        // A refusal linked without a comment follows the notice standing on the issue, so where that
+        // notice was closed since it was written, as by the owner's close and reopen, it comments.
+        // The read comes before the closer names the issue, so one that fails leaves it naming none.
+        const silent = quiet && !closedSince(status, await step(`read issue #${number}'s timeline`, () => reads.readIssueTimeline(number)));
         yield* renamed('issue', number);
-        await step(`comment on issue #${number}`, () => writes.postIssueComment(number, holdComment({ id: closer.id, reason: closer.reason, card: hold?.card })));
+        if (!silent) await step(`comment on issue #${number}`, () => writes.postIssueComment(number, holdComment({ id: closer.id, reason: closer.reason, card: hold?.card, limit: closer.limit })));
       } else {
         yield* renamed('after', await step('read the newest number', () => reads.readNewestNumber()));
-        number = await step('open the status issue', () => writes.openIssue(TITLE, holdBody({ id: closer.id, reason: closer.reason, run: closer.run, hold, admission }), status));
+        number = await step('open the status issue', () => writes.openIssue(TITLE, holdBody({ id: closer.id, reason: closer.reason, run: closer.run, hold, admission, limit: closer.limit }), status));
         yield* renamed('issue', number);
       }
       return number;
@@ -220,14 +287,16 @@ export function statusNotice({ reads, writes, board, items, columns, sink }) {
    * status label. For each, it removes the label where the issue carries it, then closes it. An
    * issue the repository no longer holds, or already closed, takes no write. A read or write refused
    * for one issue leaves it open, and L2 goes on to the next; where its label was already removed,
- * the issue left open says so, since no later read by label finds it. A write the forge made whose record
+   * the issue left open says so, since no later read by label finds it. A write the forge made whose record
    * the sink refused, a failure the write side marks `made`, is a write made: L2 goes on as it
    * would had it been recorded, and keeps the failure. Answers `{ closed, left, unrecorded, unread }`:
    * the numbers it closed, each issue left open as `{ issue, why }`, each write made and left
    * unrecorded as `{ issue, write, why }`, `write` being `label` or `close`, and, where the read of
    * the labelled issues was refused, why, in which case only the issues `named` gave were closed.
+   * With `reset`, the close a limit's reset makes, each issue is first commented on, saying the limit
+   * reset, and an issue in `named` no longer carrying the label is left as it stands.
    */
-  notice.close = async (named) => {
+  notice.close = async (named, { reset = false } = {}) => {
     let labelled = [];
     let unread;
     try {
@@ -252,6 +321,10 @@ export function statusNotice({ reads, writes, board, items, columns, sink }) {
       try {
         const issue = await reads.readIssue(number);
         if (issue === null || issue.state === 'closed') continue;
+        // A reset closes the issues the status label marks: an issue a closer named whose label was
+        // since removed is no longer one, and only `rigger resume` closes it (`R-SCHED-180`).
+        if (reset && !issue.labels.includes(status)) continue;
+        if (reset) await made(number, 'comment', () => writes.postIssueComment(number, RESET));
         if (issue.labels.includes(status)) {
           await made(number, 'label', () => writes.removeIssueLabel(number, status));
           unlabelled = true;

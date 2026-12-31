@@ -8,11 +8,12 @@ import { syncBuiltinESMExports } from 'node:module';
 import { chmodSync, closeSync, openSync, readSync, unlinkSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, readdirSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { countWords } from '../scripts/instruction-budget.mjs';
 import { generate } from '../scripts/build-test-matrix.mjs';
+import { gitEnvironment } from '../src/substrate/git-environment.mjs';
 
 import { gitIn, repositoryAt } from './git-repository.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
@@ -30,8 +31,12 @@ function fixture() {
   const base = gitIn(root, 'rev-parse', 'HEAD').trim();
   gitIn(root, 'update-ref', 'refs/remotes/origin/main', base);
   // An identical-byte rewrite must move this fixed mtime, without a sleep or clock-resolution bet.
-  utimesSync(join(root, 'allowed/existing.mjs'), 0, 0);
-  assert.equal(statSync(join(root, 'allowed/existing.mjs'), { bigint: true }).mtimeNs, 0n);
+  // An hour back is far enough for that, and well inside the three days after which macOS's
+  // dirhelper sweeps /var/folders/, the default TMPDIR, and could take a file pinned older mid-test
+  // (card #1845).
+  const pinned = Math.floor(Date.now() / 1000) - 3600;
+  utimesSync(join(root, 'allowed/existing.mjs'), pinned, pinned);
+  assert.equal(statSync(join(root, 'allowed/existing.mjs'), { bigint: true }).mtimeNs, BigInt(pinned) * 1_000_000_000n);
   const bodyFile = join(directory, 'card.md');
   writeFileSync(bodyFile, '- **Lands in:**\n  - `allowed/`\n');
   return { root, directory, base, bodyFile };
@@ -750,7 +755,7 @@ function matrixFixture() {
   f.source = "import { test } from 'node:test';\n// proves R-EXAMPLE-1\ntest('historical D713 title', () => {});\n";
   writeFileSync(f.bodyFile, '- **Lands in:** `test/`, `docs/`\n');
   commit(f, {
-    'docs/spec/requirements.md': '| id | checked by |\n|---|---|\n| R-EXAMPLE-1 | the test suite |\n',
+    'docs/spec/requirements/R-EXAMPLE-1.md': '| id | checked by |\n|---|---|\n| R-EXAMPLE-1 | the test suite |\n',
     [f.testPath]: f.source,
   });
   generate(f.root, { write: true });
@@ -862,7 +867,7 @@ function measuredCommittedPatch(f, path, minimumBytes = 2_516_423) {
   const result = nativeExecute('git', ['--no-pager', '-c', 'color.ui=false',
     '--no-optional-locks', '--literal-pathspecs', 'diff', '--no-color', '--no-renames',
     '--no-ext-diff', '--no-textconv', '--unified=0', '--output', output,
-    `${f.base}..HEAD`, '--', path], { cwd: f.root, encoding: 'utf8', env: process.env });
+    `${f.base}..HEAD`, '--', path], { cwd: f.root, encoding: 'utf8', env: gitEnvironment() });
   assert.ifError(result.error);
   assert.equal(result.signal, null);
   assert.equal(result.status, 0, result.stderr);
@@ -874,7 +879,7 @@ function measuredCommittedPatch(f, path, minimumBytes = 2_516_423) {
 
 function patchSpoolPath(path) {
   return typeof path === 'string' && path.endsWith('evidence.blob')
-    && dirname(path).includes('rigger-preflight-');
+    && basename(dirname(path)).startsWith('rigger-preflight-');
 }
 
 function runWithPatchResources(f, options) {
@@ -1129,3 +1134,61 @@ test('F3 patch storage failures report their causes', () => {
     for (const directory of resources) assert.equal(fs.existsSync(directory), false);
   }
 });
+
+// Card #1677's spawn results. What preflight prints for a script check's spawn result is its own
+// decision, so each row answers the run through `execute`. The ENOBUFS error is the one observed
+// on Node v26.13.0 from `spawnSync('npm', ['run', '-s', <a script writing 2 000 000 bytes>],
+// { encoding: 'utf8' })`: status null, signal SIGTERM, error code ENOBUFS, message
+// `spawnSync npm ENOBUFS`. Row R4's status 143 is the card's, from PR #1668's `exited 143`.
+// Large, 16 895 312 bytes, is the card's named output size.
+const SPAWN_CONVERTING = 'test/converting.test.mjs';
+const enobufs = () => Object.assign(new Error('spawnSync npm ENOBUFS'), { code: 'ENOBUFS', syscall: 'spawnSync npm' });
+const LIMIT_FAILED = 'printed more than the output limit of 16895312 bytes';
+
+/**
+ * Preflight with the added-timer and matrix checks run as `npm`, answered by `answer`, over a head
+ * whose one conversion-list file changes and adds no test. The facts answer as gitFacts in
+ * .github/scripts/check-host-declarations.mjs documents its members: the head's lists, a file's
+ * text at a commit, a lister run's title counts, and a base worktree handed to `use`.
+ */
+function spawnResultRun(answer) {
+  const f = fixture();
+  writeFileSync(f.bodyFile, '- **Lands in:**\n  - `allowed/`\n  - `test/`\n');
+  commit(f, { 'test/suite.sh': '# ABOUTME: Stands for the suite; the facts below answer its lists.\n' });
+  const head = gitIn(f.root, 'rev-parse', 'HEAD').trim();
+  const facts = () => ({
+    root: f.root,
+    readLists: () => ({ converting: [SPAWN_CONVERTING], awaiting: [] }),
+    show: (sha) => (sha === head ? 'head text\n' : 'base text\n'),
+    atBase: (sha, use) => use(join(f.directory, 'base-worktree')),
+    bound: 1_000,
+    list: () => ({ counts: new Map([['older', 1]]), duration_ms: 1 }),
+  });
+  const scriptChecks = subject.SCRIPT_CHECKS.map(({ name, command }) => ({
+    name, command: ['matrix', 'added-timer'].includes(name) ? command : ['git', 'rev-parse', 'HEAD'],
+  }));
+  const execute = (command, args, options) => (command === 'npm' ? answer() : nativeExecute(command, args, options));
+  return run(f, { scriptChecks, execute, facts }).output.split('\n');
+}
+
+const spawnRows = [
+  ['R1', 'a run that exits 0 passes added-timer and matrix', () => ({ status: 0 }),
+    ['added-timer: passed', 'matrix: passed (exit 0)']],
+  ['R2', 'a run that exits 1 fails added-timer and matrix naming exit 1', () => ({ status: 1 }),
+    [`added-timer: failed (npm test -- ${SPAWN_CONVERTING} exited 1)`, 'matrix: failed (exit 1)']],
+  ['R3', 'a run ended at the output limit fails added-timer and matrix naming the limit, not an exit',
+    () => ({ status: null, signal: 'SIGTERM', error: enobufs() }),
+    [`added-timer: failed (npm test -- ${SPAWN_CONVERTING} ${LIMIT_FAILED})`, `matrix: failed (${LIMIT_FAILED})`]],
+  ['R4', 'a run exiting 143 at the output limit fails added-timer and matrix naming the limit, not the exit',
+    () => ({ status: 143, error: enobufs() }),
+    [`added-timer: failed (npm test -- ${SPAWN_CONVERTING} ${LIMIT_FAILED})`, `matrix: failed (${LIMIT_FAILED})`]],
+];
+for (const [row, title, answer, expected] of spawnRows) {
+  test(`${row} ${title}`, () => {
+    const lines = spawnResultRun(answer);
+    for (const line of expected) assert.ok(lines.includes(line), `missing ${JSON.stringify(line)} in:\n${lines.join('\n')}`);
+    for (const name of ['added-timer', 'matrix']) {
+      assert.equal(lines.filter((line) => line.startsWith(`${name}: `)).length, 1, lines.join('\n'));
+    }
+  });
+}

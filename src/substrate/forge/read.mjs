@@ -1,6 +1,7 @@
 // ABOUTME: The forge adapter's read side: the board's cards, columns and single-select fields, the
-// repository's labels, branches, default branch, visibility, Actions event policies, issues, pull
-// requests and files at a commit, and the IDs a write names, each read through the read runner.
+// repository's labels, branches, default branch, visibility, rulesets, branch rules, Actions event
+// policies, issues, pull requests and files at a commit, and the IDs a write names, each read
+// through the read runner.
 
 import { literal } from './graphql.mjs';
 import { API_VERSION_HEADER, COLUMNS, DIFF_HEADER, firstLine, graphqlRequest, readRunner } from './runners.mjs';
@@ -314,12 +315,98 @@ function heldIn(operation, board, data, field, addressed) {
 
 /**
  * What gh printed to the REST read `path` under the repository, sent with `headers`, or the
- * failure naming what was read and the first line gh said.
+ * failure naming what was read and the first line gh said, with the `code` `codeOf` reads in what
+ * gh said, where it reads one.
  */
-async function restRead(operation, board, via, path, headers, addressed) {
+async function restRead(operation, board, via, path, headers, addressed, codeOf = () => undefined) {
   const said = await readRunner(['api', `repos/${board.repo}/${path}`, '-X', 'GET', ...headers], via);
-  if (said.status !== 0) fail(operation, board, `${addressed}${firstLine(said)}`);
+  if (said.status !== 0) fail(operation, board, `${addressed}${firstLine(said)}`, codeOf(said));
   return said.stdout;
+}
+
+/** The `code` of the failure of the diff read that says the forge found the diff too large to serve. */
+export const DIFF_TOO_LARGE = 'DIFF_TOO_LARGE';
+
+/**
+ * `DIFF_TOO_LARGE` where the answer gh printed says the diff is too large, and nothing otherwise.
+ * The forge owns that answer (`D16` rule 1). Measured with gh 2.105.0 on 2026-12-25 on #2062: gh
+ * exits 1 and prints the response's body on standard output, whose `status` is `"406"` and whose
+ * `errors` hold an entry of `code` `too_large`. Where this reading can differ (`D16` rule 3):
+ * GitHub documents no status for a diff past its limits, so a refusal answered any other way is
+ * read as an ordinary failure, which answers no diff and no list.
+ */
+function tooLarge(said) {
+  if (said.timedOut) return undefined;
+  let printed;
+  try {
+    printed = JSON.parse(said.stdout);
+  } catch {
+    return undefined;
+  }
+  return printed?.status === '406' && Array.isArray(printed.errors) && printed.errors.some((error) => error?.code === 'too_large') ? DIFF_TOO_LARGE : undefined;
+}
+
+/** The count of changed files the forge answers for pull request `number`, a whole number, or a failure naming that count. */
+async function changedCount(board, via, number, addressed) {
+  const what = `${addressed}its count of changed files: `;
+  return labelled('readChangedPaths', board, what, async () => {
+    const count = JSON.parse(await restRead('readChangedPaths', board, via, `pulls/${number}`, [], what))?.changed_files;
+    if (!Number.isSafeInteger(count) || count < 0) fail('readChangedPaths', board, `${what}gh answered ${JSON.stringify(count) ?? 'none'}, which is no whole number`);
+    return count;
+  });
+}
+
+/** Whether `value` is a text that says something, as every name the forge lists must be. */
+const isText = (value) => typeof value === 'string' && value !== '';
+
+/** The statuses GitHub documents for a changed file (https://docs.github.com/en/rest/pulls/pulls#list-pull-requests-files). */
+const FILE_STATUSES = ['added', 'removed', 'modified', 'renamed', 'copied', 'changed', 'unchanged'];
+
+/** The one `ref` in the query of a `contents_url`, or null where it is no text or its query holds none or several. */
+function commitIn(url) {
+  const query = isText(url) ? /^[^?#]*\?([^#]*)/.exec(url)?.[1] ?? '' : '';
+  const refs = query.split('&').filter((parameter) => parameter.startsWith('ref='));
+  return refs.length === 1 ? refs[0].slice('ref='.length) : null;
+}
+
+/**
+ * Every path pull request `number` changes, as GitHub lists its changed files: each entry's
+ * `filename`, and a rename's or a copy's `previous_filename`, each path once. It answers them all
+ * or fails, never a part. The pull request's own count of changed files is read before the first
+ * page and again after the last, and the list must name that many different files both times,
+ * which a list GitHub ends at its 3,000 with no error does not. A file that changed type is listed
+ * once `removed` and once `added`, and counted once; any other name listed twice fails. Every
+ * entry but a removed one must be read at `head`, the commit the caller rules on, so a list of
+ * another commit fails; a removed one names another commit, so a list of removed files alone is
+ * held to the counts only.
+ */
+async function changedPaths(board, via, number, head, addressed) {
+  const refuse = (why) => fail('readChangedPaths', board, `${addressed}${why}`);
+  numbered('readChangedPaths', board, number);
+  const before = await changedCount(board, via, number, addressed);
+  const entries = [];
+  for (let page = 1, listed = []; page === 1 || listed.length === PAGE; page += 1) {
+    listed = JSON.parse(await restRead('readChangedPaths', board, via, `pulls/${number}/files?per_page=${PAGE}&page=${page}`, [], addressed));
+    if (!Array.isArray(listed)) refuse('gh answered no list of changed files');
+    entries.push(...listed);
+  }
+  const after = await changedCount(board, via, number, addressed);
+  const statuses = new Map();
+  for (const entry of entries) {
+    const { filename, status, previous_filename: previous } = entry ?? {};
+    if (!isText(filename)) refuse('gh answered a changed file with no filename');
+    if (!FILE_STATUSES.includes(status)) refuse(`gh answered ${filename} with the status ${JSON.stringify(status) ?? 'none'}, which GitHub does not document`);
+    if (['renamed', 'copied'].includes(status) && !isText(previous)) refuse(`gh answered ${filename} as ${status} with no previous_filename`);
+    const commit = commitIn(entry.contents_url);
+    if (status !== 'removed' && commit !== head) refuse(`gh answered ${filename} at ${commit ?? 'no one commit'}, not at the head ${head}`);
+    statuses.set(filename, [...(statuses.get(filename) ?? []), status]);
+  }
+  for (const [filename, listed] of statuses) {
+    if (listed.length > 1 && listed.toSorted().join() !== 'added,removed') refuse(`gh listed ${filename} more than once, as ${listed.join(' and ')}`);
+  }
+  if (before !== after) refuse(`the pull request's count of changed files was ${before} before the first page and ${after} after the last, and the list named ${statuses.size} different files`);
+  if (statuses.size !== before) refuse(`the list named ${statuses.size} different files and the pull request's own count is ${before}`);
+  return [...new Set(entries.flatMap(({ filename, previous_filename: previous }) => (isText(previous) ? [filename, previous] : [filename])))];
 }
 
 /** An environment endpoint's JSON answer, or null only on Not Found (HTTP 404). Other failures name the read. */
@@ -332,7 +419,7 @@ async function environmentRead(operation, board, via, path, addressed) {
   return JSON.parse(said.stdout);
 }
 
-/** An environment's bypass setting, branch-policy facts and custom policies, or null if absent. An unreadable policy list is null. */
+/** An environment's bypass setting, branch-policy facts and custom policies, each `{ id, name, type }`, or null if absent. An unreadable policy list is null. */
 async function environment(board, via, name, addressed) {
   const path = `environments/${encodeURIComponent(name)}`;
   const held = await environmentRead('readEnvironment', board, via, path, addressed);
@@ -344,7 +431,7 @@ async function environment(board, via, name, addressed) {
       const listed = await environmentRead('readEnvironment', board, via, `${path}/deployment-branch-policies?per_page=${PAGE}&page=${page}`, `${addressed}deployment-branch policy list, `);
       if (listed === null) { policies = null; break; }
       if (!Array.isArray(listed.branch_policies)) fail('readEnvironment', board, `${addressed}gh answered no deployment-branch policy list`);
-      policies.push(...listed.branch_policies.map(({ name, type }) => ({ name, type })));
+      policies.push(...listed.branch_policies.map(({ id, name, type }) => ({ id, name, type })));
       if (listed.branch_policies.length < PAGE) break;
     }
   }
@@ -397,15 +484,28 @@ async function checkStates(board, via, sha, required, addressed) {
 /** The `code` of the failure of the effective-rules read that says the forge offers no such feature to this repository. */
 export const EFFECTIVE_RULES_UNAVAILABLE = 'EFFECTIVE_RULES_UNAVAILABLE';
 
+/** What `gh` prints where a branch has no classic protection: the one 404 that is the protection's absence (`### R-GATE-106 — The states setup-gate meets`). */
+const NOT_PROTECTED = /Branch not protected \(HTTP 404\)/;
+
 /** The first line `gh` prints where GitHub refuses a private repository on the Free plan its rules (gh 2.103.3, 2026-11-05). */
 const RULES_FEATURE_REFUSED = 'gh: Upgrade to GitHub Pro or make this repository public to enable this feature. (HTTP 403)';
 
 /**
  * Required contexts enforced on `branch` by active rulesets and classic protection. A rules read
  * the forge refuses in exactly `RULES_FEATURE_REFUSED`'s words fails with the code
- * `EFFECTIVE_RULES_UNAVAILABLE`, and any other failure with none.
+ * `EFFECTIVE_RULES_UNAVAILABLE`, and any other failure with none. A success answer malformed in a
+ * field the read uses fails naming that field, with no code; a missing or null list of checks names none.
  */
 async function effectiveRules(board, via, branch, addressed) {
+  const refuse = (why) => fail('readEffectiveRules', board, `${addressed}gh answered ${why}`);
+  const parsed = (said, what) => {
+    try { return JSON.parse(said.stdout); } catch { return refuse(`${what}, and the answer is not JSON`); }
+  };
+  const checked = (required, pin, what) => {
+    if (!contexted(required)) refuse(`${what}, and a required check with no string context`);
+    if (!required.every((check) => [undefined, null].includes(check[pin]) || Number.isSafeInteger(check[pin]))) refuse(`${what}, and a required check whose ${pin} is not a safe integer`);
+    return required;
+  };
   const checks = new Map();
   const requireCheck = (context, integration) => {
     const pin = integration === -1 ? null : integration ?? null;
@@ -421,27 +521,33 @@ async function effectiveRules(board, via, branch, addressed) {
     const path = `rules/branches/${encodeURIComponent(branch)}?per_page=${PAGE}&page=${page}`;
     const answered = await readRunner(['api', `repos/${board.repo}/${path}`, '-X', 'GET'], via);
     if (answered.status !== 0) fail('readEffectiveRules', board, `${addressed}${firstLine(answered)}`, firstLine(answered) === RULES_FEATURE_REFUSED ? EFFECTIVE_RULES_UNAVAILABLE : undefined);
-    const rules = JSON.parse(answered.stdout);
-    if (!Array.isArray(rules)) fail('readEffectiveRules', board, `${addressed}gh answered no rules`);
+    const rules = parsed(answered, `rules page ${page}`);
+    if (!Array.isArray(rules)) refuse(`rules page ${page}, and the answer is not a list`);
     for (const rule of rules) {
+      if (!isObject(rule)) refuse(`rules page ${page}, and the entry is not an object`);
+      if (typeof rule.type !== 'string') refuse(`rules page ${page}, and a rule with no string type`);
       if (rule.type !== 'required_status_checks') continue;
-      for (const check of rule.parameters?.required_status_checks ?? []) {
-        requireCheck(check.context, check.integration_id);
-      }
+      const required = isObject(rule.parameters) ? rule.parameters.required_status_checks : undefined;
+      if (!Array.isArray(required)) refuse(`rules page ${page}, and a rule whose parameters hold no list of required_status_checks`);
+      checked(required, 'integration_id', `rules page ${page}`).forEach((check) => requireCheck(check.context, check.integration_id));
     }
     if (rules.length < PAGE) break;
   }
   const path = `repos/${board.repo}/branches/${encodeURIComponent(branch)}/protection`;
   const said = await readRunner(['api', path, '-X', 'GET'], via);
-  if (said.status !== 0 && !/Branch not protected \(HTTP 404\)/.test(firstLine(said))) {
+  if (said.status !== 0 && !NOT_PROTECTED.test(firstLine(said))) {
     fail('readEffectiveRules', board, `${addressed}${firstLine(said)}`);
   }
   if (said.status === 0) {
-    const classic = JSON.parse(said.stdout).required_status_checks;
-    for (const check of classic?.checks ?? []) {
-      requireCheck(check.context, check.app_id);
-    }
-    for (const context of classic?.contexts ?? []) {
+    const guarded = parsed(said, 'protection');
+    if (!isObject(guarded)) refuse('protection, and the answer is not an object');
+    const classic = guarded.required_status_checks;
+    if (classic !== undefined && !isObject(classic)) refuse('protection whose required_status_checks is not an object');
+    const [listed, contexts] = [classic?.checks ?? [], classic?.contexts ?? []];
+    if (!Array.isArray(listed)) refuse('protection whose checks is not a list');
+    checked(listed, 'app_id', 'protection').forEach((check) => requireCheck(check.context, check.app_id));
+    if (!Array.isArray(contexts) || !contexts.every((context) => typeof context === 'string')) refuse('protection whose contexts is not a list of strings');
+    for (const context of contexts) {
       requireCheck(context, null);
     }
   }
@@ -505,6 +611,21 @@ function stateOf(operation, board, issue, addressed) {
   const state = { OPEN: 'open', CLOSED: 'closed' }[issue.state];
   if (state === undefined) fail(operation, board, `${addressed}gh answered state ${issue.state}`);
   return state;
+}
+
+/**
+ * One blocker as the blockers read answers it, from `node`, the `blockedBy` node gh answered, or
+ * that read's failure where the node is not one an issue can be (boundary rule 4). GitHub's
+ * `IssueStateReason` is read as any string, so a reason outside the values measured is kept as
+ * the forge spells it rather than refused.
+ */
+function blockerOf(board, node, addressed) {
+  if (!Number.isSafeInteger(node?.number) || node.number <= 0) fail('readBlockers', board, `${addressed}gh answered a blocker with no issue number`);
+  const state = stateOf('readBlockers', board, node, addressed);
+  if (node.stateReason !== null && typeof node.stateReason !== 'string') fail('readBlockers', board, `${addressed}gh answered blocker #${node.number}'s close reason as ${JSON.stringify(node.stateReason)}`);
+  if (node.closedAt !== null && typeof node.closedAt !== 'string') fail('readBlockers', board, `${addressed}gh answered blocker #${node.number}'s close time as ${JSON.stringify(node.closedAt)}`);
+  if (typeof node.repository?.nameWithOwner !== 'string') fail('readBlockers', board, `${addressed}gh answered blocker #${node.number} in no repository`);
+  return { number: node.number, repository: node.repository.nameWithOwner, state, reason: node.stateReason, closedAt: node.closedAt };
 }
 
 /** A commit's full SHA, as the forge answers one and as a read at a commit is given one. */
@@ -641,12 +762,45 @@ const REPOSITORY_READS = {
     },
   },
   /**
+   * Card `number`'s blockers: each issue GitHub's "blocked by" relationship on it names
+   * (`R-SCHED-142`), read a page at a time, as `{ number, repository, state, reason, closedAt }`,
+   * `repository` the `owner/name` it is in, `state` `open` or `closed`, `reason` the close reason
+   * the forge shows, as its `IssueStateReason` spells it, or null, and `closedAt` its close time or
+   * null. One card's read, never nested in the board read, so it fails alone (the architect's
+   * placement P1 on #1815).
+   */
+  readBlockers: {
+    reading: (number) => `card #${number}'s blockers`,
+    read: async (board, via, number, addressed) => {
+      const query = (page) => repositoryQuery(board, `issue(number: ${numbered('readBlockers', board, number)}) { blockedBy(${page}) { pageInfo { hasNextPage endCursor } nodes { number state stateReason closedAt repository { nameWithOwner } } } }`);
+      const connectionOf = (data) => {
+        const issue = heldIn('readBlockers', board, data, 'issue', addressed);
+        if (!Array.isArray(issue.blockedBy?.nodes) || typeof issue.blockedBy.pageInfo?.hasNextPage !== 'boolean') fail('readBlockers', board, `${addressed}gh answered no blockedBy connection`);
+        return issue.blockedBy;
+      };
+      return (await everyPage('readBlockers', board, via, query, connectionOf, addressed)).map((node) => blockerOf(board, node, addressed));
+    },
+  },
+  /** The full SHA of the commit the repository holds branch `branch` at, or null where it holds no such branch. */
+  readBranchHead: {
+    reading: (branch) => `branch ${branch}'s head`,
+    read: async (board, via, branch, addressed) => {
+      const data = await asked('readBranchHead', board, repositoryQuery(board, `ref(qualifiedName: ${literal(`refs/heads/${branch}`)}) { target { oid } }`), via, addressed);
+      if (!data?.repository) fail('readBranchHead', board, `${addressed}gh answered no repository`);
+      const { ref } = data.repository;
+      if (ref === null) return null;
+      if (!FULL_SHA.test(ref?.target?.oid ?? '')) fail('readBranchHead', board, `${addressed}gh answered no head commit`);
+      return ref.target.oid;
+    },
+  },
+  /**
    * Pull request `number`'s diff, as the forge serves it under the diff's media type. A diff the
-   * forge declines to serve rejects with the forge's reason.
+   * forge declines to serve rejects with the forge's reason, and with the code `DIFF_TOO_LARGE`
+   * where the forge says it is too large.
    */
   readDiff: {
     reading: (number) => `pull request #${number}'s diff`,
-    read: (board, via, number, addressed) => restRead('readDiff', board, via, `pulls/${numbered('readDiff', board, number)}`, ['-H', DIFF_HEADER, '--allow-escape-sequences'], addressed),
+    read: (board, via, number, addressed) => restRead('readDiff', board, via, `pulls/${numbered('readDiff', board, number)}`, ['-H', DIFF_HEADER, '--allow-escape-sequences'], addressed, tooLarge),
   },
   /**
    * The merge base the forge computes pull request `number`'s diff from, as `{ base, head,
@@ -673,6 +827,14 @@ const REPOSITORY_READS = {
       const states = { MERGEABLE: 'mergeable', CONFLICTING: 'conflicting', UNKNOWN: 'unknown' };
       if (!Object.hasOwn(states, pull.mergeable)) fail('readMergeable', board, `${addressed}gh answered mergeable ${pull.mergeable}`);
       return states[pull.mergeable];
+    },
+  },
+  /** Pull request `number`'s description, as the forge answers it. GitHub's schema gives it as `String!`, the empty string where it has none. */
+  readPullRequestBody: {
+    reading: (number) => `pull request #${number}'s description`,
+    read: async (board, via, number, addressed) => {
+      const query = repositoryQuery(board, `pullRequest(number: ${numbered('readPullRequestBody', board, number)}) { body }`);
+      return heldIn('readPullRequestBody', board, await asked('readPullRequestBody', board, query, via, addressed), 'pullRequest', addressed).body;
     },
   },
   /** Every comment on pull request `number`, oldest first, with its author, edit and permission. */
@@ -794,6 +956,30 @@ const REPOSITORY_READS = {
     },
   },
   /**
+   * Issue `number`'s label changes, each label added to it or removed from it, oldest first in the
+   * order the forge answers its events, across every page, as `{ kind, label, actor, createdAt }`:
+   * `kind` `labeled` or `unlabeled`, and `actor` the login that made it, or null where the account
+   * was deleted. They are read from the issue's events over REST, apart from its timeline, so a
+   * timeline read that fails leaves this one to answer whether the issue ever held a label. Any
+   * other event is left out, and a page that fails fails the whole read.
+   */
+  readIssueLabelChanges: {
+    reading: (number) => `issue #${number}'s label changes`,
+    read: async (board, via, number, addressed) => {
+      const issue = numbered('readIssueLabelChanges', board, number);
+      const changes = [];
+      for (let page = 1, listed = []; page === 1 || listed.length === PAGE; page += 1) {
+        listed = JSON.parse(await restRead('readIssueLabelChanges', board, via, `issues/${issue}/events?per_page=${PAGE}&page=${page}`, [], addressed));
+        if (!Array.isArray(listed)) fail('readIssueLabelChanges', board, `${addressed}gh answered no list of events`);
+        for (const event of listed.filter((each) => ['labeled', 'unlabeled'].includes(each?.event))) {
+          if (typeof event.label?.name !== 'string' || typeof event.created_at !== 'string') fail('readIssueLabelChanges', board, `${addressed}gh answered a label event with no label or time`);
+          changes.push({ kind: event.event, label: event.label.name, actor: event.actor?.login ?? null, createdAt: event.created_at });
+        }
+      }
+      return changes;
+    },
+  },
+  /**
    * The numbers of the repository's open issues carrying `label`, read by label from its issues,
    * which hold no pull request, and never through the search index, across every page.
    */
@@ -824,31 +1010,81 @@ const REPOSITORY_READS = {
     read: async (board, via, target, addressed) => {
       const repository = (await asked('readVisibility', board, repositoryQuery(board, 'visibility owner { __typename }'), via, addressed))?.repository;
       const visibility = named({ PUBLIC: 'public', PRIVATE: 'private', INTERNAL: 'internal' }, repository?.visibility);
-      const owner = named({ User: 'user', Organization: 'organization' }, repository?.owner?.__typename);
+      const owner = ownerKind(repository?.owner?.__typename);
       if (!visibility || !owner) fail('readVisibility', board, `${addressed}gh answered no visibility or owner`);
       return { visibility, owner };
     },
   },
   /**
    * The repository's own Actions policies, those whose `source_type` is `Repository`, each as
-   * `eventPolicyOf` answers its detail read, in the order the list answers them. Every page of the
-   * list is read, then each own policy's detail, which alone answers its conditions and rules
-   * (measured on williacj/rigger, 2026-11-09). A policy inherited from an organization or
-   * enterprise is never read past the list. A read that fails fails the whole read.
+   * `eventPolicyOf` answers its detail read, in the order the list answers them: the list read,
+   * then each own policy's detail read, which alone answers its conditions and rules (measured on
+   * williacj/rigger, 2026-11-09). A policy inherited from an organization or enterprise is never
+   * read past the list. A read that fails fails the whole read, as `doctor` takes it.
    */
   readEventPolicies: {
     reading: () => 'the Actions event policies',
     read: async (board, via, target, addressed) => {
-      const own = [];
-      for (let page = 1, listed = []; page === 1 || listed.length === PAGE; page += 1) {
-        listed = JSON.parse(await restRead('readEventPolicies', board, via, `actions/policies?per_page=${PAGE}&page=${page}`, POLICY_HEADERS, addressed))?.policies;
-        if (!Array.isArray(listed)) fail('readEventPolicies', board, `${addressed}gh answered no policies`);
-        own.push(...listed.filter((policy) => policy?.source_type === 'Repository').map(({ id }) => (Number.isSafeInteger(id) && id > 0 ? id : fail('readEventPolicies', board, `${addressed}gh answered a policy with no id`))));
-      }
       const policies = [];
-      for (const id of own) policies.push(eventPolicyOf(board, JSON.parse(await restRead('readEventPolicies', board, via, `actions/policies/${id}`, POLICY_HEADERS, `${addressed}policy ${id}, `)), id, addressed));
+      for (const id of await policyIds('readEventPolicies', board, via, addressed)) policies.push(await policyOf('readEventPolicies', board, via, id, `${addressed}policy ${id}, `));
       return policies;
     },
+  },
+  /** The ids of the repository's own Actions policies, every page of their list read, as `readEventPolicies` reads them. */
+  readEventPolicyList: {
+    reading: () => 'the Actions event policies',
+    read: (board, via, target, addressed) => policyIds('readEventPolicyList', board, via, addressed, { complete: true }),
+  },
+  /** Policy `id`'s detail, as `eventPolicyOf` answers it: a read of its own, refused alone. */
+  readEventPolicy: {
+    reading: (id) => `the Actions event policy ${id}`,
+    read: (board, via, id, addressed) => policyOf('readEventPolicy', board, via, positive(id) ? id : fail('readEventPolicy', board, `${id} is not a policy id`), addressed, { whole: true }),
+  },
+  /**
+   * The repository's own rulesets, active or not, each as `rulesetOf` answers it: the list, every
+   * page read, names them, and only each one's detail answers its rules (measured with gh 2.105.0
+   * on williacj/rigger, 2026-12-18).
+   */
+  readRulesets: {
+    reading: () => 'the rulesets',
+    read: async (board, via, target, addressed) => {
+      const rulesets = [];
+      for (const id of await rulesetIds('readRulesets', board, via, addressed)) rulesets.push(await rulesetOf('readRulesets', board, via, id, `${addressed}ruleset ${id}, `));
+      return rulesets;
+    },
+  },
+  /** The ids of the repository's own rulesets, every page of their list read, as `readRulesets` reads them. */
+  readRulesetList: {
+    reading: () => 'the rulesets',
+    read: (board, via, target, addressed) => rulesetIds('readRulesetList', board, via, addressed),
+  },
+  /** Ruleset `id`'s detail, as `rulesetOf` answers it: a read of its own, refused alone. */
+  readRuleset: {
+    reading: (id) => `the ruleset ${id}`,
+    read: (board, via, id, addressed) => rulesetOf('readRuleset', board, via, positive(id) ? id : fail('readRuleset', board, `${id} is not a ruleset id`), addressed),
+  },
+  /**
+   * Each rule requiring a status check on `branch`, kept apart from every other: a ruleset's as
+   * `{ source: 'ruleset', ruleset, sourceType, checks }`, its ruleset's id and source type, and
+   * classic branch protection's as `{ source: 'protection', checks }`, each check `{ context,
+   * integrationId }`, `integrationId` null where none is pinned or the pin is any App's (`-1`), and
+   * classic protection's `contexts` each a check where its `checks` name no such context. Protection
+   * the forge answers "Branch not protected" for is absent, and no rule. `readEffectiveRules` merges
+   * what this keeps apart.
+   */
+  readBranchRules: {
+    reading: (branch) => `the rules for branch ${branch}`,
+    read: async (board, via, branch, addressed) => [...await rulesetRulesOf('readBranchRules', board, via, branch, addressed), ...await protectionOf('readBranchRules', board, via, branch, addressed)],
+  },
+  /** The rulesets' rules requiring a status check on `branch`, as `readBranchRules` reads them: a request of its own, refused alone. */
+  readRulesetRules: {
+    reading: (branch) => `the ruleset rules for branch ${branch}`,
+    read: (board, via, branch, addressed) => rulesetRulesOf('readRulesetRules', board, via, branch, addressed),
+  },
+  /** Classic branch protection's rule on `branch`, as `readBranchRules` reads it: a request of its own, refused alone. */
+  readProtection: {
+    reading: (branch) => `the classic protection of branch ${branch}`,
+    read: (board, via, branch, addressed) => protectionOf('readProtection', board, via, branch, addressed),
   },
   /** The role account `login` holds on the repository, as `permissionOf` answers it. */
   readPermission: {
@@ -879,20 +1115,144 @@ const REPOSITORY_READS = {
 /** What a read of a GitHub enum answers for `said`, by `names`, or undefined for any other. */
 const named = (names, said) => (typeof said === 'string' && Object.hasOwn(names, said) ? names[said] : undefined);
 
+/** The one mapping of GitHub's owner kinds, `User` and `Organization`, to `readVisibility`'s, or undefined for any other ("The owner's kind"). */
+export const ownerKind = (said) => named({ User: 'user', Organization: 'organization' }, said);
+
 /** What the policy reads send after `-X GET`: the API version GitHub serves the policy endpoints at. */
 const POLICY_HEADERS = ['-H', API_VERSION_HEADER];
+
+/** Whether `value` is an id the forge gives: a positive whole number. */
+const positive = (value) => Number.isSafeInteger(value) && value > 0;
+
+/**
+ * The ids of the repository's own Actions policies, those whose `source_type` is `Repository`, every
+ * page of the list read for `operation`. Where `complete`, as setup-gate reads it, a policy listed
+ * with no source type fails the read rather than being left out, as `doctor`'s read leaves it.
+ */
+async function policyIds(operation, board, via, addressed, { complete = false } = {}) {
+  const own = [];
+  for (let page = 1, listed = []; page === 1 || listed.length === PAGE; page += 1) {
+    listed = JSON.parse(await restRead(operation, board, via, `actions/policies?per_page=${PAGE}&page=${page}`, POLICY_HEADERS, addressed))?.policies;
+    if (!Array.isArray(listed)) fail(operation, board, `${addressed}gh answered no policies`);
+    if (complete && !listed.every((policy) => positive(policy?.id))) fail(operation, board, `${addressed}gh answered a policy with no id`);
+    if (complete && !listed.every((policy) => typeof policy?.source_type === 'string')) fail(operation, board, `${addressed}gh answered a policy with no source type`);
+    own.push(...listed.filter((policy) => policy?.source_type === 'Repository').map(({ id }) => (positive(id) ? id : fail(operation, board, `${addressed}gh answered a policy with no id`))));
+  }
+  return own;
+}
+
+/** The ids of the repository's own rulesets, every page of the list read for `operation`. */
+async function rulesetIds(operation, board, via, addressed) {
+  const ids = [];
+  for (let page = 1, listed = []; page === 1 || listed.length === PAGE; page += 1) {
+    listed = JSON.parse(await restRead(operation, board, via, `rulesets?includes_parents=false&per_page=${PAGE}&page=${page}`, [], addressed));
+    if (!Array.isArray(listed)) fail(operation, board, `${addressed}gh answered no list of rulesets`);
+    for (const ruleset of listed) ids.push(positive(ruleset?.id) ? ruleset.id : fail(operation, board, `${addressed}gh answered ${isObject(ruleset) ? 'a ruleset with no id' : 'a ruleset that is not an object'}`));
+  }
+  return ids;
+}
+
+/**
+ * Ruleset `id`'s detail, read for `operation`, as `{ id, name, enforcement, branches, rules }`,
+ * `branches` its `ref_name` condition's `{ include, exclude }`, null where it has none, and its
+ * rules each `{ type, parameters }`, `parameters` null where the forge answered none; `addressed`
+ * names the ruleset.
+ */
+const rulesetOf = async (operation, board, via, id, addressed) => {
+  const held = JSON.parse(await restRead(operation, board, via, `rulesets/${id}`, [], addressed));
+  const missing = [['id', held?.id === id], ['name', typeof held?.name === 'string'], ['enforcement', typeof held?.enforcement === 'string'], ['list of rules', Array.isArray(held?.rules)]].find(([, present]) => !present);
+  const refs = held?.conditions?.ref_name ?? null;
+  const why = missing ? `no ${missing[0]}` : refs !== null && !(strings(refs.include ?? []) && strings(refs.exclude ?? [])) ? 'a ref_name that is not lists of patterns'
+    : held.rules.some((rule) => typeof rule?.type !== 'string') ? 'a rule with no type' : held.rules.some((rule) => rule.type === 'required_status_checks' && !contexted(rule.parameters?.required_status_checks)) ? 'a required check with no context' : null;
+  if (why) fail(operation, board, `${addressed}gh answered ${why}`);
+  const branches = refs && { include: [...(refs.include ?? [])], exclude: [...(refs.exclude ?? [])] };
+  return { id, name: held.name, enforcement: held.enforcement, branches, rules: held.rules.map(({ type, parameters = null }) => ({ type, parameters })) };
+};
+
+/** `checks` as `{ context, integrationId }`, each pin read from `pin`, `-1` any App's and so none, or `refuse` called where one names no context. */
+const checksOf = (refuse, checks, pin) => {
+  const pinned = (value) => value === undefined || value === null || Number.isSafeInteger(value);
+  return contexted(checks) && checks.every((check) => pinned(check[pin]))
+    ? checks.map((check) => ({ context: check.context, integrationId: check[pin] === -1 ? null : check[pin] ?? null })) : refuse('a required check with no context');
+};
+
+/** Each ruleset rule requiring a status check on `branch`, every page read for `operation`, as `readBranchRules` answers it. */
+async function rulesetRulesOf(operation, board, via, branch, addressed) {
+  const refuse = (why) => fail(operation, board, `${addressed}gh answered ${why}`);
+  const rules = [];
+  for (let page = 1, listed = []; page === 1 || listed.length === PAGE; page += 1) {
+    listed = JSON.parse(await restRead(operation, board, via, `rules/branches/${encodeURIComponent(branch)}?per_page=${PAGE}&page=${page}`, [], addressed));
+    if (!Array.isArray(listed)) refuse('no list of rules');
+    for (const rule of listed) {
+      if (typeof rule?.type !== 'string') refuse('a rule with no type');
+      if (rule.type !== 'required_status_checks') continue;
+      if (!positive(rule.ruleset_id) || typeof rule.ruleset_source_type !== 'string') refuse(positive(rule.ruleset_id) ? 'a rule with no ruleset source type' : 'a rule with no ruleset id');
+      rules.push({ source: 'ruleset', ruleset: rule.ruleset_id, sourceType: rule.ruleset_source_type, checks: checksOf(refuse, rule.parameters?.required_status_checks, 'integration_id') });
+    }
+  }
+  return rules;
+}
+
+/** Classic branch protection's rule on `branch`, read for `operation`, as `readBranchRules` answers it: none where the branch is not protected. */
+async function protectionOf(operation, board, via, branch, addressed) {
+  const refuse = (why) => fail(operation, board, `${addressed}gh answered ${why}`);
+  const said = await readRunner(['api', `repos/${board.repo}/branches/${encodeURIComponent(branch)}/protection`, '-X', 'GET'], via);
+  if (said.status !== 0 && (said.timedOut || !NOT_PROTECTED.test(firstLine(said)))) fail(operation, board, `${addressed}${firstLine(said)}`);
+  const guarded = said.status === 0 ? JSON.parse(said.stdout) : {};
+  if (!isObject(guarded)) refuse('protection that is not an object');
+  const classic = guarded.required_status_checks;
+  if (classic !== undefined && !isObject(classic)) refuse('required_status_checks that is not an object');
+  if (!classic) return [];
+  const checks = checksOf(refuse, classic.checks, 'app_id');
+  const contexts = classic.contexts ?? [];
+  if (!Array.isArray(contexts) || !contexts.every((context) => typeof context === 'string')) refuse('protection contexts that are not a list of names');
+  const unnamed = contexts.filter((context) => !checks.some((check) => check.context === context));
+  return [{ source: 'protection', checks: [...checks, ...unnamed.map((context) => ({ context, integrationId: null }))] }];
+}
+
+/** Whether `value` is a JSON object: not null and not a list. */
+const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+
+/** Whether `checks` is a list of required checks, each naming its context. */
+const contexted = (checks) => Array.isArray(checks) && checks.every((check) => typeof check?.context === 'string');
+
+/**
+ * Why a policy's detail does not say what it covers and allows, as setup-gate reads it (Table M),
+ * or null where it does: `conditions` an object whose `workflow_path`, where it has one, is lists
+ * of patterns, and `rules` a list each of whose rules is an object naming its type. A policy with
+ * no `workflow_path` condition says what it covers.
+ */
+const incomplete = (held) => {
+  const path = held?.conditions?.workflow_path;
+  if (!isObject(held?.conditions)) return 'conditions that are not an object';
+  if ('workflow_path' in held.conditions && !(isObject(path) && strings(path.include ?? []) && strings(path.exclude ?? []))) return 'a workflow_path that is not lists of patterns';
+  if (!Array.isArray(held.rules)) return 'no list of rules';
+  return held.rules.every((rule) => isObject(rule) && typeof rule.type === 'string') ? null : 'a rule with no type';
+};
+
+/**
+ * Policy `id`'s detail, read for `operation`, as `eventPolicyOf` answers it; `addressed` names the
+ * policy. Where `whole`, as setup-gate reads it, a detail `incomplete` names fails the read,
+ * where `doctor`'s read takes missing conditions or rules as none and leaves an untyped rule out.
+ */
+const policyOf = async (operation, board, via, id, addressed, { whole = false } = {}) => {
+  const held = JSON.parse(await restRead(operation, board, via, `actions/policies/${id}`, POLICY_HEADERS, addressed));
+  const why = whole && incomplete(held);
+  if (why) fail(operation, board, `${addressed}gh answered ${why}`);
+  return eventPolicyOf(operation, board, held, id, addressed);
+};
 
 /** Whether `value` is an array of strings, as a policy's patterns and events are answered. */
 const strings = (value) => Array.isArray(value) && value.every((each) => typeof each === 'string');
 
 /**
- * One policy as its detail read answered it, as `{ id, name, enforcement, workflowPath, events }`:
+ * One policy as its detail read for `operation` answered it, as `{ id, name, enforcement, workflowPath, events }`:
  * `workflowPath` null where it has no `workflow_path` condition, else its `include` and
  * `exclude` patterns; `events` each `restrict_action_events` rule's allowed events. Any other
  * rule is left out, and an answer of any other shape fails the read.
  */
-function eventPolicyOf(board, held, id, addressed) {
-  const refuse = (why) => fail('readEventPolicies', board, `${addressed}policy ${id}, gh answered ${why}`);
+function eventPolicyOf(operation, board, held, id, addressed) {
+  const refuse = (why) => fail(operation, board, `${addressed}gh answered ${why}`);
   if (held?.id !== id || typeof held.name !== 'string' || typeof held.enforcement !== 'string' || !Array.isArray(held.rules ?? [])) refuse('no policy id, name, enforcement or list of rules');
   const path = held.conditions?.workflow_path ?? null;
   if (path !== null && (!strings(path.include ?? []) || !strings(path.exclude ?? []))) refuse('a workflow_path that is not lists of patterns');
@@ -989,6 +1349,20 @@ export function repositoryReads(board, { send, emitter, timeout } = {}) {
       if (held.name !== secret) fail('readEnvironmentSecret', board, `${addressed}gh answered no secret name`);
       return true;
     });
+  };
+  /** Pull request `number`'s changed paths at the commit `head`, as `changedPaths` answers them. */
+  reads.readChangedPaths = (number, head) => {
+    const addressed = reading(board, `pull request #${number}'s changed files`);
+    return labelled('readChangedPaths', board, addressed, () => changedPaths(board, via, number, head, addressed));
+  };
+  /**
+   * The diff of the forge's comparison of the commits `base` and `head`, two full SHAs, as the forge
+   * serves it under the diff's media type. A comparison the forge declines to serve rejects with the
+   * forge's reason.
+   */
+  reads.readComparisonDiff = (base, head) => {
+    const addressed = reading(board, `the comparison of ${base} and ${head}`);
+    return labelled('readComparisonDiff', board, addressed, () => restRead('readComparisonDiff', board, via, `compare/${base}...${head}`, ['-H', DIFF_HEADER, '--allow-escape-sequences'], addressed));
   };
   reads.readFileAt = (commit, path) => {
     const addressed = reading(board, `${path} at ${commit}`);

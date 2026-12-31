@@ -14,6 +14,9 @@ import { dispatch } from '../src/execution/run.mjs';
 import { readEvents } from '../src/observation/sink.mjs';
 import { NOT_STARTED } from '../src/substrate/process.mjs';
 import { keeping, DECLARATION, following, answerOf, throughL1, controlledLayout, controlledDispatchLayout, refuseNativeSpawns } from './provider-codex-fixtures.mjs';
+import { readGroups } from '../src/execution/groups.mjs';
+import { preparationStop } from '../src/execution/run.mjs';
+import { temporaryDirectory } from './temporary-directory.mjs';
 
 /** The features #473's report lists as reaching the owner's browser or desktop (`docs/spikes/what-headless-sessions-load.md`). */
 const HOST_FEATURES = ['browser_use', 'browser_use_external', 'browser_use_full_cdp_access', 'computer_use', 'in_app_browser'];
@@ -95,6 +98,55 @@ test('H6: an unmapped tier rejects before the supplied host starts any probe', a
   onPath({ skills: [] });
   await assert.rejects(codex.invocation({ agent, tier: 'cheap', prompt: 'p', directory, scratch: made, emitter: keeping(), host }), /`cheap`/);
   assert.deepEqual(host.starts, [], 'an unmapped tier must start no probe');
+});
+
+/**
+ * The stop L1 makes for dispatch `d-probe`'s preparation, over a record of process groups in a
+ * state directory of its own and a sink keeping every event, with the host `host`.
+ */
+function probeStop(t, host) {
+  const stopping = new AbortController();
+  const state = realpathSync.native(temporaryDirectory('rigger-probe-stop-', { context: t }));
+  const kept = keeping();
+  const sink = { emitter: (context) => ({ emit: (event, fields) => kept.emit(event, { ...context, ...fields }) }) };
+  const prepared = preparationStop({ id: 'd-probe', card: 1599, stopping: stopping.signal, directory: state, sink, host });
+  return { stopping, state, kept, sink, prepared };
+}
+
+test('H7: a dispatch stopped while the adapter awaits its git directories starts no probe', async (t) => {
+  const { directory, scratch: made, agent, host, onPath } = controlledLayout(t);
+  onPath({ skills: [] });
+  const { stopping, state, sink, prepared } = probeStop(t, host);
+  const gitDirectories = async () => { stopping.abort(); return []; };
+  let outcome;
+  codex.invocation({ agent, tier: 'standard', prompt: 'p', directory, scratch: made, gitDirectories, emitter: sink.emitter({ layer: 'L0' }), host, stopping: prepared })
+    .then((value) => { outcome = { value }; }, (failure) => { outcome = { failure }; });
+  // A probe started under the controlled host never answers, so the turns are bounded: such a probe
+  // fails the test rather than hangs it.
+  for (let turns = 0; outcome === undefined && turns < 1000; turns += 1) await new Promise((done) => setImmediate(done));
+  assert.deepEqual(host.starts, [], 'a stopped dispatch must start no probe');
+  assert.equal(outcome?.failure?.code, NOT_STARTED, `it rejects as not started: ${outcome?.failure?.message ?? JSON.stringify(outcome)}`);
+  assert.deepEqual(readGroups(state), [], 'a probe never started has no group recorded');
+});
+
+test('H8: a probe running when its dispatch is stopped is recorded as the dispatch\'s group, and has it ended at once, its kill recorded, before the probe\'s bound', { timeout: 20_000 }, async (t) => {
+  const { directory, scratch: made, agent, host, onPath } = controlledLayout(t);
+  onPath({ hang: true });
+  const { stopping, state, kept, sink, prepared } = probeStop(t, host);
+  let outcome;
+  codex.invocation({ agent, tier: 'standard', prompt: 'p', directory, scratch: made, emitter: sink.emitter({ layer: 'L0' }), host, stopping: prepared })
+    .then((value) => { outcome = { value }; }, (failure) => { outcome = { failure }; });
+  assert.deepEqual(host.starts.map(({ command }) => command), ['codex'], 'the premise: the probe started');
+  const [{ pid }] = host.starts;
+  assert.deepEqual(readGroups(state).map(({ group, dispatch, card }) => ({ group, dispatch, card })), [{ group: pid, dispatch: 'd-probe', card: 1599 }], 'the running probe\'s group is recorded under its dispatch');
+  stopping.abort();
+  // The controlled host answers in microtasks, and no clock moves, so the probe's bound never passes:
+  // a probe left running never answers, and the turns are bounded so that it fails rather than hangs.
+  for (let turns = 0; outcome === undefined && turns < 1000; turns += 1) await new Promise((done) => setImmediate(done));
+  assert.ok(host.signals.some(([target, name]) => Math.abs(target) === pid && name === 'SIGKILL'), `the probe's group was sent no kill: ${JSON.stringify(host.signals)}`);
+  assert.ok(outcome?.failure, 'the stopped probe answered an invocation');
+  assert.ok(kept.events.some(({ event, dispatch }) => event.endsWith('.killed') && dispatch === 'd-probe'), `no kill recorded for the stopped probe: ${JSON.stringify(kept.events)}`);
+  assert.deepEqual(readGroups(state), [], 'the record keeps the ended probe\'s entry');
 });
 
 test('the Codex module answers to the name `codex` in the adapter map, and exports what the Claude Code module exports, with `signedIn` beside `auth`', () => {
@@ -266,7 +318,7 @@ test('the probe reads Codex\'s own recorded answer: each skill its root table pl
   const { directory, scratch: made, agent, codex, onPath } = controlledLayout(t);
   const answer = readFileSync(new URL('./fixtures/codex-prompt-input-0.159.2.json', import.meta.url), 'utf8');
   onPath({ answer });
-  const probe = '/private/tmp/claude-501/-Users-cjwilliams-GitHub-rigger/14e5e87e-e900-48c7-97f1-e0486606347c/scratchpad/c489-probe';
+  const probe = '/private/tmp/claude-501/-Users-example-GitHub-rigger/14e5e87e-e900-48c7-97f1-e0486606347c/scratchpad/c489-probe';
 
   const { args } = await codex.invocation({ agent, tier: 'standard', prompt: 'p', directory, scratch: made, emitter: keeping() });
 
@@ -310,6 +362,10 @@ test('given a probe whose skill list holds a line in any other shape, the invoca
     'a trailing space': ['- mine: Mine. (file: r0/mine/SKILL.md) '],
     'a line wrapped onto two': ['- mine: Mine, described', 'at length. (file: r0/mine/SKILL.md)'],
     'another key in place of file': ['- mine: Mine. (path: r0/mine/SKILL.md)'],
+    ...Object.fromEntries([['U+2028', '\u2028'], ['U+2029', '\u2029']].flatMap(([label, mark]) => [
+      [`two skills ${label} joins`, [`- mine: Mine. (file: r0/mine/SKILL.md)${mark}- other: Other. (file: r0/other/SKILL.md)`]],
+      [`a name that holds ${label}`, [`- mi${mark}ne: Mine. (file: r0/mine/SKILL.md)`]],
+    ])),
   };
   for (const [shape, lines] of Object.entries(shapes)) {
     const made = join(root, 'scratch', shape.replaceAll(' ', '-'));
@@ -328,6 +384,91 @@ test('given a probe whose skill list holds a line in any other shape, the invoca
   onPath({ answer: probeAnswer(['- mine: Mine. (file: r0/mine/SKILL.md)']) });
   const { args } = await codex.invocation({ agent, tier: 'standard', prompt: 'p', directory, scratch: made, emitter: keeping() });
   assert.deepEqual(disabled(args), ['/owner/home/.agents/skills/mine/SKILL.md']);
+});
+
+// Card #2135 did not measure whether Codex keeps either character in a description.
+test('a skill outside the directory is disabled by its whole path where a Unicode line or paragraph separator is in its description, its path or its root', async (t) => {
+  for (const [label, mark] of [['U+2028', '\u2028'], ['U+2029', '\u2029']]) {
+    for (const [row, root, name, description] of [
+      ['S6 description', '/r', 'm', `a${mark}b`],
+      ['S7 path', '/r', `m${mark}m`, 'A skill.'],
+      ['S8 root', `/r${mark}r`, 'm', 'A skill.'],
+    ]) {
+      await t.test(`${row} ${label}`, async (t) => {
+        const { directory, scratch: made, agent, host, onPath } = controlledLayout(t);
+        const sections = ['### Skill roots', `- \`r0\` = \`${root}\``, '### Available skills'];
+        onPath({ answer: probeAnswer([`- m: ${description} (file: r0/${name}/SKILL.md)`], { sections }) });
+        let answer;
+        await assert.doesNotReject(async () => {
+          answer = await codex.invocation({ agent, tier: 'standard', prompt: 'p', directory, scratch: made, emitter: keeping(), host });
+        }, 'the skill list must be read');
+        assert.deepEqual(disabled(answer.args), [`${root}/${name}/SKILL.md`]);
+      });
+    }
+  }
+});
+
+// Each case is one skill, `m`, under one root, `/r`, unless its text says otherwise. A text that can
+// be read as one entry or as two is refused, since reading it wrongly would leave a skill loaded.
+test('a Unicode line or paragraph separator joins two entries only where a second one begins after it, so one entry is read whole and two are refused', async (t) => {
+  const one = ({ root = '/r', name = 'm', description = 'A skill.' }) => ({ root, line: `- m: ${description} (file: r0/${name}/SKILL.md)`, path: `${root}/${name}/SKILL.md` });
+  const refused = ({ path, ...entry }) => entry;
+  for (const [label, mark] of [['U+2028', '\u2028'], ['U+2029', '\u2029']]) {
+    const cases = {
+      'a version in a path': one({ name: `m(v1)${mark}m` }),
+      'a file named in a description': one({ description: `See (file: README)${mark}then go on.` }),
+      'a dash that starts no skill': one({ description: `One${mark}- two: three.` }),
+      'a dash after a bracket in a path': one({ name: `m)${mark}- m` }),
+      'a dash after a backtick in a root': one({ root: `/r\`${mark}- r` }),
+      'a dash after a file named in a description, with no name after it': one({ description: `Takes (file: name)${mark}- and a mode` }),
+      'text after a skill': refused({ root: '/r', line: `- a: A. (file: r0/a/SKILL.md)${mark}(3 more skills not shown)` }),
+      'two skills, two separators between them': refused({ root: '/r', line: `- a: A. (file: a.md)${mark}${mark}- b: B. (file: r0/b/SKILL.md)` }),
+      'two roots, two separators between them': refused(one({ root: `/r\`${mark}${mark}- \`r1\` = \`/s` })),
+      'two skills': refused({ root: '/r', line: `- a: A. (file: r0/a/SKILL.md)${mark}- b: B. (file: r0/b/SKILL.md)` }),
+      'two skills, the first in no known root': refused({ root: '/r', line: `- a: A. (file: a.md)${mark}- b: B. (file: r0/b/SKILL.md)` }),
+      'two skills, the second with no description': refused({ root: '/r', line: `- a: A. (file: r0/a/SKILL.md)${mark}- b (file: r0/b/SKILL.md)` }),
+      'two skills, each with an absolute file': refused({ root: '/r', line: `- a: A. (file: /a/SKILL.md)${mark}- b: B. (file: /b/SKILL.md)` }),
+      'two roots': refused(one({ root: `/r\`${mark}- \`r1\` = \`/s` })),
+      'a description that reads as a skill': refused(one({ description: `See (file: README)${mark}- then: go on.` })),
+      'a description that names a skill file': refused(one({ description: `See (file: /r/a/SKILL.md)${mark}then go on.` })),
+    };
+    for (const token of ['(', ')', '`', '- ', ': ', '(file: ', '.md)']) {
+      for (const [side, text] of [['before', `${token}${mark}`], ['after', `${mark}${token}`]]) {
+        cases[`${token} ${side} it in a description`] = one({ description: `a${text}b` });
+        cases[`${token} ${side} it in a root`] = one({ root: `/r${text}r` });
+        // A path holding `(file: ` may be a description's end and a shorter path.
+        const inPath = one({ name: `m${text}m` });
+        cases[`${token} ${side} it in a path`] = token === '(file: ' ? refused(inPath) : inPath;
+      }
+    }
+    for (const [name, { root, line, path }] of Object.entries(cases)) await t.test(`${label}: ${name}`, async (t) => {
+      const { directory, scratch: made, agent, host, onPath } = controlledLayout(t);
+      onPath({ answer: probeAnswer([line], { sections: ['### Skill roots', `- \`r0\` = \`${root}\``, '### Available skills'] }) });
+      const answer = await codex.invocation({ agent, tier: 'standard', prompt: 'p', directory, scratch: made, emitter: keeping(), host })
+        .then(({ args }) => disabled(args), (failure) => failure);
+      if (path !== undefined) assert.deepEqual(answer, [path]);
+      else assert.match(String(answer), /in no shape this adapter reads|under no root its table holds/);
+    });
+  }
+});
+
+// A search nested in another took over 8 s on this line, blocking the engine, where one pass takes
+// a few milliseconds. The limit is far from both, so a busy host does not decide it.
+test('a long skill line that opens many files and many dashes after a separator is refused without a search that blocks the engine', async (t) => {
+  const { directory, scratch: made, agent, host, onPath } = controlledLayout(t);
+  onPath({ answer: probeAnswer([`- a: ${'(file: '.repeat(1200)}${')\u2028- '.repeat(1800)}x`]) });
+  const began = performance.now();
+  await assert.rejects(codex.invocation({ agent, tier: 'standard', prompt: 'p', directory, scratch: made, emitter: keeping(), host }), /in no shape this adapter reads/);
+  assert.ok(performance.now() - began < 2_000, 'the line was searched again and again');
+});
+
+test('given a probe whose table of roots holds two roots a Unicode line or paragraph separator joins, the invocation rejects rather than read one path from both', async (t) => {
+  for (const [label, mark] of [['U+2028', '\u2028'], ['U+2029', '\u2029']]) await t.test(label, async (t) => {
+    const { directory, scratch: made, agent, host, onPath } = controlledLayout(t);
+    const sections = ['### Skill roots', `- \`r0\` = \`/a\`${mark}- \`r1\` = \`/b\``, '### Available skills'];
+    onPath({ answer: probeAnswer(['- m: A skill. (file: r0/m/SKILL.md)'], { sections }) });
+    await assert.rejects(codex.invocation({ agent, tier: 'standard', prompt: 'p', directory, scratch: made, emitter: keeping(), host }), /under no root its table holds/);
+  });
 });
 
 test('given a probe whose skills block holds no Available skills heading, the invocation rejects naming the probe and the heading', async (t) => {
@@ -374,7 +515,7 @@ test('the invocation gives the session one writable temporary directory in its s
 test('given a Codex role dispatch through L1, L1 hands the stand-in codex TMPDIR and TMPPREFIX in the role\'s own scratch directory, and the session\'s --add-dir names that directory', async (t) => {
   const { directory, base, repository, state, sink, codex, onPath, host } = controlledDispatchLayout(t);
   const stand = onPath({ skills: [] });
-  const temporary = join(realpathSync.native(base), 'engineer', 'tmp');
+  const temporary = join(realpathSync.native(base), 'codex', 'tmp');
 
   const handed = await roleDispatch({ adapters: { codex }, answer: answerOf(), cwd: directory, directory, scratch: base, repository, reach: [], env: { PATH: stand.first(), TMPDIR: '/handed/tmp' }, sink, id: 'd-codex', card: 1412 });
   const result = await dispatch({ host, clock: host.clock.now, id: 'd-codex', card: 1412, directory: state, sink, ...handed });
@@ -453,7 +594,7 @@ test('given a role dispatch through L1 naming provider codex, the stand-in codex
   assert.equal(session.input, 'Make the change card #1412 asks for.\nCard #1412: the acceptance.\n');
   assert.equal(realpathSync.native(session.cwd), realpathSync.native(directory));
   assert.equal(session.home, probe.home);
-  assert.ok(session.home.startsWith(`${realpathSync.native(join(base, 'engineer'))}/`), session.home);
+  assert.ok(session.home.startsWith(`${realpathSync.native(join(base, 'codex'))}/`), session.home);
   assert.deepEqual(disabled(session.args).sort(), [...outside].sort());
 });
 

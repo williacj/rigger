@@ -118,6 +118,7 @@ Rigger merges code without a person in the loop, so this section is explicit.
 
 - creates cards on your board, from a clock trigger or from a role decomposing larger work;
 - creates the board's columns, fields and labels, when you run `setup-board`;
+- writes the gate's environment, variable, secret and ruleset, and in a public repository its event policy, and creates the gate App once you confirm it in the browser, when you run `setup-gate`;
 - creates branches and worktrees, and runs the provisioning steps you configured;
 - dispatches your agent CLI;
 - opens and comments on pull requests, and merges the ones that pass the gate;
@@ -135,8 +136,9 @@ Rigger merges code without a person in the loop, so this section is explicit.
 - continue past an ambiguity it cannot resolve.
 
 **Credentials.** Rigger stores none. It calls `gh` and your agent CLI, each authenticated by you,
-and inherits exactly the permissions you gave them. Scope those permissions with each tool's own
-settings.
+and inherits exactly the permissions you gave them. `rigger setup-gate` also calls `curl`, and hands
+it none of your credentials. It sends only the confirmation's one-time code and a token signed with
+the new App's key, and holds both in memory. Scope those permissions with each tool's own settings.
 
 **Agents run as you.** A maker or judge runs with your user's access to the machine and to the
 repository. Rigger contains the process groups it creates, and the processes of your user that
@@ -147,7 +149,7 @@ Otherwise, Rigger ends a process of yours working in a running dispatch's direct
 that dispatch ends. A process that leaves its group and works elsewhere is outside that
 containment. While Rigger holds a sign that a dispatch's process may have outlived the dispatch,
 it starts no further dispatch for your repository and names the sign;
-`docs/spec/requirements.md` says what counts as a sign. Rigger cannot make an agent more
+`docs/spec/requirements/` says what counts as a sign. Rigger cannot make an agent more
 restricted than the account it runs under.
 An agent running as you can still post a verdict in your name with `gh`, or confirm one with
 `rigger verdict` at a terminal it opens itself, and the gate cannot tell either from yours.
@@ -158,7 +160,7 @@ that an agent acts on through your own login. A dispatched agent never uses a co
 connected to your own account unless your repository declares it. Where your repository allows a
 Bash command that runs an agent CLI, such as `claude` or `codex`, a dispatched agent running it
 acts with your account. So that rule gives the agent your account.
-`docs/spec/requirements.md` says what counts as declared.
+`docs/spec/requirements/` says what counts as declared.
 
 **Telemetry is yours.** See [Telemetry](#telemetry).
 
@@ -196,15 +198,24 @@ evidence that would bring it back.
 
 - A GitHub repository with a Projects v2 board. `rigger setup-board` creates the columns, fields
   and labels.
+- That repository, and every rule on its default branch, must allow merge commits, because Rigger
+  merges in no other way. A rule that requires a linear history forbids them.
 - [`gh`](https://cli.github.com/) version 2.97.0 or later, authenticated with access to that
   repository and board.
+  A plain `gh auth login` asks for no access to boards. It may not ask for access to workflow files
+  either, which the gate's setup pushes and merges. Add both with
+  `gh auth refresh -s project,workflow`.
+- `curl`, which `rigger setup-gate` uses to ask GitHub to create the gate App, and to check that it is installed.
 - One coding-agent CLI, authenticated. Claude Code is the default adapter; Codex is shipped beside it.
 - Node.js 24 or later.
+- No Temporal Service. This version runs every card without one.
 - **macOS** today. **Windows** is planned through WSL2, pending a spike; native Windows is not in
   v0.
 - Linux and WSL2 are not hosts Rigger supports. `D39` records an experimental systemd user unit
-  supervising unattended runs on Linux, and on WSL2 with systemd enabled. Whole-tree containment
+  for unattended runs there, which this version does not ship. Whole-tree containment
   on Linux is unproven until [#1502](https://github.com/williacj/rigger/issues/1502) reports.
+- To try Rigger on Linux or WSL2, you also need `/usr/bin/lsof`, `/bin/ps`, `/usr/bin/awk` and
+  `/bin/bash`. Without `lsof`, Rigger starts nothing more once its first step or agent ends.
 - The owner provisions the forge settings needed by the required check; see
   [What the owner provisions](ARCHITECTURE.md#what-the-owner-provisions). Run `rigger doctor` to
   check that setup.
@@ -225,8 +236,9 @@ the ordinary test suite; engine installation and supported engine hosts are sepa
 
 ```bash
 npx @williacj/rigger init          # write the core by default: a starter config with one example kind of work, its maker and judge, the agent settings, the hooks and the gate workflow; `init --starter engineering` adds the engineering roles and skills, with a config declaring them in place of the example
-npx @williacj/rigger doctor        # check Node, gh version, gh auth, agent CLI auth, config, board reachability, board columns, board priority field, board sharing, gate check required, admission, launchd job
+npx @williacj/rigger doctor        # check Node, gh version, gh auth, agent CLI auth, config, Temporal Service, board reachability, board columns, board priority field, board sharing, gate check required, admission, launchd job
 npx @williacj/rigger setup-board   # create the board columns, fields, and labels
+npx @williacj/rigger setup-gate [<app-id> <key-file>]  # create the gate App once you confirm it in the browser, or take the one you name; write the gate's environment, variable and secret, and a public repository's event policy; for an App it created under your own account, wait for you to install it on the configured repository and check that it is installed there; and last, write the ruleset
 npx @williacj/rigger plan          # show what the next run would pull, and what it refuses, though no sign that would stop that run
 npx @williacj/rigger once          # pull and finish one card, then exit
 npx @williacj/rigger run           # run until the board drains, or, while a clock trigger is declared, until stopped
@@ -241,6 +253,19 @@ Elsewhere in this document the commands are written in short form; `rigger <verb
 
 How to operate Rigger is in the [guide](docs/guide.md), and where to look each fact up is in the
 [reference](docs/reference.md).
+
+### Installing the package
+
+`npx` runs Rigger without installing it. An unattended run needs an installed copy, outside every
+repository Rigger works on:
+
+```sh
+mkdir -p ~/rigger-engine && cd ~/rigger-engine
+npm init -y && npm install @williacj/rigger
+```
+
+The command is then `~/rigger-engine/node_modules/.bin/rigger`, and the templates are under
+`~/rigger-engine/node_modules/@williacj/rigger/templates/`.
 
 Unattended runs on macOS use launchd, whose assets are part of the substrate Rigger ships.
 
@@ -257,7 +282,7 @@ changes your host, so you install it yourself. In these steps, `<uid>` is what `
    |---|---|
    | `__RIGGER__` | the absolute path of an installed package's `rigger` executable. It lies outside the repository `__REPOSITORY__` names (`R-SAFE-5`). It is neither a link into a Rigger source checkout (`AGENTS.md`, "Self-hosting") nor a path in `npx`'s cache. |
    | `__REPOSITORY__` | the absolute path of the repository the engine runs against |
-   | `__PATH__` | a `PATH` that reaches `node`, `gh`, `claude` and `codex` (`ARCHITECTURE.md`, "Triggers", "The environment") |
+   | `__PATH__` | a `PATH` that reaches `node`, `git`, `gh`, each agent CLI your roles use and every program your provisioning steps run, and that includes `/usr/bin:/bin:/usr/sbin:/sbin` (`ARCHITECTURE.md`, "Triggers", "The environment") |
    | `__HOME__` | your home directory |
    | `__START_INTERVAL__` | the seconds launchd waits, after a run exits, before starting the next |
    | `__EXIT_TIMEOUT__` | the seconds launchd waits at the job's exit, at least the bound `ARCHITECTURE.md`'s "Triggers" sets; 60 is enough on every macOS Rigger supports |
@@ -295,6 +320,27 @@ To unload the label, run `launchctl bootout gui/<uid>/com.williacj.rigger`. It e
 loaded label, and step 4's `print` then exits 113 (S2 report, Q-o1 and Q-o2). To unload it for
 good, run that `bootout`, then remove `~/Library/LaunchAgents/com.williacj.rigger.plist`.
 
+### Installing the Temporal Service job
+
+You need no Service for this version: `rigger run` and `rigger once` do not use one.
+
+Skip this where Rigger connects to Temporal Cloud or to a Service you host, which need nothing
+installed on your Mac. Where the Service runs on your Mac, a second per-user LaunchAgent keeps it
+up. It runs `temporal server start-dev` on `127.0.0.1`, with one Namespace for each repository
+Rigger works. It listens on `127.0.0.1`. Rigger treats it as the supervised Service only where
+`temporal.address` names `127.0.0.1` itself, so to use it, set `temporal.address` to
+`127.0.0.1:7233` and `tls` to `false`. An `address` naming `localhost` may resolve to the same
+listener, but Rigger does not treat it as the supervised Service. An `address` naming `[::1]` does
+not reach this job.
+
+1. Copy `templates/launchd/com.williacj.rigger.temporal.plist` from the installed package to
+   `~/Library/LaunchAgents/`.
+2. Replace each placeholder: the `temporal` executable's absolute path, the database file's path
+   outside every checkout, and each repository's Namespace.
+3. Install it with `launchctl bootout`, then `launchctl bootstrap`, as for `run`'s job.
+
+The Service's Web UI is then at `http://127.0.0.1:8233`.
+
 ## Configuration
 
 One config file names the repository, the board, the column display names, the provider and model
@@ -310,6 +356,25 @@ you give none goes to you. A critical finding and a change to a recorded decisio
 and only an ambiguity a maker raises goes to a role. Scheduled work is declared the same way: a clock trigger
 creates a card on your board, and that card goes through the loop like any other.
 [`ARCHITECTURE.md`](ARCHITECTURE.md) lists every extension point; there are no others.
+
+Rigger does not run the hooks in your repository's hook directory, `core.hooksPath` or `.git/hooks`,
+when it makes a worktree. A hook your Git configuration names as `hook.<name>` still runs. A project
+that prepares its checkouts in a `post-checkout` hook uses a provisioning step instead.
+
+The `temporal` key is optional. In this version only `rigger doctor` connects to the Service it names.
+`rigger run` and `rigger once` connect to no Service, but refuse to start where the key is malformed
+or they cannot read the credentials it names. The key says which Service it is, and how to connect:
+
+- `address`, the Service's host and port. It is required.
+- `namespace`, your repository's own Namespace. It is required, and has no default.
+- `tls`, required: `false` for no TLS, `true` for TLS, or an object of the optional keys `caFile`,
+  `certFile`, `keyFile` and `serverName`. Give `certFile` and `keyFile` together or not at all.
+  Where `address` names its host by an IP address, TLS also needs `serverName`.
+- `apiKeyEnv`, optional: the environment variable holding an API key. Rigger refuses it while `tls`
+  is `false`.
+
+A change to any of these takes effect at the next start of `rigger run`. `rigger doctor` reports
+whether it reaches the Service and the Namespace, and whether `RiggerStep` is registered.
 
 Almost every feature is optional. A project with a dozen roles and binding decision documents runs
 the full set. A project with one command that checks its work runs the minimum, and an absent
@@ -336,7 +401,7 @@ so a card reaches you only through an escalation category you configured.
 
 Three documents hold the rest, and they read in this order:
 
-1. [`docs/spec/requirements.md`](docs/spec/requirements.md) — what must be true of Rigger.
+1. [`docs/spec/requirements/`](docs/spec/requirements/) — what must be true of Rigger.
 2. [`ARCHITECTURE.md`](ARCHITECTURE.md) — the structure that satisfies them: what each layer
    decides, what it may never decide, what it emits, who may change it, and every extension point
    a consumer has.
@@ -362,7 +427,8 @@ the engine on its own. The improvement loops land after v0; the measurement is t
 Rigger writes one JSONL event stream to your repository's state directory: dispatches, verdicts,
 merges, escalations, holds, and every other layer's events. It is sent to nobody. If you turn it
 on, Rigger also pushes that stream to a data ref in your own repository so it survives the machine.
-Rigger makes no network calls except through `gh`, `git` and your agent CLI.
+Rigger makes no network calls except through `gh`, `git`, `curl` and your agent CLI, and to the
+Temporal Service your configuration names.
 
 ## Contributing
 

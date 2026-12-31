@@ -1,6 +1,7 @@
 // ABOUTME: Tests the fake board every M1 scheduling behaviour is proven against: what it holds
 // and reads back, how it moves a card, what it records of each write, and how it holds a read.
 
+import './gh-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';

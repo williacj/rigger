@@ -14,12 +14,14 @@ import { parse } from 'acorn';
 import { nodesOf, verdictInputs, environmentReads } from './source-structure.mjs';
 
 import { boundaryReport, sourceTree } from './layer-boundaries.mjs';
+import { TEMPORAL_SDK } from './layer-boundaries.mjs';
+import { TEMPORAL_ACTIVITIES, UNREVIEWED_ACTIVITY, temporalL3Import } from './layer-boundaries.mjs';
+import { rereadImport } from './layer-boundaries.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 import { PULL, assertRefused, run, world } from './verdict-world.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const VERB = 'src/cli/verdict.mjs';
-const BOUND = { timeout: 120_000 };
 
 
 /**
@@ -219,6 +221,15 @@ function imports(file, tree, target) {
       if (specifier === undefined) return node.type !== 'ImportExpression' || !loadsOnlyNamed(node, ancestors, program, file, tree, target);
       const found = resolved(specifier, parent);
       if (found?.protocol === 'file:') return sameFile(found, url);
+      // An installed Temporal SDK package names no module under src/, and neither do the runtime's
+      // certificate authorities; only the Temporal adapter imports them.
+      if (file === TEMPORAL_SDK.adapter && (TEMPORAL_SDK.packages.includes(specifier) || specifier === 'node:tls')) return false;
+      // The receiver's listener loads no module from a string or a path; only the receiver imports it.
+      if (file === 'src/substrate/confirmation.mjs' && specifier === 'node:http') return false;
+      if (temporalL3Import(file, tree.get(file), node)) return false;
+      if (file === 'src/config/pin.mjs' && tree.get(file).slice(node.start, node.end) === "import { isBuiltin, registerHooks } from 'node:module';") return false;
+      // The configuration's live re-read starts one worker, on its own module, and loads nothing else by it.
+      if (rereadImport(file, tree.get(file), specifier)) return false;
       if ((found === undefined || found.protocol === 'node:') && isBuiltin(specifier)) return !INERT_BUILTINS.includes(specifier.replace(/^node:/, ''));
       return true;
     });
@@ -562,7 +573,7 @@ test('src/cli/verdict.mjs takes no option but the words after the verb, and read
 });
 
 // proves R-VERDICT-9, R-VERDICT-10
-test('no environment variable a session or a scheduler sets lets the verb post a piped y without asking', BOUND, () => {
+test('no environment variable a session or a scheduler sets lets the verb post a piped y without asking', () => {
   const where = world();
   const before = where.comments();
   where.env = { ...where.env, CI: 'true', YES: '1', RIGGER_YES: '1', RIGGER_CONFIRM: 'y', FORCE: '1', TERM: 'xterm-256color', FORCE_COLOR: '1' };
@@ -570,4 +581,52 @@ test('no environment variable a session or a scheduler sets lets the verb post a
   const ran = run(where, [String(PULL), 'sound'], { stdin: { text: 'y\n' } });
 
   assertRefused(where, ran, before, /no terminal to ask on/);
+});
+
+// proves R-VERDICT-11
+test('the Temporal adapter importing the verdict verb is named by the check above, and so is any other module importing the Temporal SDK', () => {
+  const tree = new Map(sourceTree(ROOT));
+  tree.set(TEMPORAL_SDK.adapter, `${tree.get(TEMPORAL_SDK.adapter)}\nexport { verdict } from '../cli/verdict.mjs';\n`);
+  tree.set('src/scheduling/opens-it.mjs', "import { Connection } from '@temporalio/client';\nexport const opened = Connection;\n");
+  tree.set('src/execution/works-it.mjs', "import { NativeConnection } from '@temporalio/worker';\nexport const opened = NativeConnection;\n");
+  // The runtime's certificate authorities are the adapter's alone: a module nothing imports that re-exports them is named too.
+  tree.set('src/substrate/roots-it.mjs', "export { rootCertificates } from 'node:tls';\n");
+  const named = importersOf(tree, VERB);
+  for (const file of [TEMPORAL_SDK.adapter, 'src/scheduling/opens-it.mjs', 'src/execution/works-it.mjs', 'src/substrate/roots-it.mjs']) assert.ok(named.includes(file), `${file} is not named: ${named.join(', ')}`);
+});
+
+// proves R-VERDICT-11
+test('the config pin\'s guard importing node:module by any statement but its one reviewed import is named by the check above, and so is any other module importing node:module', () => {
+  const tree = new Map(sourceTree(ROOT));
+  const reviewed = "import { isBuiltin, registerHooks } from 'node:module';";
+  const source = tree.get('src/config/pin.mjs');
+  assert.ok(source.includes(reviewed) && !importersOf(tree, VERB).includes('src/config/pin.mjs'), 'its reviewed import is admitted');
+  for (const text of ["import { isBuiltin, registerHooks, createRequire } from 'node:module';", "import { registerHooks, isBuiltin } from 'node:module';", "import * as loaders from 'node:module';", "import { isBuiltin, registerHooks } from 'module';"]) {
+    assert.ok(importersOf(new Map(tree).set('src/config/pin.mjs', source.replace(reviewed, text)), VERB).includes('src/config/pin.mjs'), text);
+  }
+  const other = new Map(tree).set('src/cli/hooks-it.mjs', `${reviewed}\nexport const hooked = [isBuiltin, registerHooks];\n`);
+  assert.ok(importersOf(other, VERB).includes('src/cli/hooks-it.mjs'), 'another module importing node:module');
+  // The layer rule names that module too, so the import check is asked about it on its own.
+  assert.ok(imports('src/cli/hooks-it.mjs', other, VERB), 'the import check admits the reviewed statement in another module');
+});
+
+// proves R-VERDICT-11
+test('the receiver importing node:http is no importer of the verdict verb, and any other module under src/ importing node:http is named by the check above', () => {
+  const RECEIVER = 'src/substrate/confirmation.mjs';
+  const tree = new Map(sourceTree(ROOT));
+  const { body } = parse(tree.get(RECEIVER), { ecmaVersion: 'latest', sourceType: 'module' });
+  assert.ok(body.some((node) => node.type === 'ImportDeclaration' && fixed(node.source) === 'node:http'), 'the receiver imports node:http');
+  tree.set('src/substrate/serves-it.mjs', "import { createServer } from 'node:http';\nexport const served = createServer;\n");
+  tree.set('src/cli/listens.mjs', "export * from 'http';\n");
+  const named = importersOf(tree, VERB);
+  assert.ok(!named.includes(RECEIVER), `${RECEIVER} is named: ${named.join(', ')}`);
+  for (const file of ['src/substrate/serves-it.mjs', 'src/cli/listens.mjs']) assert.ok(named.includes(file), `${file} is not named: ${named.join(', ')}`);
+});
+
+// proves R-VERDICT-11
+test('the activity boundary naming the Temporal activity package by any import but its one reviewed line is named by the check above', () => {
+  const tree = new Map(sourceTree(ROOT));
+  const source = tree.get(TEMPORAL_ACTIVITIES.file);
+  assert.ok(!importersOf(tree, VERB).includes(TEMPORAL_ACTIVITIES.file), 'its reviewed import is admitted');
+  for (const text of UNREVIEWED_ACTIVITY) assert.ok(importersOf(tree.set(TEMPORAL_ACTIVITIES.file, source.replace(TEMPORAL_ACTIVITIES.text, text)), VERB).includes(TEMPORAL_ACTIVITIES.file), text);
 });

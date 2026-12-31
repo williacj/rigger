@@ -28,6 +28,7 @@ import { ghVersion, versionLine } from '../src/cli/doctor.mjs';
 import { GH_MINIMUM } from '../src/substrate/forge/read.mjs';
 import { repositoryReads } from '../src/substrate/forge/read.mjs';
 import { seedRepository } from './fake-gh.mjs';
+import { fixture } from './process-fixtures.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -546,8 +547,8 @@ function holding(source) {
   return where;
 }
 
-/** The starter config `init` writes, with the board number a consumer would answer. */
-const starter = () => plan({ repo: 'acme/widgets', project: 12 }).find((file) => file.path === CONFIG).content;
+/** The starter config `init --starter engineering` writes, with the board number a consumer would answer. */
+const starter = () => plan({ starter: 'engineering', repo: 'acme/widgets', project: 12 }).find((file) => file.path === CONFIG).content;
 
 test('config validity is the validator\'s answer, read from the config the consumer holds', async () => {
   // `src/config/validate.mjs` decides what Rigger accepts, so the defect this catches is a second
@@ -637,10 +638,17 @@ test('doctor prints its report when consumerConfig refuses a getter in the confi
     ["export default { get repo() { throw new Error('repo getter failed'); } };", 'holds an accessor at `default.repo`'],
   ];
 
+  // `doctor`'s launchd read, answered here as `NO_LAUNCHD` answers it in process: the child takes
+  // no injected reader, so a `launchctl` first on its path exits 113, which `loadedJob` in
+  // `src/substrate/launchd.mjs` reads as no loaded job.
+  const launchd = temporaryDirectory('rigger-doctor-launchctl-');
+  fixture(launchd, 'launchctl', 'exit 113');
+
   for (const [source, reason] of cases) {
     const gh = stubGh(RECORDED.ghIn);
+    const path = stubClaude(RECORDED.agentIn).first(stubCodex(CODEX.signedIn).first(gh.first()));
     const ran = spawnSync(process.execPath, [join(root, bin), 'doctor'], {
-      cwd: checked(source), encoding: 'utf8', env: { ...process.env, PATH: stubClaude(RECORDED.agentIn).first(stubCodex(CODEX.signedIn).first(gh.first())) },
+      cwd: checked(source), encoding: 'utf8', env: { ...process.env, PATH: `${launchd}${delimiter}${path}` },
     });
     const printed = ran.stdout + ran.stderr;
 
@@ -1612,13 +1620,13 @@ test('gate line keeps its whole verdict for every deployment policy answer', asy
 test('readEnvironment answers every deployment policy shape without forge field names', async () => {
   const normal = { protected_branches: false, custom_branch_policies: true };
   const cases = [
-    ['default branch', normal, [{ name: 'main', type: 'branch' }]],
+    ['default branch', normal, [{ id: 1, name: 'main', type: 'branch' }]],
     ['no policy', null, []],
     ['protected branches', { protected_branches: true, custom_branch_policies: true }, []],
     ['no custom policies', { protected_branches: false, custom_branch_policies: false }, []],
-    ['another branch', normal, [{ name: 'other', type: 'branch' }]],
-    ['tag', normal, [{ name: 'main', type: 'tag' }]],
-    ['two policies', normal, [{ name: 'main', type: 'branch' }, { name: 'other', type: 'branch' }]],
+    ['another branch', normal, [{ id: 2, name: 'other', type: 'branch' }]],
+    ['tag', normal, [{ id: 3, name: 'main', type: 'tag' }]],
+    ['two policies', normal, [{ id: 1, name: 'main', type: 'branch' }, { id: 2, name: 'other', type: 'branch' }]],
     ['unreadable list', normal, [], true],
     ['missing protected flag', { custom_branch_policies: true }, []],
     ['non-boolean protected flag', { protected_branches: 'false', custom_branch_policies: true }, []],
@@ -2441,6 +2449,22 @@ test('doctor prints a closer reason or an entry name carrying a line break escap
   assert.equal(checkLines(ran.text).length, CHECKED.length, ran.text);
   assert.ok(admissionLine(ran.text).includes(`${join(admissionOf(stateIn(real(named))), 'x\\n  ok  forged check: yes')} (no closer form)`), ran.text);
 });
+
+// Table E of card 1850, one cell to each read. Breaks caught: a malformed answer read as no rule,
+// so the line fails only on rigger/gate not being required, or passes on a protection answer that is
+// no object; a detail that does not name the refused read and field; doctor exiting 0.
+for (const [read, state, field] of [
+  ['rules', { rules: [{ parameters: { required_status_checks: [{ context: 'rigger/gate' }] } }] }, 'type'],
+  ['protection', { protection: ['rigger/gate'] }, 'the answer'],
+]) {
+  test(`doctor's gate line fails on a malformed ${read} answer, naming readEffectiveRules and ${field}, no missing gate, and doctor exits 1`, async () => {
+    const { ran, line } = await gateReport(state);
+    assert.match(line, /^\s*failed\s+gate check required: /);
+    assert.ok(line.includes('readEffectiveRules') && line.includes(field), line);
+    assert.ok(!line.includes('is not required on'), line);
+    assert.equal(ran.code, 1, ran.text);
+  });
+}
 
 // A code that doctor read as an empty or passing rule list would report a gate no rule enforces.
 test('doctor on the private-Free refusal reports it in the failed gate line, reports no required gate and exits non-zero', async () => {

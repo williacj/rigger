@@ -28,18 +28,39 @@ export function markerComment({ card, pull, head, body, role = 'reviewer', provi
  * was closed without a merge, and `headRepositoryDeleted` whether the repository its head is in was
  * deleted, which GitHub answers as a head repository of null
  * (https://docs.github.com/en/graphql/reference/objects#pullrequest). The line-of-work read
- * includes closed pulls and excludes a deleted head repository.
+ * includes closed pulls and excludes a deleted head repository. `files` are the entries of the
+ * forge's list of its changed files, as `changedFilesOf` answers them, none where none are given;
+ * `changedFiles` is the count the forge answers for them, `changedCountOf`'s where not given, and
+ * null where it answers none. `declinedErrors` are the errors of a declined diff's answer, the one
+ * saying the diff is too large where not given.
  */
-const PULL_FACTS = ['number', 'head', 'sha', 'base', 'merged', 'diff', 'declined', 'mergeBase', 'comments', 'from', 'title', 'body', 'mergeable', 'checks', 'closed', 'headRepositoryDeleted', 'labels'];
+const PULL_FACTS = ['number', 'head', 'sha', 'base', 'merged', 'diff', 'declined', 'mergeBase', 'comments', 'from', 'title', 'body', 'mergeable', 'checks', 'closed', 'headRepositoryDeleted', 'labels', 'files', 'changedFiles', 'declinedErrors', 'comparisonDeclined'];
 
 /**
  * Everything the fake holds of one issue: its `number`, its `title`, `Card <number>` where none is
  * given, its `body`, empty where none is given, its
  * `labels` by name, in the order GitHub answers them, and `repository`, the `owner/name` the forge
  * answers it in, which is another repository's for an issue transferred out of this one and null
- * for this repository's own. Its `comments` carry the comments appended to that issue.
+ * for this repository's own. Its `comments` carry the comments appended to that issue. Its
+ * `blockedBy` are the issues GitHub's "blocked by" relationship on it names, none where none are
+ * given, each as `blockerNode` holds one.
  */
-const ISSUE_FACTS = ['number', 'title', 'body', 'labels', 'repository', 'comments', 'opened', 'events', 'history'];
+const ISSUE_FACTS = ['number', 'title', 'body', 'labels', 'repository', 'comments', 'opened', 'events', 'history', 'blockedBy'];
+
+/**
+ * A blocker as the fake holds one, in the form GitHub's `blockedBy` node answers it: `number`,
+ * `state` `OPEN` or `CLOSED`, `stateReason` one of `IssueStateReason`'s values or null, `closedAt`,
+ * and `repository`, the `owner/name` it is in, null for the fake's own. Source: the live
+ * `blockedBy` answers for #1759, #1802, #22 and #1533 on `williacj/rigger`, measured with
+ * `gh api graphql` on 2026-12-22 and quoted in `test/forge-blockers.test.mjs`.
+ */
+export const blockerNode = (held, repo) => {
+  if (held.repository == null && repo === undefined) throw new Error(`the fake repository was given no repo, so it cannot name blocker #${held.number}'s repository`);
+  return {
+    number: held.number, state: held.state, stateReason: held.stateReason ?? null, closedAt: held.closedAt ?? null,
+    repository: { nameWithOwner: held.repository ?? repo },
+  };
+};
 
 /** The time the fake answers for every timeline entry but a comment: the timeline's order is what it models. */
 const EVENT_TIME = '2026-10-01T00:00:00Z';
@@ -113,8 +134,27 @@ function heldPull(pull) {
   for (const fact of ['number', 'head', 'sha']) {
     if (pull[fact] === undefined) throw new Error(`the fake repository holds every pull request with its ${fact}, and was given one without`);
   }
-  return { base: 'main', merged: false, diff: '', declined: null, mergeBase: null, comments: [], from: null, title: '', body: '', closed: false, headRepositoryDeleted: false, ...pull };
+  return { base: 'main', merged: false, diff: '', declined: null, mergeBase: null, comments: [], from: null, title: '', body: '', closed: false, headRepositoryDeleted: false, files: [], ...pull };
 }
+
+/** The most entries GitHub's list of a pull request's changed files answers, with no error past it. */
+const LISTED_AT_MOST = 3000;
+
+/** The commit the fake names in a removed file's `contents_url`, which is not the pull request's head. */
+const REMOVED_AT = '0'.repeat(40);
+
+/**
+ * The entries of pull request `pull`'s list of changed files in repository `repo`, each as it was
+ * given, with the `contents_url` GitHub answers where none was given: its `ref` is the head, or
+ * another commit for a removed file (measured on #2062, #2017 and #1558, card #1569).
+ */
+export const changedFilesOf = (pull, repo) => pull.files.slice(0, LISTED_AT_MOST).map((entry) => ('contents_url' in entry ? entry : {
+  ...entry,
+  contents_url: `https://api.github.com/repos/${repo}/contents/${encodeURIComponent(entry.filename)}?ref=${entry.status === 'removed' ? REMOVED_AT : pull.sha}`,
+}));
+
+/** The count of changed files the forge answers for `pull`: each name once, past the list's cap too. */
+export const changedCountOf = (pull) => (pull.changedFiles === undefined ? new Set((pull.files ?? []).map((entry) => entry.filename)).size : pull.changedFiles);
 
 /** An issue as the fake holds it, with every fact it was not given at its default. */
 function heldIssue(issue) {
@@ -144,6 +184,11 @@ export function createFakeRepository({ branches = [], pullRequests = [], issues 
   const held = structuredClone({ branches, pullRequests: pullRequests.map(heldPull), issues: issues.map(heldIssue) });
   const current = (candidate) => {
     if (candidate === undefined) return null;
+    // GitHub keeps a pull request closed without merging at the head it was closed at, whatever its branch holds since.
+    // Measured with gh 2.105.0 on 2026-12-10: `gh api graphql -f query='query { repository(owner: "williacj", name: "rigger")
+    // { pullRequest(number: 877) { state headRefName headRefOid headRef { target { oid } } } } }'` answered state CLOSED,
+    // headRefOid 01e331e02681671e3030e7461885330c78d5c60d, and its branch rigger-813 at 54b26bc7e0d6a3ed8a64405a06f178a17e8d52da.
+    if (candidate.closed) return candidate;
     if (origin !== undefined && !candidate.merged) candidate.sha = headIn(origin, candidate.head) ?? candidate.sha;
     return candidate;
   };
@@ -185,22 +230,63 @@ export function createFakeRepository({ branches = [], pullRequests = [], issues 
       workflowPath: { include: ['.github/workflows/rigger-gate.yml', '.github/workflows/self-hosting.yml'], exclude: [] },
       events: [['pull_request_target', 'issues', 'issue_comment']],
     }],
+    /** The policy `readEventPolicies` answers, listed and read alone as the read side's own reads answer it. */
+    readEventPolicyList: async () => (await operations.readEventPolicies()).map(({ id }) => id),
+    readEventPolicy: async (id) => {
+      const [policy] = (await operations.readEventPolicies()).filter((held) => held.id === id);
+      if (!policy) throw new Error(`the fake repository holds no Actions event policy ${id}, so readEventPolicy has nothing to read`);
+      return policy;
+    },
+    /** No ruleset of its own, as the executable fake answers its rulesets list where none is seeded. */
+    readRulesets: async () => [],
+    readRulesetList: async () => [],
+    readRuleset: async (id) => {
+      throw new Error(`the fake repository holds no ruleset ${id}, so readRuleset has nothing to read`);
+    },
+    /** Each effective rule as a rule of its own ruleset, numbered from 1 in order; the fake models no classic protection here. */
+    readBranchRules: async () => (rules ?? []).map(({ context, integration_id: pin = null }, index) => ({ source: 'ruleset', ruleset: index + 1, sourceType: 'Repository', checks: [{ context, integrationId: pin }] })),
+    readRulesetRules: async () => (rules ?? []).map(({ context, integration_id: pin = null }, index) => ({ source: 'ruleset', ruleset: index + 1, sourceType: 'Repository', checks: [{ context, integrationId: pin }] })),
+    readProtection: async () => [],
     readPullRequests: async (branch) => {
       const from = held.pullRequests.filter((candidate) => candidate.head === branch && candidate.from === null && !candidate.headRepositoryDeleted);
       const inState = (state) => from.filter((candidate) => pullStateOf(candidate) === state).map(asAnswered);
       return { open: inState('OPEN'), merged: inState('MERGED'), closed: inState('CLOSED') };
     },
     readBranches: async (names) => Object.fromEntries(names.map((name) => [name, held.branches.includes(name)])),
+    /**
+     * Card `number`'s blockers, as the blockers read answers them from `blockerNode`'s form. A card
+     * the fake holds no issue for has none, as a card held only on the fake board has no
+     * relationship the fake could answer.
+     */
+    readBlockers: async (number) => (issue(number)?.blockedBy ?? []).map((held) => {
+      const { number: blocker, state, stateReason, closedAt, repository } = blockerNode(held, repo);
+      return { number: blocker, repository: repository.nameWithOwner, state: state.toLowerCase(), reason: stateReason, closedAt };
+    }),
     readDiff: async (number) => {
       const { declined, diff } = known('readDiff', number);
       if (declined) throw new Error(`the forge declines to serve pull request #${number}'s diff: ${declined}`);
       return diff;
+    },
+    readComparisonDiff: async (base, head) => {
+      const compared = comparisonIn(held.pullRequests, origin, base, head);
+      if (!compared) throw new Error(`the fake repository holds no comparison of ${base} and ${head}`);
+      if (compared.declined) throw new Error(`the forge declines to serve the comparison of ${base} and ${head}: ${compared.declined}`);
+      return compared.diff;
+    },
+    readChangedPaths: async (number) => {
+      const found = known('readChangedPaths', number);
+      const listed = changedFilesOf(found, repo);
+      const named = new Set(listed.map((entry) => entry.filename)).size;
+      if (named !== changedCountOf(found)) throw new Error(`the fake repository's list names ${named} changed files of pull request #${number}, and its count is ${changedCountOf(found)}`);
+      return [...new Set(listed.flatMap((entry) => [entry.filename, entry.previous_filename].filter(Boolean)))];
     },
     readMergeBase: async (number) => {
       const { base, sha, mergeBase } = known('readMergeBase', number);
       if (mergeBase === null) throw new Error(`the fake repository holds no merge base for pull request #${number}`);
       return { base, head: sha, mergeBase };
     },
+    /** The description, the empty string where the seed gives none: GitHub's GraphQL schema documents `PullRequest.body` as `String!`. */
+    readPullRequestBody: async (number) => known('readPullRequestBody', number).body ?? '',
     readMergeable: async (number) => known('readMergeable', number).mergeable ?? 'unknown',
     readCheckStates: async (sha, required) => {
       const checks = held.pullRequests.find((candidate) => current(candidate).sha === sha)?.checks ?? {};
@@ -248,6 +334,20 @@ export function createFakeRepository({ branches = [], pullRequests = [], issues 
         return { kind: 'comment', body: node.body, createdAt: node.createdAt, id: node.id, author, permission: author === null ? 'none' : permissions === undefined ? 'write' : permissions[author] ?? 'none', edited: node.lastEditedAt !== null || node.includesCreatedEdit };
       }));
     },
+    /**
+     * Issue `number`'s label changes, as the label-change read answers them, from `timelineNodes`.
+     * An issue the fake does not hold answers none: a card held only on the fake board has no
+     * label change the fake could answer.
+     */
+    readIssueLabelChanges: async (number) => {
+      const found = issue(number);
+      if (!found) return [];
+      const kinds = { LabeledEvent: 'labeled', UnlabeledEvent: 'unlabeled' };
+      return timelineNodes(found).filter((node) => Object.hasOwn(kinds, node.__typename))
+        .map((node) => ({ kind: kinds[node.__typename], label: node.label.name, actor: node.actor?.login ?? null, createdAt: node.createdAt }));
+    },
+    /** The commit the test's `origin` holds `branch` at, or null where it holds none or there is no `origin`. */
+    readBranchHead: async (branch) => (origin === undefined ? null : headIn(origin, branch)),
     readDefaultBranch: async () => {
       const branch = origin === undefined ? null : defaultBranchIn(origin);
       if (!branch) throw new Error('the fake repository holds no default branch');
@@ -291,15 +391,24 @@ export function createFakeRepository({ branches = [], pullRequests = [], issues 
     comments.push({ body, createdAt, id, author: { login: 'rigger-engine' } });
     return { id, body };
   };
-  const postComment = async (number, body) => appendComment(known('postComment', number), number, body);
+  // Every write call made through the repository, in order, whether or not it changed what it holds.
+  const written = [];
+  const postComment = async (number, body) => {
+    written.push({ operation: 'postComment', number, body });
+    return appendComment(known('postComment', number), number, body);
+  };
   const postIssueComment = async (number, body) => {
+    written.push({ operation: 'postIssueComment', number, body });
     const target = pull(number) ?? issue(number);
     if (!target) throw new Error(`the fake repository holds no issue #${number}, so postIssueComment has nothing to write`);
     return appendComment(target, number, body);
   };
   const addIssueLabel = async (number, label) => {
+    written.push({ operation: 'addIssueLabel', number, label });
     const target = pull(number) ?? issue(number);
     if (!target) throw new Error(`the fake repository holds no issue #${number}, so addIssueLabel has nothing to write`);
+    // The forge's timeline lists a label added after the comments before it (#1876's timeline).
+    if (!(target.labels ?? []).includes(label)) recordEvent(target, 'labeled', { label, actor: 'rigger-engine' });
     const labels = target.labels ??= [];
     if (!labels.includes(label)) labels.push(label);
     return labels.map((name) => ({ name }));
@@ -329,6 +438,7 @@ export function createFakeRepository({ branches = [], pullRequests = [], issues 
    * this call, so a script can hold, throw, merge and then throw, or answer a refusal of its own.
    */
   const mergePullRequest = async (number, expectedHead) => {
+    written.push({ operation: 'mergePullRequest', number, head: expectedHead });
     merges.push({ number, head: expectedHead });
     const script = scripted.shift();
     const merge = () => forgeMerge(number, expectedHead);
@@ -344,6 +454,24 @@ export function createFakeRepository({ branches = [], pullRequests = [], issues 
     answerMerge: (script) => scripted.push(script),
     /** Every merge call made so far, each `{ number, head }`, in order. */
     merges: () => structuredClone(merges),
+    /**
+     * Every write call made so far, in order, each `{ operation, number }` and what it was handed:
+     * a label written that the issue already carries is a write call too.
+     */
+    writes: () => structuredClone(written),
+    /** Sets the issues GitHub's "blocked by" relationship on issue `number` names, as `blockerNode` holds each. */
+    block: (number, blockers) => {
+      const found = issue(number);
+      if (!found) throw new Error(`the fake repository holds no issue #${number}, so block has nothing to change`);
+      found.blockedBy = structuredClone(blockers);
+    },
+    /** A person taking `label` off issue `number`, where it carries it, as the issue's timeline then lists. */
+    removeLabelByHand: (number, label) => {
+      const found = issue(number);
+      if (!found?.labels?.includes(label)) return;
+      recordEvent(found, 'unlabeled', { label, actor: 'the-owner' });
+      found.labels = found.labels.filter((each) => each !== label);
+    },
     /** Sets what the forge holds of pull request `number`, as `PULL_FACTS` names each of `facts`. */
     update: (number, facts) => {
       const held = known('update', number);
@@ -385,6 +513,21 @@ export const headIn = (origin, branch) => orNull(() => gitIn(origin, 'rev-parse'
 export function comparedIn(origin, base, sha) {
   const mergeBase = orNull(() => gitIn(origin, 'merge-base', `refs/heads/${base}`, sha))?.trim() || null;
   return { mergeBase, diff: mergeBase ? orNull(() => gitIn(origin, 'diff', mergeBase, sha)) ?? '' : '' };
+}
+
+/**
+ * The forge's comparison of the commits `base` and `head` under the diff media type, as
+ * `{ diff, declined }`, or null where the fake holds no such comparison: GitHub serves the diff from
+ * the two commits' merge base to `head`
+ * (https://docs.github.com/en/rest/commits/commits#compare-two-commits). It is the diff of the pull
+ * request among `pullRequests` whose merge base and head they are, with its scripted refusal
+ * `comparisonDeclined`, and otherwise what git answers for them in the test's `origin`.
+ */
+export function comparisonIn(pullRequests, origin, base, head) {
+  const pull = pullRequests.find((each) => each.mergeBase === base && each.sha === head);
+  if (pull) return { diff: pull.diff, declined: pull.comparisonDeclined ?? null };
+  const diff = origin ? orNull(() => gitIn(origin, 'diff', `${base}...${head}`)) : null;
+  return diff === null ? null : { diff, declined: null };
 }
 
 /** The branch the repository at the working directory `cwd` has checked out, or null where none is. */

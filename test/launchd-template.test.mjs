@@ -2,7 +2,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { copyFileSync, cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { CONFIG, TEMPLATES, plan } from '../src/cli/init.mjs';
@@ -114,11 +114,14 @@ test('the shipped LaunchAgent has only its specified keys and no LaunchDaemon id
 
 test('plan skips a launchd directory while preserving every forked file', () => {
   const templates = temporaryDirectory('rigger-launchd-templates-');
-  copyFileSync(join(TEMPLATES, CONFIG), join(templates, CONFIG));
+  cpSync(TEMPLATES, templates, { recursive: true, filter: (path) => path !== join(TEMPLATES, 'launchd') });
   const without = plan({ templates, repo: 'acme/widgets' });
   mkdirSync(join(templates, 'launchd'));
   writeFileSync(join(templates, 'launchd', 'job.plist'), '<?xml version="1.0"?>\n');
-  assert.deepEqual(without.map(({ path }) => path), [CONFIG]);
+  assert.deepEqual(without.map(({ path }) => path).sort(), [
+    '.claude/agents/judge.md', '.claude/agents/maker.md', '.claude/hooks/refuse-reserved-git-commands.mjs',
+    '.claude/settings.json', '.codex/config.toml', '.githooks/pre-push', CONFIG,
+  ]);
 
   assert.deepEqual(plan({ templates, repo: 'acme/widgets' }), without);
 });

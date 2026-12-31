@@ -1,5 +1,5 @@
-// ABOUTME: The forge adapter's four runners, read, schema-write, item-write and repository-write. Each admits one
-// operation of its own side and refuses everything else by name before anything is sent.
+// ABOUTME: The forge adapter's runners, read, schema-write, item-write, repository-write, settings-write and app. Each
+// admits one operation of its own side and refuses everything else by name before anything is sent.
 
 import { gitEnvironment } from '../git-environment.mjs';
 import { EVENT_REFUSED, NOT_STARTED, runCommand } from '../process.mjs';
@@ -17,23 +17,26 @@ import { literal, parseDocument } from './graphql.mjs';
 export const FORGE_TIMEOUT = 60_000;
 
 /**
- * The one spawn every runner makes, through L0's process adapter: `gh` runs in a process group of
- * its own, the group is ended at `timeout`, and every process it leaves behind is killed and
- * recorded through `emitter`. It hands back `gh`'s exit code as `status`, its output as text, and
- * whether the timeout ended it. A command that never started, and a kill the sink refused, reject
- * as the adapter rejects, each failure's `code` naming which.
+ * The one spawn every runner makes, through L0's process adapter: its command, `gh`, or `curl` for
+ * the App runner, runs in a process group of its own, the group is ended at `timeout`, and every
+ * process it leaves behind is killed and recorded through `emitter`. It hands back the command's exit
+ * code as `status`, its output as text, and whether the timeout ended it. A command that never
+ * started, and a kill the sink refused, reject as the adapter rejects, each failure's `code` naming which.
  * Each settled call records call.end with its runner's side and duration. A refused end carries
  * the adapter's raw result, so the caller can still tell whether its action was made.
  *
  * The environment is the one a git child is given, as `doctor` gave `gh auth status` before this
  * runner existed: `gh` reads the repository it runs in, and an inherited `GIT_DIR` would point it
  * at a repository nobody named.
+ *
+ * `input`, where a runner gives it, is the command's standard input. A call given none reads none,
+ * as the process adapter starts a command given no input. `call.end` holds none of it.
  */
-async function throughL0(command, args, { emitter, timeout, side }) {
+async function throughL0(command, args, { emitter, timeout, side, input }) {
   const began = performance.now();
   let result, failure;
   try {
-    result = await runCommand({ command, args, cwd: process.cwd(), env: gitEnvironment(), timeout, emitter });
+    result = await runCommand({ command, args, cwd: process.cwd(), env: gitEnvironment(), input, timeout, emitter });
   } catch (error) {
     if (![NOT_STARTED, EVENT_REFUSED].includes(error.code) || typeof emitter?.emit !== 'function' || error.startCause?.kind === 'dispatch-timeout') throw error;
     failure = error;
@@ -57,7 +60,7 @@ async function throughL0(command, args, { emitter, timeout, side }) {
   return { status: exit, timedOut, timeout, stdout: stdout.toString('utf8'), stderr: stderr.toString('utf8') };
 }
 
-/** Every command a runner sends is this one (`R-SAFE-2`). */
+/** Every command a runner but the App runner sends is this one; the App runner sends `curl` (boundary rule 2; `R-SAFE-11`). */
 const FORGE = 'gh';
 
 /** Throws the refusal every runner gives: which runner, what it refused, and that nothing went. */
@@ -507,4 +510,110 @@ export async function repositoryWriteRunner(args, { send = throughL0, emitter, t
     && method === '-X' && verb === 'DELETE' && args.length === 4;
   if (!merge && !comment && !label && !open && !close && !removeLabel) refuse('repository-write', spelled(args));
   return send(FORGE, args, { emitter, timeout, side: 'repository-write' });
+}
+
+/** The one environment, variable and secret the settings-write side writes ("What the owner provisions"). */
+const GATE = 'gate';
+export const GATE_APP_ID = 'GATE_APP_ID';
+export const GATE_APP_PRIVATE_KEY = 'GATE_APP_PRIVATE_KEY';
+
+/**
+ * Each `gh api` write the settings-write runner admits: its method, its path below the repository,
+ * and the test its JSON body, read from standard input, must pass. A deployment-branch policy is
+ * removed by its id, and so carries no body.
+ */
+const SETTINGS_WRITES = [
+  ['PUT', /^environments\/gate$/, (sent) => sent.can_admins_bypass === false],
+  ['POST', /^environments\/gate\/deployment-branch-policies$/],
+  ['DELETE', /^environments\/gate\/deployment-branch-policies\/[1-9]\d*$/],
+  ['POST', /^environments\/gate\/variables$/, (sent) => sent.name === GATE_APP_ID],
+  ['PATCH', /^environments\/gate\/variables\/GATE_APP_ID$/, (sent) => sent.name === GATE_APP_ID],
+  ['POST', /^rulesets$/],
+  ['PUT', /^rulesets\/[1-9]\d*$/],
+  ['POST', /^actions\/policies$/],
+  ['PUT', /^actions\/policies\/[1-9]\d*$/],
+];
+
+/** The arguments of the `gh api` write `method` on `path` in `repo`, as the settings-write runner admits it. */
+export function settingsRequest(repo, method, path) {
+  const version = path.startsWith('actions/') ? ['-H', API_VERSION_HEADER] : [];
+  return ['api', `repos/${repo}/${path}`, '-X', method, ...version, ...(method === 'DELETE' ? [] : ['--input', '-'])];
+}
+
+/** The kind of request the settings-write runner refuses `args` as, sent for `repo`, or null where its side holds it. */
+function unsettled(args, repo, input) {
+  if (args[0] === 'secret') {
+    const [, set, name, flag, place, repoFlag, target, ...more] = args;
+    if (set !== 'set' || flag !== '--env' || repoFlag !== '--repo' || more.length > 0) return 'a request outside its side';
+    if (target !== repo) return `a write to a repository other than ${repo}`;
+    if (name !== GATE_APP_PRIVATE_KEY || place !== GATE) return 'a variable, secret or environment of another name';
+    return typeof input === 'string' && input !== '' ? null : 'a secret given no value on standard input';
+  }
+  const [api, path, flag, method] = args;
+  if (api !== 'api' || typeof path !== 'string' || !path.startsWith('repos/') || flag !== '-X') return 'a request outside its side';
+  const [owner, name, ...rest] = path.slice('repos/'.length).split('/');
+  if (`${owner}/${name}` !== repo) return `a write to a repository other than ${repo}`;
+  const below = rest.join('/');
+  if (/^branches\/.+\/protection(\/|$)/.test(below)) return 'a write of classic branch protection';
+  if (method === 'DELETE' && /^(rulesets|actions\/policies)\//.test(below)) return 'a removal of a ruleset or an event policy';
+  if (/^environments\/(?!gate(\/|$))/.test(below) || /^environments\/gate\/(variables|secrets)\/(?!GATE_APP_ID$)/.test(below)) {
+    return 'a variable, secret or environment of another name';
+  }
+  const write = SETTINGS_WRITES.find(([verb, at]) => verb === method && at.test(below));
+  if (!write || !oneOf(args, [settingsRequest(repo, method, below)])) return 'a request outside its side';
+  if (method === 'DELETE') return input === undefined ? null : 'a removal given a body';
+  let sent;
+  try { sent = JSON.parse(input); } catch { return 'a write whose body is not JSON'; }
+  if (sent === null || typeof sent !== 'object' || Array.isArray(sent)) return 'a write whose body is not a JSON object';
+  return !write[2] || write[2](sent) ? null : `a write whose body ${method === 'PUT' ? 'does not carry can_admins_bypass false' : `names no variable but ${GATE_APP_ID}`}`;
+}
+
+/** The methods a refused `gh api` request is named by. */
+const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'];
+
+/**
+ * A refused request as the settings-write runner names it: its `gh` command and, for `gh api`, its
+ * method, each only where it is one this side knows. Any other argument can carry the key, so none is named.
+ */
+const commandOf = ([subcommand, next, flag, method]) => {
+  if (subcommand === 'api') return `\`${FORGE} api${flag === '-X' && METHODS.includes(method) ? ` -X ${method}` : ''}\``;
+  return subcommand === 'secret' ? `\`${FORGE} secret${next === 'set' ? ' set' : ''}\`` : `a ${FORGE} command`;
+};
+
+/**
+ * Sends one write of the gate's settings to `repo`, the repository the side was built for, with
+ * `input` as its standard input, and refuses any other request, naming its kind and its command,
+ * never an argument the key could be in, nor its input.
+ */
+export async function settingsWriteRunner(args, { repo, input, send = throughL0, emitter, timeout = FORGE_TIMEOUT } = {}) {
+  const kind = unsettled(args, repo, input);
+  if (kind) refuse('settings-write', `${kind}, ${commandOf(args)}`);
+  return send(FORGE, args, { emitter, timeout, side: 'settings-write', input });
+}
+
+/**
+ * Each request the App runner admits ("The tool"; boundary rule 2): its method, its address, and the
+ * set each of its values is drawn from, none holding a character that could end a quoted value.
+ */
+const APP_REQUESTS = {
+  conversion: { method: 'POST', url: ({ code }) => `https://api.github.com/app-manifests/${code}/conversions`, sets: { code: /^[\w-]+$/ } },
+  installation: { method: 'GET', url: ({ owner, name }) => `https://api.github.com/repos/${owner}/${name}/installation`, sets: { owner: /^[A-Za-z0-9-]+$/, name: /^[\w.-]+$/, token: /^[\w.-]+$/ } },
+};
+
+/**
+ * Sends one request of `kind` the App side makes, with `values`, as `curl -q --config -`: the address,
+ * method and headers go on standard input as `curl` configuration, with no body, no file, no redirect
+ * followed and the path sent as it is, and `curl` writes the HTTP status after the body. Any other
+ * request, a value outside its set, or a value its kind does not take, is refused before anything
+ * starts, naming the kind of request and none of its values.
+ */
+export async function appRunner(kind, values, { send = throughL0, emitter, timeout = FORGE_TIMEOUT } = {}) {
+  const request = Object.hasOwn(APP_REQUESTS, kind) ? APP_REQUESTS[kind] : refuse('app', `a request of kind ${kind}`);
+  for (const [name, set] of Object.entries(request.sets)) {
+    if (typeof values?.[name] !== 'string' || !set.test(values[name])) refuse('app', `a ${kind} request whose ${name} is empty or outside its set`);
+  }
+  if (Object.keys(values).some((name) => !Object.hasOwn(request.sets, name))) refuse('app', `a ${kind} request holding a value its kind does not take`);
+  const headers = ['Accept: application/vnd.github+json', ...(request.sets.token ? [`Authorization: Bearer ${values.token}`] : [])];
+  const input = [`url = "${request.url(values)}"`, `request = "${request.method}"`, ...headers.map((header) => `header = "${header}"`), 'path-as-is', 'silent', 'write-out = "\\n%{http_code}"', ''];
+  return send('curl', ['-q', '--config', '-'], { emitter, timeout, side: 'app', input: input.join('\n') });
 }

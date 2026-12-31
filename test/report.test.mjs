@@ -10,25 +10,29 @@ import { delimiter, dirname, join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 
-import config from '../rigger.config.mjs';
+import config from './config-without-clock.mjs';
 import { openSink } from '../src/observation/sink.mjs';
 import { readEvents, streamPath } from '../src/observation/sink.mjs';
 import { loop } from '../src/scheduling/loop.mjs';
 import { nextAction } from '../src/workflow/next-action.mjs';
 import { columnChanges } from '../src/workflow/transitions.mjs';
+import { refusingWrites } from './notice-forge.mjs';
 import { createFakeBoard } from './fake-board.mjs';
 import { repositoryIn } from './git-repository.mjs';
 import { waitFor } from './loop-world.mjs';
 import { factsOverNothing, oneOpenFromEveryLine } from './loop-world.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 import { positive } from './loop-world.mjs';
+import { WAIT_WITHIN } from './loop-world.mjs';
 import { settledOf } from './loop-world.mjs';
 import { standInAgent } from './stub-claude.mjs';
 import { mkdirSync } from 'node:fs';
 import { repositoryAt } from './git-repository.mjs';
-import { EXIT_IF_WARMING, warmed } from './process-fixtures.mjs';
+import { BACKSTOP, EXIT_IF_WARMING, realNow, until, warmed } from './process-fixtures.mjs';
+import { oneTurn, steppedClock } from './loop-world.mjs';
 import { readsWith } from './loop-world.mjs';
 import { makingJudgeDirectories } from './loop-world.mjs';
+import { holdAgentFiles } from './loop-world.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const bin = join(root, JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).bin.rigger);
@@ -56,30 +60,40 @@ const START = Date.parse('2026-01-01T00:00:00.000Z');
  * plus the minute of the entry being released, so every event carries a time the test chose.
  * `entry` is the loop's entry point the run goes through: `run`, or `pull` to fire the pull
  * trigger once, which records no `run.start` and so no N.
+ *
+ * The rest induce a fault or watch a wait. The makers of the cards in `exits` exit at once, never
+ * held and never released. `readColumns` stands in for the board's column read where given. `looked`
+ * is called at each look of a positive wait, and `cleaning` at each turn of a failed run's cleanup.
  */
-async function recordRun(directory, { run = 'r-237', concurrency = 3, cards, releases, entry = 'run' }) {
+async function recordRun(directory, { run = 'r-237', concurrency = 3, cards, releases, entry = 'run', exits = [], readColumns, looked = () => {}, cleaning = () => {} }) {
   let minute = 0;
+  // The number of cards the loop is handed, read before the caller can lengthen `cards`.
+  const handed = cards.length;
   const sink = openSink({ directory, run, now: () => START + minute * 60_000 });
   const fake = createFakeBoard({ columns: Object.values(config.board.columns), items: cards.map(readyCard) });
   const settings = { ...config, concurrency };
-  const l2 = columnChanges({ config: settings, sink, items: fake.operations, reads: readsWith(oneOpenFromEveryLine) });
+  const l2 = columnChanges({ config: settings, sink, items: fake.operations, reads: readsWith(oneOpenFromEveryLine), repositoryWrites: refusingWrites(), board: fake.operations });
   const board = {
-    readColumns: async () => {
+    readColumns: readColumns ?? (async () => {
       await fake.operations.readColumns();
       return { ...config.board.columns };
-    },
+    }),
     readPriority: () => fake.operations.readPriority(),
   };
-  const agent = standInAgent(Object.fromEntries(cards.map((number) => [number, { engineer: { hold: true } }])));
+  const agent = standInAgent(Object.fromEntries(cards.map((number) => [number, { engineer: { hold: !exits.includes(number) } }])));
   const returned = new Set();
   let stopping = false;
   // The cards whose maker stand-in has started and is unreleased, by its started marker.
   const held = () => cards.filter((number) => !returned.has(number) && agent.held(number));
   // A card whose maker the test released has nothing more for L2 to do in this run.
   const decide = (card, outcomes, attempt) => (stopping || returned.has(card.number) ? { action: 'ignore' } : nextAction(card, KINDS, undefined, { roles: settings.roles, provisioning: {}, outcomes, sink, ...attempt }));
+  /** The cards whose slot releases this run has recorded so far. */
+  const releasedCards = () => (existsSync(streamPath(directory)) ? readEvents(directory) : [])
+    .filter((event) => event.run === run && event.layer === 'L3' && event.event === 'slot.release').map((event) => event.card);
   /** How many slot releases this run has recorded so far. */
-  const releasesRecorded = () => (existsSync(streamPath(directory)) ? readEvents(directory) : [])
-    .filter((event) => event.run === run && event.layer === 'L3' && event.event === 'slot.release').length;
+  const releasesRecorded = () => releasedCards().length;
+  /** Whether a maker ended that the test never released, which leaves no start for a wait to see. */
+  const endedUnreleased = () => releasedCards().some((card) => !returned.has(card));
   /**
    * Whether the loop has made every start it can: every returned card's slot release is recorded,
    * and under `run` its maker stand-in holds as many cards as there are slots, or every card not
@@ -89,6 +103,25 @@ async function recordRun(directory, { run = 'r-237', concurrency = 3, cards, rel
   const everyStartMade = () => releasesRecorded() === returned.size && held().length === (entry === 'run'
     ? Math.min(concurrency, cards.length - returned.size)
     : Math.min(concurrency, cards.length) - returned.size);
+  /**
+   * Whether every start the loop can make over the cards it was handed is held: `everyStartMade`
+   * over `handed` cards rather than `cards`, which a test that fails a wait lengthens past any card
+   * the loop can start.
+   */
+  const startsSettled = () => releasesRecorded() === returned.size && held().length === (entry === 'run'
+    ? Math.min(concurrency, handed - returned.size)
+    : Math.min(concurrency, handed) - returned.size);
+  // The positive waits' clock, which the test holds. It stands still while the loop can still make
+  // a start, or while every start the wait expects is held. Once the loop can make no more starts
+  // and the wait still expects one, or a maker has ended unreleased, each read passes the wait's
+  // whole bound, so the wait fails then, naming its bound, however fast the host runs. Settled
+  // starts stay held until the test releases one, so `everyStartMade`, read after `startsSettled`,
+  // sees no earlier state.
+  let elapsed = 0;
+  const now = () => {
+    looked();
+    return endedUnreleased() || (startsSettled() && !everyStartMade()) ? (elapsed += WAIT_WITHIN) : elapsed;
+  };
   // The scratch directories and their repository lie outside the consumer's checkout, which holds
   // the state directory, since L1 refuses a scratch directory inside any checkout.
   const outside = temporaryDirectory('rigger-report-scratch-');
@@ -96,12 +129,15 @@ async function recordRun(directory, { run = 'r-237', concurrency = 3, cards, rel
   const workspace = async (card) => {
     const path = join(directory, 'workspaces', `rigger-${card}`);
     mkdirSync(path, { recursive: true });
+    holdAgentFiles(path);
     return { path, scratch: join(outside, 'scratch', `rigger-${card}`), repository };
   };
   const running = loop({ config: settings, board, decide, facts: factsOverNothing(settings, decide), l2, sink, kill: async () => {}, workspace, judgeDirectory: makingJudgeDirectories(temporaryDirectory('rigger-judge-directories-')), removeDirectories: async () => {}, state: directory, environment: { ...process.env, PATH: agent.first() }, run })[entry]();
+  // A run that fails while a positive wait is still looking is read once the wait has ended.
+  running.catch(() => {});
   try {
     // Positive: until every start the loop can make is held.
-    await positive(everyStartMade);
+    await positive(everyStartMade, WAIT_WITHIN, now);
     for (const [at, numbers] of releases) {
       minute = at;
       for (const number of numbers) {
@@ -110,7 +146,7 @@ async function recordRun(directory, { run = 'r-237', concurrency = 3, cards, rel
         agent.release(number);
       }
       // Positive: until every start the loop can make is held.
-      await positive(everyStartMade);
+      await positive(everyStartMade, WAIT_WITHIN, now);
     }
     await running;
     assert.deepEqual(cards.filter((number) => agent.held(number)), [], 'a maker stand-in was still held when the run ended');
@@ -118,7 +154,11 @@ async function recordRun(directory, { run = 'r-237', concurrency = 3, cards, rel
     stopping = true;
     const settled = settledOf(running);
     const released = new Set();
-    while (!settled()) {
+    // Until the run settles, or the backstop has passed on either clock, for a run that never does.
+    const began = performance.now();
+    const beganReal = realNow();
+    while (!settled() && performance.now() - began < BACKSTOP && realNow() - beganReal < BACKSTOP) {
+      cleaning();
       for (const number of cards) {
         const pid = agent.holder(number);
         if (pid !== undefined && !released.has(pid)) {
@@ -128,7 +168,6 @@ async function recordRun(directory, { run = 'r-237', concurrency = 3, cards, rel
       }
       await new Promise((resolve) => setImmediate(resolve));
     }
-    await running.catch(() => {});
     throw failure;
   }
 }
@@ -194,16 +233,16 @@ function waitFailure(failure) {
   return true;
 }
 
-test('recordRun run ends its loop and makers when the first positive wait fails', { timeout: 10_000 }, async () => {
+test('recordRun run ends its loop and makers when the first positive wait fails', async () => {
   // The board and stand-ins are made for two cards; the first wait expects an impossible third.
   await failedRecordRun({ entry: 'run', cards: [1, 2], concurrency: 3, releases: [], inflate: true }, waitFailure);
 });
 
-test('recordRun pull ends its loop and makers when the first positive wait fails', { timeout: 10_000 }, async () => {
+test('recordRun pull ends its loop and makers when the first positive wait fails', async () => {
   await failedRecordRun({ entry: 'pull', cards: [1, 2], concurrency: 3, releases: [], inflate: true }, waitFailure);
 });
 
-test('recordRun run ends its loop and makers when a released card is not held', { timeout: 10_000 }, async () => {
+test('recordRun run ends its loop and makers when a released card is not held', async () => {
   // Only card 1 is on the board; the release check names card 2.
   await failedRecordRun({ entry: 'run', cards: [1], concurrency: 1, releases: [[30, [2]]] }, (failure) => {
     assert.equal(failure.code, 'ERR_ASSERTION');
@@ -212,7 +251,7 @@ test('recordRun run ends its loop and makers when a released card is not held', 
   });
 });
 
-test('recordRun pull ends its loop and makers when a released card is not held', { timeout: 10_000 }, async () => {
+test('recordRun pull ends its loop and makers when a released card is not held', async () => {
   await failedRecordRun({ entry: 'pull', cards: [1], concurrency: 1, releases: [[30, [2]]] }, (failure) => {
     assert.equal(failure.code, 'ERR_ASSERTION');
     assert.equal(failure.message, "card #2's maker is not held at minute 30");
@@ -220,9 +259,59 @@ test('recordRun pull ends its loop and makers when a released card is not held',
   });
 });
 
-test('recordRun run ends its loop and makers when a later positive wait fails', { timeout: 10_000 }, async () => {
+test('recordRun run ends its loop and makers when a later positive wait fails', async () => {
   // Both makers first hold; after card 1 returns, the next wait expects two still held.
   await failedRecordRun({ entry: 'run', cards: [1, 2], concurrency: 2, releases: [[30, [1]]], inflate: true }, waitFailure);
+});
+
+// Harness diagnostics for #1838: a recording's waits end where their conditions never hold.
+
+/** A state directory in a new consumer checkout. */
+const newState = () => join(realpathSync(repositoryIn('rigger-report-')), '.rigger');
+
+test('a recording whose maker exits without being released rejects with its wait\'s own message, with no step of the host\'s clock', async (t) => {
+  // L1's deadlines are held by mocked timers, so the test arms none on the host.
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  // Stepped only in cleanup, to end a wait that is still looking.
+  const clock = steppedClock(t);
+  const directory = newState();
+  const releaseRecorded = () => existsSync(streamPath(directory)) && readEvents(directory).some(({ event }) => event === 'slot.release');
+  let looks = 0;
+  let failure;
+  let settled = false;
+  const recording = recordRun(directory, { cards: [1], concurrency: 1, releases: [], exits: [1], looked: () => { if (releaseRecorded()) looks += 1; } })
+    .catch((thrown) => { failure = thrown; }).finally(() => { settled = true; });
+  try {
+    await until(() => looks >= 10 || settled, t);
+    assert.ok(looks < 10, 'the wait was still looking 10 looks after the slot release was recorded');
+    assert.match(failure?.message ?? '', /^the condition .*releasesRecorded\(\).* did not hold within 5000 ms$/s);
+  } finally {
+    if (!settled) clock.step(BACKSTOP);
+    await recording;
+  }
+});
+
+test('a recording whose board column read never answers rejects with its wait\'s own failure, though its loop\'s run never settles', async (t) => {
+  const clock = steppedClock(t);
+  let answer;
+  const unanswered = new Promise((resolve, reject) => { answer = reject; });
+  let cleanups = 0;
+  let failure;
+  let settled = false;
+  const recording = recordRun(newState(), { cards: [1], concurrency: 1, releases: [], readColumns: () => unanswered, cleaning: () => { cleanups += 1; } })
+    .catch((thrown) => { failure = thrown; }).finally(() => { settled = true; });
+  try {
+    clock.step(BACKSTOP);
+    await until(() => cleanups > 0 || settled, t);
+    clock.step(2 * BACKSTOP);
+    for (let look = 0; look < 10 && !settled; look += 1) await oneTurn();
+    assert.equal(settled, true, 'whether the recording had rejected 10 looks after its cleanup\'s bound passed');
+    assert.match(failure?.message ?? '', /^the condition .*releasesRecorded\(\).* did not hold within 406000 ms$/s);
+  } finally {
+    // Lets the loop's run settle, so a cleanup still looking ends.
+    answer(new Error('the column read is answered at last'));
+    await recording;
+  }
 });
 
 /** The value a report prints for `signal`, one of L3's, as a number, or undefined where it prints none. */

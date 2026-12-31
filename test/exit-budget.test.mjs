@@ -10,21 +10,13 @@ import { join } from 'node:path';
 import { readGroups } from '../src/execution/groups.mjs';
 import { killRecordedGroups } from '../src/execution/run.mjs';
 import { atExit } from '../src/substrate/process.mjs';
+import { exitCleanup } from './exit-cleanup-listener.mjs';
 import { BUDGET, budgetWorld, groupOf } from './exit-budget-world.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 import { dispatch } from '../src/execution/run.mjs';
 import { trackerWorld, turn } from './process-fixtures.mjs';
 import { manualClock } from './clock-report-world.mjs';
-
-/**
- * L0's exit cleanup, taken off the `exit` event L0 installs it on (`ARCHITECTURE.md`, "Failure
- * model"). A test emits no `exit`, because the test runner listens to that event too.
- */
-function exitCleanup() {
-  const cleanup = process.listeners('exit').find(({ name }) => name === 'cleanup');
-  assert.equal(typeof cleanup, 'function', 'L0 has not installed its exit cleanup');
-  cleanup();
-}
+import { namesPath } from './judge-record.mjs';
 
 /** A sink that holds what it is given, and counts its ends. */
 function heldSink() {
@@ -291,7 +283,7 @@ test('a later start ends a recorded tracked process it confirms, leaves one it c
     await t.test(`R8: a record whose tracked process has ${what} is refused, naming the record, and ends nothing`, async (t) => {
       const world = trackerWorld(manualClock(0));
       const ran = await restartedOver(t, world, { tracked });
-      assert.ok(ran.failure?.message.includes(join(ran.state, 'groups.json')), `the start did not name the record: ${ran.failure?.message}`);
+      assert.ok(namesPath(ran.failure?.message, join(ran.state, 'groups.json')), `the start did not name the record: ${ran.failure?.message}`);
       assert.deepEqual(world.signals, [], 'the start signalled a process');
     });
   }

@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { parseWorkflow, evaluateCiPolicy, ciFacts, ciProof } from './ci-policy-fixtures.mjs';
+import { parseWorkflow, evaluateCiPolicy, ciFacts, ciProof, githubExpression, declaredSchedules } from './ci-policy-fixtures.mjs';
 import { manualClock } from './clock-report-world.mjs';
 const ci = parseWorkflow(readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8'));
 
@@ -18,6 +18,7 @@ test('cancellation controller isolates Node 26 and grants Actions write only to 
   assert.deepEqual(ci.permissions, { contents: 'read', 'pull-requests': 'read' });
   for (const [name, other] of Object.entries(ci.jobs)) {
     if (name === 'host-record') assert.deepEqual(other.permissions, { issues: 'write' });
+    else if (name === 'main-run-mark') assert.deepEqual(other.permissions, { statuses: 'write' });
     else if (name !== 'cancel_superseded') assert.ok(readOnlyPermissions(other.permissions), name);
   }
   assert.ok(job.if.includes("github.event_name == 'pull_request'"));
@@ -28,7 +29,17 @@ test('cancellation controller isolates Node 26 and grants Actions write only to 
   assert.equal(job.steps[1].env.CI_CANCEL_ACTION, 'run');
   assert.equal(job.steps[1].env.CI_EXPECTED_SOURCE, '${{ needs.plan.outputs.snapshot }}');
   assert.deepEqual(ci.jobs.check.needs, ['plan', 'fast', 'full_ordinary', 'full_host', 'demo', 'cancel_superseded']);
-  assert.equal(ci.concurrency, undefined);
+  assert.equal(ci.concurrency['cancel-in-progress'], 'false');
+  // The workflow-level group serializes main runs alone: every hourly scheduled run shares one group,
+  // while a pull request run's or the daily run's group is its own run id.
+  const { hourly, daily } = declaredSchedules(readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8'));
+  const group = (github) => String(githubExpression(ci.concurrency.group, { github }));
+  assert.ok(hourly.length > 0, 'the workflow declares an hourly entry');
+  const hourlyGroups = new Set(hourly.flatMap((schedule) => [7, 8].map((run_id) => group({ event_name: 'schedule', run_id, event: { schedule } }))));
+  assert.equal(hourlyGroups.size, 1, 'runs of every hourly entry share one group: ' + JSON.stringify([...hourlyGroups]));
+  for (const github of [{ event_name: 'pull_request', run_id: 7, event: {} }, { event_name: 'schedule', run_id: 7, event: { schedule: daily[0] } }]) {
+    assert.equal(group(github), '7', github.event_name);
+  }
   for (const [name, j] of Object.entries(ci.jobs)) {
     if (name === 'host-record') assert.deepEqual(j.concurrency, { group: 'ci-host-record', 'cancel-in-progress': 'false', queue: 'max' });
     else assert.equal(j.concurrency, undefined);

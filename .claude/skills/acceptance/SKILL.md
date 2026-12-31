@@ -24,9 +24,8 @@ Acceptance states what done means in the issue body, not a board field (`D2` rul
 **A judge must be able to rule on the item without asking you.** That is `R-CARD-2`'s test, and
 every rule below is a way of passing it.
 
-You will not be there when the card is judged. A judge that cannot rule on an item records it
-unmet (`R-LOOP-5`), and a verdict leaving any item unmet is not sound (`R-VERDICT-4`). An item
-only you can read is paid for in rounds, by the maker, later.
+A judge that cannot rule on an item records it unmet (`R-LOOP-5`), and a verdict leaving any item
+unmet is not sound (`R-VERDICT-4`).
 
 ## Start from the card, not from the bullets
 
@@ -43,21 +42,17 @@ refuses outright (`R-CARD-8`). Work these out before you write any:
   "Documents own their facts", requires.
 - **The boundary and failure states that apply.** Empty input, invalid input, limits,
   permissions, a dependency failing, partial completion. Consider each; carry over only the ones
-  this card can actually reach. A documentation card owes no error criterion, and one invented to
-  fill out the list is filler a judge still has to rule on.
+  this card can actually reach.
 
 ## Write each item
 
 **One condition per item.** That is `R-CARD-2`'s first half; an `and` usually hides two.
 
 **Each item stands on its own.** Each names enough subject and context to be ruled on by itself.
-A judge reconstructing an item from the bullet above it is one misreading away from ruling on
-the wrong thing.
 
 **Name the thing, and the observable fact about it.** The ruling should be a reading, not an
 opinion. Name the concrete thing that would prove the item false as well — the output, the file,
-the exit code whose presence or value settles it. An item with no falsifier gives a judge nothing
-to look for but your wording, and your wording will always agree with itself.
+the exit code whose presence or value settles it.
 
 **Cut the words that hand the ruling back to you.** *Appropriate, clean, properly, robust,
 comprehensive, reasonable, as needed, where necessary, good.* Each of these means "ask the
@@ -79,8 +74,25 @@ open-ended input: each round of judges can find another case.
 compatibility or another threshold, name the value and how it is measured. Never invent a number
 to look precise — derive it from the card, or from a source you cite.
 
+**List the breaks the card's tests must catch.** A break they miss blocks only where the card lists
+it (code-review skill, "What blocks").
+
 **Say what done means, never how to do it.** The maker chooses the mechanism. An item that names
 one bars a better route and is not a statement about done.
+
+**Write each item so a judge rules it on evidence**: only the head's committed tree, CI runs at the
+head, the card's issue and the judge's own runs. No item asks for anything in the pull request's
+body beyond the card's closing reference, the statement that a proposal is one, and links or paths
+to the first three. Evidence neither CI nor a judge's own run can produce, such as a result only the
+maker's host or session gives, is committed in the head's tree. Word its item: "the card's committed
+journal entry quotes the command and its output". An item asking for a passing suite names the run
+that proves it.
+
+**Name only commands a dispatched maker can run.** Where a maker may be dispatched, name each
+command the acceptance has it run, as it will type it: one the `permissions` allow list in
+`.claude/settings.json` admits, or one plain `grep`, `diff` or read-only `git` command. Use a
+leading `VAR=…` or `sh <script>` only where an entry there admits that form. Mark any other proof a
+hand run, naming who runs it.
 
 Every item is mandatory (`R-VERDICT-4`), so order them for reading rather than for priority.
 
@@ -90,10 +102,10 @@ An ordinary rule bullet by default: a named path exists and states a named thing
 exits zero, or produces named output; a named input is refused, and the refusal names the reason;
 a named document cites a named id.
 
-Items may permit citing, not quoting, persistent evidence: a CI job, run attempt or comment by
-URL; a file by path at a commit reachable from the judged head or `main`. Quote local output;
-never cite CI artifacts or off-forge records. Citations name their record's commit, which must be
-the item's; unopenable records are uncited. Items may demand quotes.
+Items may permit citing, not quoting, persistent evidence: a CI job, run attempt or comment on the
+card's issue by URL; a file by path at a commit reachable from the judged head or `main`. Quote
+local output; never cite CI artifacts or off-forge records. Citations name their record's commit,
+which must be the item's; unopenable records are uncited. Items may demand quotes.
 
 A **Given/When/Then** bullet where the ruling needs its context to make sense. `R-CARD-2` still
 holds, so one item carries one independently ruleable outcome, never a scenario with several
@@ -108,14 +120,10 @@ holds, so one item carries one independently ruleable outcome, never a scenario 
   card and identifies missing acceptance as the reason.
 ```
 
-Those are `R-CARD-7`'s two halves, one apiece; `plan` is the verb the README gives for showing
-what a run refuses.
-
 ## A spike card
 
 A spike card's acceptance states what a complete answer contains, never what the answer is
-(`R-CARD-9`). Fixing the answer in advance is not a bar; it is the finding, and it leaves the
-spike unable to report the one thing it was dispatched to find out.
+(`R-CARD-9`).
 
 Write the shape of the report: which options it weighed, what it measured, what it recommends
 and on what evidence, and what would reverse the recommendation.
@@ -136,13 +144,16 @@ test of the invariant it broke, where one exists, and otherwise as one test of t
 
 **Split work into cards.** An acceptance holds at most 30 items, as `R-CARD-12` counts them;
 split work needing more into cards judged separately, mapping every part to an acceptance item,
-not merely a title or description.
+not merely a title or description. Aim for about 12.
 
 **Name dependencies.** In the dependent card, name the prerequisite card and its required result.
 Its acceptance covers its own work.
 
 **Cover every axis.** Satisfying one axis leaves others unchecked: commands can exit zero yet
 write to the wrong path. Give each axis the card varies on its own item (`R-CARD-2`).
+
+**Once a maker starts, only narrow it.** Work it missed gets its own card, and this card's request
+narrows to match.
 
 **Changing it after admission is expensive, and it stays yours.** Only its author changes an
 acceptance after admission, never the maker it is judged against (`R-CARD-5`), and every change
@@ -200,8 +211,7 @@ Justify exclusions and equivalences with evidence for independent review, not la
 unrelated axes and unbounded external states. Bound absolutes by the map and scope edge.
 
 Observe fixture readiness before timing behaviour that assumes it; time startup when it
-belongs to the contract. The `tdd` skill gives procedures; "Have it attacked before dispatch"
-governs independent review.
+belongs to the contract. The `tdd` skill gives procedures.
 
 ## What is checked, and what is not
 
@@ -211,8 +221,7 @@ counts, by name and reason (`R-CARD-7`), or one whose counted items only restate
 
 So the bar being right is yours. `D2`'s notes say what that buys and what it does not: no check
 proves an acceptance adequate, and a green marker is never a warranty that the card asked for
-the right things. A judge rules on whether the acceptance covered what the card asked, and
-returns the card to you with the reason rather than rewriting it (`R-LOOP-6`).
+the right things.
 
 ## Have it attacked before dispatch
 
@@ -240,6 +249,7 @@ another info string or none. That agent checks these defects:
 4. A request no item covers.
 5. Contradicting sibling cards.
 6. A claim over open-ended input that no run-time observation proves ("Write each item").
+7. A command breaking "Name only commands a dispatched maker can run".
 
 Where the repository defines it, `check:card` checks new IDs, spec-style 1/2, spike-registration
 scope and acceptances over 30 items; humans judge wider scope.
@@ -248,28 +258,6 @@ You revise the acceptance before any maker starts. This review is part of filing
 
 ## Before you file
 
-1. Did you start from the outcome, the proof, the constraints and the failure states that apply?
-2. Did you write every citation as `AGENTS.md`, "Documents own their facts", requires?
-3. Can a judge rule on each item without asking you (`R-CARD-2`)?
-4. Is each one condition (`R-CARD-2`)?
-5. Does each stand on its own?
-6. Does each name the concrete thing that would prove it false?
-7. Does each say what done means rather than how to reach it?
-8. Where an item lists instances of a class, does it ask for the positive check instead?
-9. Where the card turns on a threshold, is the value named and its source cited?
-10. Does the set cover everything this card is asking for (`R-CARD-10`, `R-CARD-42`)?
-11. Does the set name every axis this card varies on, rather than exhausting one of them?
-12. For a spike: does it describe a complete answer rather than the answer (`R-CARD-9`)?
-13. When splitting work, is each part mapped to an acceptance item?
-14. Are each dependency's card and required result named?
-15. Must a maker state an outside-system action before acting if undo is unclear?
-16. Does each algorithmic claim have controlled proof and each external contract retain host proof?
-17. Does each external boundary have a finite contract-state map naming each cell's proof and
-    evidence for exclusions or equivalences?
-18. Does every absolute stay within that map and its stated scope edge?
-19. Did the second agent chosen under "Have it attacked before dispatch" review for missing cells
-    and unbounded absolutes, and did you revise before dispatch?
-20. Did you name each test fault class the card fixes (`R-CARD-44`)?
-21. Where the repository defines them, before maker edits, did `npm run check:card` read the draft
-    body, and `npm run preflight -- --body-file <body-file>` run in a clean checkout with
-    origin/main and a merge base? Resolve or report failures before maker admission.
+Check the draft against every section above. Where the repository defines them, before maker edits,
+run `npm run check:card` on the draft body, and `npm run preflight -- --body-file <body-file>` in a
+clean checkout with origin/main and a merge base. Resolve or report failures before maker admission.

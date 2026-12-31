@@ -21,6 +21,7 @@ import { ended, fixture, holding, processState, read, until } from './process-fi
 import { SETTLES_WITHIN as BOUNDS } from './settles-within.mjs';
 import { standInAgent } from './stub-claude.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
+import { agentFiles } from './verb-consumer.mjs';
 
 // A bound on each test alone, so that a run which never reaches the state a test waits for fails
 // here rather than holding the suite.
@@ -129,7 +130,7 @@ function worldIn(t, concurrency, plan) {
     const under = [directory, realpathSync(agent.dir)];
     await assertWorldCleared(recorded, under);
   });
-  const repository = repositoryAt(join(directory, 'consumer'), { 'rigger.config.mjs': `export default ${JSON.stringify(settings(concurrency))};\n` });
+  const repository = repositoryAt(join(directory, 'consumer'), { 'rigger.config.mjs': `export default ${JSON.stringify(settings(concurrency))};\n`, ...agentFiles(settings(concurrency)) });
   gitIn(repository, 'branch', '-M', 'main');
   const origin = join(directory, 'origin.git');
   withOrigin(repository, origin);

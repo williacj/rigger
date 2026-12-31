@@ -13,6 +13,9 @@ import { FETCH_TRIES, workspaces } from '../src/substrate/worktrees.mjs';
 import { boundaryReport, sourceTree } from './layer-boundaries.mjs';
 import { clonedFromOrigin, gitIn, repositoryAt, worktreeAt, worktreeList } from './git-repository.mjs';
 import { fixture, GIT, gitCalls, gitHanging, gitRacing, gitRecording, holding, OUTLIVED, read, scratch, withFirstOnPath } from './process-fixtures.mjs';
+import { alive, until } from './process-fixtures.mjs';
+import { readGroups } from '../src/execution/groups.mjs';
+import { preparationStop } from '../src/execution/run.mjs';
 import { previousCheckout } from './git-repository.mjs';
 import { ADDING } from '../src/substrate/worktrees.mjs';
 import { makeWorkspace } from '../src/execution/workspace.mjs';
@@ -27,12 +30,12 @@ import { recording } from '../src/cli/recording.mjs';
 import { bareCloneInto } from './git-repository.mjs';
 import { runCommand } from '../src/substrate/process.mjs';
 import { shellQuote } from './process-fixtures.mjs';
-
-/** Every event an emitter was handed, in order, each as its name and its fields. */
-function recorder() {
-  const events = [];
-  return { events, emit: (event, fields) => events.push({ event, ...fields }) };
-}
+import { keeping } from './provider-codex-fixtures.mjs';
+import { spawn } from 'node:child_process';
+import * as L1 from '../src/execution/workspace.mjs';
+import { openSink } from '../src/observation/sink.mjs';
+import { ended, holdingCheckout } from './process-fixtures.mjs';
+import { hidingOtherAdds } from './process-fixtures.mjs';
 
 /**
  * A repository whose `origin` is a local bare repository, in a scratch directory torn down with
@@ -41,6 +44,7 @@ function recorder() {
  */
 function world(t) {
   const directory = scratch(t);
+  hidingOtherAdds(directory);
   const { source, origin, repository } = clonedFromOrigin(directory);
   const push = (message, branch = 'main') => {
     gitIn(source, 'commit', '-q', '--allow-empty', '-m', message);
@@ -58,7 +62,7 @@ const branchOf = (path) => gitIn(path, 'symbolic-ref', '--short', 'HEAD').trim()
 test('the workspace adapter reads the checked-out line tip after the maker commits', async (t) => {
   const { directory, repository } = world(t);
   const path = join(directory, 'rigger-42');
-  const adapter = workspaces({ repository, emitter: recorder() });
+  const adapter = workspaces({ repository, emitter: keeping() });
   await adapter.make(path, 'rigger-42');
   gitIn(path, 'config', 'user.email', 'fixture@example.invalid');
   gitIn(path, 'config', 'user.name', 'fixture');
@@ -71,7 +75,7 @@ test('the workspace adapter reads the checked-out line tip after the maker commi
 test('a missing workspace yields no line tip and leaves worktree registrations and refs alone', async (t) => {
   const { directory, repository } = world(t);
   const path = join(directory, 'missing-rigger-42');
-  const adapter = workspaces({ repository, emitter: recorder() });
+  const adapter = workspaces({ repository, emitter: keeping() });
   const registrations = worktreeList(repository);
   const refs = gitIn(repository, 'for-each-ref', '--format=%(refname) %(objectname)', 'refs/heads');
 
@@ -87,7 +91,7 @@ test('a workspace made on a new branch is at the commit origin\'s default branch
   const pushed = push('after the clone');
   const path = join(directory, 'rigger-1');
 
-  await workspaces({ repository, emitter: recorder() }).make(path, 'rigger-1');
+  await workspaces({ repository, emitter: keeping() }).make(path, 'rigger-1');
 
   assert.equal(headOf(path), pushed);
   assert.equal(branchOf(path), 'rigger-1');
@@ -99,7 +103,7 @@ test('given no refs/remotes/origin/HEAD, a workspace made on a new branch is at 
   const pushed = push('after the clone');
   const path = join(directory, 'rigger-1');
 
-  await workspaces({ repository, emitter: recorder() }).make(path, 'rigger-1');
+  await workspaces({ repository, emitter: keeping() }).make(path, 'rigger-1');
 
   assert.equal(headOf(path), pushed);
   assert.equal(branchOf(path), 'rigger-1');
@@ -115,7 +119,7 @@ test('given origin\'s default branch changed after the clone, a workspace made o
   gitIn(origin, 'symbolic-ref', 'HEAD', 'refs/heads/trunk');
   const path = join(directory, 'rigger-1');
 
-  await workspaces({ repository, emitter: recorder() }).make(path, 'rigger-1');
+  await workspaces({ repository, emitter: keeping() }).make(path, 'rigger-1');
 
   assert.equal(headOf(path), pushed);
   assert.equal(branchOf(path), 'rigger-1');
@@ -128,7 +132,7 @@ test('given the branch exists locally at another commit, checked out nowhere, th
   const pushed = push('after the clone');
   const path = join(directory, 'rigger-1');
 
-  await workspaces({ repository, emitter: recorder() }).make(path, 'rigger-1');
+  await workspaces({ repository, emitter: keeping() }).make(path, 'rigger-1');
 
   assert.notEqual(earlier, pushed);
   assert.equal(headOf(path), pushed);
@@ -155,7 +159,7 @@ test('given the branch checked out in a registered worktree whose directory is g
   const real = realpathSync(path);
   rmSync(path, { recursive: true, force: true });
 
-  await workspaces({ repository, emitter: recorder() }).make(path, 'rigger-1');
+  await workspaces({ repository, emitter: keeping() }).make(path, 'rigger-1');
 
   assert.equal(branchOf(path), 'rigger-1');
   assert.equal(listed(repository).filter((each) => each === real).length, 1);
@@ -164,7 +168,7 @@ test('given the branch checked out in a registered worktree whose directory is g
 test('removing a workspace the module made leaves no directory at its path, and no entry for its real path in git worktree list', async (t) => {
   const { directory, repository } = world(t);
   const path = join(directory, 'rigger-1');
-  const adapter = workspaces({ repository, emitter: recorder() });
+  const adapter = workspaces({ repository, emitter: keeping() });
   await adapter.make(path, 'rigger-1');
   const real = realpathSync(path);
   writeFileSync(join(path, 'uncommitted'), 'left by an attempt\n');
@@ -186,21 +190,21 @@ test('a plain directory holding a file, outside every repository, is not a workt
   const { directory, repository } = world(t);
   const path = plainDirectory(join(directory, 'plain'));
 
-  assert.equal(await workspaces({ repository, emitter: recorder() }).isWorktree(path), false);
+  assert.equal(await workspaces({ repository, emitter: keeping() }).isWorktree(path), false);
 });
 
 test('a plain directory holding a file, inside the repository\'s own working tree, is not a worktree of the repository', async (t) => {
   const { repository } = world(t);
   const path = plainDirectory(join(repository, 'plain'));
 
-  assert.equal(await workspaces({ repository, emitter: recorder() }).isWorktree(path), false);
+  assert.equal(await workspaces({ repository, emitter: keeping() }).isWorktree(path), false);
 });
 
 test('a worktree of the repository is one, and a subdirectory of it is not', async (t) => {
   const { directory, repository } = world(t);
   const path = worktreeAt(repository, join(directory, 'rigger-1'), 'rigger-1');
   const below = plainDirectory(join(path, 'below'));
-  const adapter = workspaces({ repository, emitter: recorder() });
+  const adapter = workspaces({ repository, emitter: keeping() });
 
   assert.equal(await adapter.isWorktree(path), true);
   assert.equal(await adapter.isWorktree(below), false);
@@ -211,7 +215,7 @@ test('a worktree of a different repository is not a worktree of the repository',
   const other = repositoryAt(join(directory, 'other'), { README: 'other\n' });
   const path = worktreeAt(other, join(directory, 'rigger-1'), 'rigger-1');
 
-  assert.equal(await workspaces({ repository, emitter: recorder() }).isWorktree(path), false);
+  assert.equal(await workspaces({ repository, emitter: keeping() }).isWorktree(path), false);
 });
 
 test('a worktree of the repository named through a symbolic link is a worktree of the repository', async (t) => {
@@ -220,14 +224,14 @@ test('a worktree of the repository named through a symbolic link is a worktree o
   const link = join(directory, 'link');
   symlinkSync(path, link);
 
-  assert.equal(await workspaces({ repository, emitter: recorder() }).isWorktree(link), true);
+  assert.equal(await workspaces({ repository, emitter: keeping() }).isWorktree(link), true);
 });
 
 test('the repository\'s own main working tree is not a worktree of the repository, although git worktree list lists it', async (t) => {
   const { repository } = world(t);
 
   assert.ok(listed(repository).includes(realpathSync(repository)), 'git worktree list does not list the main working tree, so this test proves nothing');
-  assert.equal(await workspaces({ repository, emitter: recorder() }).isWorktree(repository), false);
+  assert.equal(await workspaces({ repository, emitter: keeping() }).isWorktree(repository), false);
 });
 
 test('a plain directory holding a file, where a worktree of the repository was deleted without git, is not a worktree of the repository, although git still lists it', async (t) => {
@@ -237,7 +241,7 @@ test('a plain directory holding a file, where a worktree of the repository was d
   plainDirectory(path);
 
   assert.ok(listed(repository).includes(realpathSync(path)), 'git worktree list does not list the stale registration, so this test proves nothing');
-  assert.equal(await workspaces({ repository, emitter: recorder() }).isWorktree(path), false);
+  assert.equal(await workspaces({ repository, emitter: keeping() }).isWorktree(path), false);
 });
 
 test('a plain directory holding a file, where a locked worktree of the repository was deleted without git, is not a worktree of the repository', async (t) => {
@@ -247,7 +251,7 @@ test('a plain directory holding a file, where a locked worktree of the repositor
   plainDirectory(path);
 
   assert.ok(listed(repository).includes(realpathSync(path)), 'git worktree list does not list the locked registration, so this test proves nothing');
-  assert.equal(await workspaces({ repository, emitter: recorder() }).isWorktree(path), false);
+  assert.equal(await workspaces({ repository, emitter: keeping() }).isWorktree(path), false);
 });
 
 test('a worktree of a different repository, made where a worktree of the repository was deleted without git, is not a worktree of the repository', async (t) => {
@@ -258,7 +262,7 @@ test('a worktree of a different repository, made where a worktree of the reposit
   worktreeAt(other, path, 'other-1');
 
   assert.ok(listed(repository).includes(realpathSync(path)), 'git worktree list does not list the stale registration, so this test proves nothing');
-  assert.equal(await workspaces({ repository, emitter: recorder() }).isWorktree(path), false);
+  assert.equal(await workspaces({ repository, emitter: keeping() }).isWorktree(path), false);
 });
 
 test('an adapter handed the repository through a symbolic link answers no for its main working tree and yes for its worktree', async (t) => {
@@ -266,7 +270,7 @@ test('an adapter handed the repository through a symbolic link answers no for it
   const path = worktreeAt(repository, join(directory, 'rigger-1'), 'rigger-1');
   const link = join(directory, 'repository-link');
   symlinkSync(repository, link);
-  const adapter = workspaces({ repository: link, emitter: recorder() });
+  const adapter = workspaces({ repository: link, emitter: keeping() });
 
   assert.equal(await adapter.isWorktree(repository), false);
   assert.equal(await adapter.isWorktree(path), true);
@@ -277,7 +281,7 @@ test('the repository\'s main working tree named through a symbolic link is not a
   const link = join(directory, 'link');
   symlinkSync(repository, link);
 
-  assert.equal(await workspaces({ repository, emitter: recorder() }).isWorktree(link), false);
+  assert.equal(await workspaces({ repository, emitter: keeping() }).isWorktree(link), false);
 });
 
 test('L0\'s recognition answers, for a linked worktree of the repository, the branch it has checked out, named directly or through a symbolic link, and no lock', async (t) => {
@@ -285,7 +289,7 @@ test('L0\'s recognition answers, for a linked worktree of the repository, the br
   const path = worktreeAt(repository, join(directory, 'rigger-1'), 'rigger-1');
   const link = join(directory, 'link');
   symlinkSync(path, link);
-  const adapter = workspaces({ repository, emitter: recorder() });
+  const adapter = workspaces({ repository, emitter: keeping() });
 
   assert.deepEqual(await adapter.registration(path), { branch: 'rigger-1', detached: false, locked: undefined });
   assert.deepEqual(await adapter.registration(link), { branch: 'rigger-1', detached: false, locked: undefined });
@@ -296,14 +300,14 @@ test('L0\'s recognition answers, for a linked worktree of the repository whose H
   const path = worktreeAt(repository, join(directory, 'rigger-1'), 'rigger-1');
   gitIn(path, 'checkout', '-q', '--detach');
 
-  assert.deepEqual(await workspaces({ repository, emitter: recorder() }).registration(path), { branch: undefined, detached: true, locked: undefined });
+  assert.deepEqual(await workspaces({ repository, emitter: keeping() }).registration(path), { branch: undefined, detached: true, locked: undefined });
 });
 
 test('L0\'s recognition answers, for a registration whose directory is gone, its branch and the reason it is locked, and nothing for a path git does not list', async (t) => {
   const { directory, repository } = world(t);
   const path = worktreeAt(repository, join(directory, 'rigger-1'), 'rigger-1', '--lock', '--reason', 'a person\'s lock');
   rmSync(path, { recursive: true, force: true });
-  const adapter = workspaces({ repository, emitter: recorder() });
+  const adapter = workspaces({ repository, emitter: keeping() });
 
   assert.deepEqual(await adapter.registration(path), { branch: 'rigger-1', detached: false, locked: 'a person\'s lock' });
   assert.equal(await adapter.registration(join(directory, 'rigger-2')), undefined);
@@ -314,15 +318,15 @@ test('L0 answers the top level git reports for the path it was handed, a subdire
   const path = worktreeAt(repository, join(directory, 'rigger-1'), 'rigger-1');
   const below = plainDirectory(join(path, 'below'));
 
-  assert.equal(await workspaces({ repository: below, emitter: recorder() }).topLevel(), realpathSync(path));
-  assert.equal(await workspaces({ repository, emitter: recorder() }).topLevel(), realpathSync(repository));
+  assert.equal(await workspaces({ repository: below, emitter: keeping() }).topLevel(), realpathSync(path));
+  assert.equal(await workspaces({ repository, emitter: keeping() }).topLevel(), realpathSync(repository));
 });
 
 test('unlocking a locked registration whose directory is gone leaves it listed with no lock', async (t) => {
   const { directory, repository } = world(t);
-  const path = worktreeAt(repository, join(directory, 'rigger-1'), 'rigger-1', '--lock');
+  const path = worktreeAt(repository, join(directory, 'rigger-1'), 'rigger-1', '--lock', '--reason', ADDING);
   rmSync(path, { recursive: true, force: true });
-  const adapter = workspaces({ repository, emitter: recorder() });
+  const adapter = workspaces({ repository, emitter: keeping() });
 
   await adapter.unlock(path);
 
@@ -351,7 +355,7 @@ test('the lock reason L0 names as the one git worktree add writes is the one git
   const entry = readFileSync(seen, 'utf8').split('\0\0').find((record) => record.startsWith(`worktree ${realpathSync(path)}\0`));
   assert.ok(entry, `git listed no worktree at ${path} while making it: ${JSON.stringify(readFileSync(seen, 'utf8'))}`);
   assert.ok(entry.split('\0').includes(`locked ${ADDING}`), `git listed ${JSON.stringify(entry)}, and L0 names ${JSON.stringify(ADDING)}`);
-  assert.equal(await workspaces({ repository, emitter: recorder() }).registration(path).then((held) => held.locked), undefined);
+  assert.equal(await workspaces({ repository, emitter: keeping() }).registration(path).then((held) => held.locked), undefined);
 });
 
 test('a git call its timeout ends rejects, naming the git command and the timeout', async (t) => {
@@ -359,9 +363,15 @@ test('a git call its timeout ends rejects, naming the git command and the timeou
   const hanging = gitHanging(holding(t));
 
   await assert.rejects(
-    workspaces({ repository, emitter: recorder(), git: hanging, timeout: OUTLIVED }).isWorktree(repository),
+    workspaces({ repository, emitter: keeping(), git: hanging, timeout: OUTLIVED }).isWorktree(repository),
     (error) => error.message.includes(`${hanging} rev-parse`) && error.message.includes(`${OUTLIVED} ms`),
   );
+
+  // The failure its timeout ends carries git's exit and its whole standard error, as one that exits does.
+  const speaking = fixture(scratch(t), 'git', ['printf \'fixture first line\\nfixture second line\\n\' >&2', '/usr/bin/mkfifo "$here/git-hold"', 'read answer < "$here/git-hold"'].join('\n'));
+  const ended = await workspaces({ repository, emitter: keeping(), git: speaking, timeout: OUTLIVED }).topLevel().then(() => undefined, (error) => error);
+  assert.equal(ended?.message, `\`${speaking} rev-parse --path-format=absolute --show-toplevel\` ran past its timeout of ${OUTLIVED} ms, and L0 ended it`);
+  assert.deepEqual({ exit: typeof ended.exit, stderr: ended.stderr }, { exit: 'number', stderr: 'fixture first line\nfixture second line\n' }, 'failed() timeout fields');
 });
 
 test('a git call that exits non-zero rejects, naming the git command, its exit code and the first line of its standard error', async (t) => {
@@ -369,7 +379,7 @@ test('a git call that exits non-zero rejects, naming the git command, its exit c
   const failing = fixture(scratch(t), 'git', 'echo "the first line" >&2\necho "the second line" >&2\nexit 3');
 
   await assert.rejects(
-    workspaces({ repository, emitter: recorder(), git: failing }).remove(join(repository, 'nowhere')),
+    workspaces({ repository, emitter: keeping(), git: failing }).remove(join(repository, 'nowhere')),
     (error) => error.message.includes(`${failing} worktree remove`) && error.message.includes('exited 3')
       && error.message.includes('the first line') && !error.message.includes('the second line'),
   );
@@ -382,7 +392,7 @@ test('given GIT_DIR naming a second repository in the calling process, making a 
   const held = process.env.GIT_DIR;
   process.env.GIT_DIR = join(second, '.git');
   try {
-    await workspaces({ repository, emitter: recorder() }).make(join(directory, 'rigger-1'), 'rigger-1');
+    await workspaces({ repository, emitter: keeping() }).make(join(directory, 'rigger-1'), 'rigger-1');
   } finally {
     if (held === undefined) delete process.env.GIT_DIR;
     else process.env.GIT_DIR = held;
@@ -399,7 +409,7 @@ test('a workspace is made with --no-track -B, leaves the repository\'s config by
   const before = readFileSync(config);
   const path = join(directory, 'rigger-1');
 
-  await workspaces({ repository, emitter: recorder(), git: recording }).make(path, 'rigger-1');
+  await workspaces({ repository, emitter: keeping(), git: recording }).make(path, 'rigger-1');
 
   const adds = gitCalls(dirname(recording)).filter((call) => call.startsWith('worktree add '));
   assert.equal(adds.length, 1);
@@ -416,7 +426,7 @@ function gitOnBranchName(name) {
 
 test('asked whether git accepts a name as a branch, the answer is yes for rigger-1, and no for rigger-1.lock carrying git\'s first line of standard error', async (t) => {
   const { repository } = world(t);
-  const adapter = workspaces({ repository, emitter: recorder() });
+  const adapter = workspaces({ repository, emitter: keeping() });
   const refused = gitOnBranchName('rigger-1.lock');
   assert.equal(gitOnBranchName('rigger-1').status, 0);
   assert.notEqual(refused.status, 0);
@@ -438,7 +448,7 @@ test('given a repository whose previous checkout is owner-feature, holding a com
   assert.equal(printed.status, 0, 'git refuses @{-1}, so this test proves nothing');
   assert.equal(printed.stdout, 'owner-feature\n');
 
-  const { accepted, why } = await workspaces({ repository, emitter: recorder() }).acceptsBranch('@{-1}');
+  const { accepted, why } = await workspaces({ repository, emitter: keeping() }).acceptsBranch('@{-1}');
 
   assert.equal(accepted, false);
   assert.ok(why.includes('@{-1}') && why.includes('owner-feature'), why);
@@ -447,7 +457,7 @@ test('given a repository whose previous checkout is owner-feature, holding a com
 test('for each name git check-ref-format --branch accepts here, L0 answers no where git prints it back changed, naming both, and yes where git prints it back unchanged', async (t) => {
   const { repository } = world(t);
   previousCheckout(repository, 'owner-feature');
-  const adapter = workspaces({ repository, emitter: recorder() });
+  const adapter = workspaces({ repository, emitter: keeping() });
   let changed = 0;
   for (const name of ['@{-1}', '@', 'rigger-1', 'a/b', 'owner-feature']) {
     const printed = gitPrintsBranch(name, repository);
@@ -476,7 +486,7 @@ test('the branch-name question runs git check-ref-format --branch through the pr
   const held = process.env.GIT_DIR;
   process.env.GIT_DIR = join(repository, '.git');
   try {
-    await withFirstOnPath(directory, () => workspaces({ repository, emitter: recorder() }).acceptsBranch('rigger-1'));
+    await withFirstOnPath(directory, () => workspaces({ repository, emitter: keeping() }).acceptsBranch('rigger-1'));
   } finally {
     if (held === undefined) delete process.env.GIT_DIR;
     else process.env.GIT_DIR = held;
@@ -522,8 +532,8 @@ test('two git calls on one repository never run at once, for every git operation
   push('after the clone');
   // Two adapters naming one repository by two paths, its main working tree and a linked worktree,
   // so the queue is the repository's and not the path's or the adapter's.
-  const one = workspaces({ repository, emitter: recorder(), git: timing });
-  const two = workspaces({ repository: linked, emitter: recorder(), git: timing });
+  const one = workspaces({ repository, emitter: keeping(), git: timing });
+  const two = workspaces({ repository: linked, emitter: keeping(), git: timing });
 
   await Promise.all([
     one.make(join(directory, 'rigger-1'), 'rigger-1'),
@@ -546,10 +556,10 @@ test('two git calls on one repository never run at once, for every git operation
 test('the recognition, the top-level question and the unlock never run at once with another git call on one repository, as a git stand-in\'s start and end times show', async (t) => {
   const { directory, repository } = world(t);
   const timing = gitTiming(scratch(t));
-  const locked = worktreeAt(repository, join(directory, 'locked'), 'locked', '--lock');
+  const locked = worktreeAt(repository, join(directory, 'locked'), 'locked', '--lock', '--reason', ADDING);
   const linked = worktreeAt(repository, join(directory, 'linked'), 'linked');
-  const one = workspaces({ repository, emitter: recorder(), git: timing });
-  const two = workspaces({ repository: linked, emitter: recorder(), git: timing });
+  const one = workspaces({ repository, emitter: keeping(), git: timing });
+  const two = workspaces({ repository: linked, emitter: keeping(), git: timing });
 
   await Promise.all([
     one.registration(linked),
@@ -575,7 +585,7 @@ test('a fetch whose first try another fetch beat to the remote-tracking ref is r
   const { directory, repository, push } = world(t);
   const standIn = gitRacing(scratch(t), 1);
   const pushed = push('after the clone');
-  const emitter = recorder();
+  const emitter = keeping();
 
   await workspaces({ repository, emitter, git: standIn }).make(join(directory, 'rigger-1'), 'rigger-1');
 
@@ -589,7 +599,7 @@ test('a fetch whose every try another fetch beat to the remote-tracking ref reje
   const standIn = gitRacing(scratch(t), FETCH_TRIES + 1);
 
   await assert.rejects(
-    workspaces({ repository, emitter: recorder(), git: standIn }).make(join(directory, 'rigger-1'), 'rigger-1'),
+    workspaces({ repository, emitter: keeping(), git: standIn }).make(join(directory, 'rigger-1'), 'rigger-1'),
     (error) => error.message.includes('refs/remotes/origin/main') && error.message.includes(`${FETCH_TRIES} tries`),
   );
   assert.equal(raced(dirname(standIn)), FETCH_TRIES);
@@ -602,7 +612,7 @@ test('a fetch failing with any other standard error is not retried', async (t) =
     `exec '${GIT}' "$@"`,
   ].join('\n'));
 
-  await assert.rejects(workspaces({ repository, emitter: recorder(), git: failing }).fetchMainLine(), /could not read from remote repository/);
+  await assert.rejects(workspaces({ repository, emitter: keeping(), git: failing }).fetchMainLine(), /could not read from remote repository/);
   assert.equal(read(dirname(failing), 'fetches'), 'fetched');
 });
 
@@ -621,7 +631,7 @@ test('a continuing line fetch that times out rejects without changing an existin
   ].join('\n'));
 
   await assert.rejects(
-    workspaces({ repository, emitter: recorder(), git: hanging, timeout: OUTLIVED }).fetchLineAt('rigger-42', head),
+    workspaces({ repository, emitter: keeping(), git: hanging, timeout: OUTLIVED }).fetchLineAt('rigger-42', head),
     (error) => error.message.includes('fetch') && error.message.includes(`${OUTLIVED} ms`),
   );
 
@@ -633,7 +643,7 @@ test('a continuing line moved, deleted, or unreadable at the forge has a distinc
   const { repository, source, origin, push } = world(t);
   gitIn(source, 'switch', '-q', '-c', 'rigger-42');
   const head = push('the maker work', 'rigger-42');
-  const adapter = workspaces({ repository, emitter: recorder() });
+  const adapter = workspaces({ repository, emitter: keeping() });
   const moved = push('later work', 'rigger-42');
   await assert.rejects(adapter.fetchLineAt('rigger-42', head), (error) =>
     error.code === 'FORGE_LINE_MOVED' && error.message.includes(head) && error.message.includes(moved));
@@ -646,7 +656,7 @@ test('a continuing line moved, deleted, or unreadable at the forge has a distinc
     'if [ "$1" = ls-remote ]; then echo "forge unavailable" >&2; exit 128; fi',
     `exec '${GIT}' "$@"`,
   ].join('\n'));
-  await assert.rejects(workspaces({ repository, emitter: recorder(), git: failing }).fetchLineAt('rigger-42', head), (error) =>
+  await assert.rejects(workspaces({ repository, emitter: keeping(), git: failing }).fetchLineAt('rigger-42', head), (error) =>
     error.code === 'FORGE_FETCH_FAILED' && error.message.includes('forge unavailable'));
 });
 
@@ -659,11 +669,11 @@ test('a continuing fetch failure, lost retry race, or timed-out forge read carri
     'if [ "$1" = fetch ]; then echo "fetch unavailable" >&2; exit 128; fi',
     `exec '${GIT}' "$@"`,
   ].join('\n'));
-  await assert.rejects(workspaces({ repository, emitter: recorder(), git: failing }).fetchLineAt('rigger-42', head),
+  await assert.rejects(workspaces({ repository, emitter: keeping(), git: failing }).fetchLineAt('rigger-42', head),
     (error) => error.code === 'FORGE_FETCH_FAILED' && error.message.includes('fetch unavailable'));
 
   const racing = gitRacing(scratch(t), FETCH_TRIES + 1);
-  await assert.rejects(workspaces({ repository, emitter: recorder(), git: racing }).fetchLineAt('rigger-42', head),
+  await assert.rejects(workspaces({ repository, emitter: keeping(), git: racing }).fetchLineAt('rigger-42', head),
     (error) => error.code === 'FORGE_FETCH_FAILED' && error.message.includes(`${FETCH_TRIES} tries`));
 
   const held = holding(t);
@@ -671,7 +681,7 @@ test('a continuing fetch failure, lost retry race, or timed-out forge read carri
     'if [ "$1" = ls-remote ]; then /usr/bin/tail -f "$here/hold" > /dev/null & wait; fi',
     `exec '${GIT}' "$@"`,
   ].join('\n'));
-  await assert.rejects(workspaces({ repository, emitter: recorder(), git: hanging, timeout: OUTLIVED }).fetchLineAt('rigger-42', head),
+  await assert.rejects(workspaces({ repository, emitter: keeping(), git: hanging, timeout: OUTLIVED }).fetchLineAt('rigger-42', head),
     (error) => error.code === 'FORGE_FETCH_FAILED' && error.message.includes(`${OUTLIVED} ms`));
 });
 
@@ -685,7 +695,7 @@ test('a continuing forge read that answers a non-commit is tagged as a forge fai
     `exec '${GIT}' "$@"`,
   ].join('\n'));
 
-  await assert.rejects(workspaces({ repository, emitter: recorder(), git: standIn }).fetchLineAt('rigger-42', head),
+  await assert.rejects(workspaces({ repository, emitter: keeping(), git: standIn }).fetchLineAt('rigger-42', head),
     (error) => error.code === 'FORGE_FETCH_FAILED' && error.message.includes('names a tag'));
 });
 
@@ -732,7 +742,7 @@ test('no operation but fetch is retried, whatever its standard error says', asyn
     `exec '${GIT}' "$@"`,
   ].join('\n'));
   const here = dirname(standIn);
-  const adapter = workspaces({ repository, emitter: recorder(), git: standIn });
+  const adapter = workspaces({ repository, emitter: keeping(), git: standIn });
   const operations = [
     ['ls-remote', () => adapter.make(join(directory, 'rigger-1'), 'rigger-1')],
     ['worktree prune', () => adapter.make(join(directory, 'rigger-1'), 'rigger-1')],
@@ -763,7 +773,7 @@ const REPETITIONS = 20;
 
 test('three workspaces made at once on one repository all exist on their branches, and three removed at once are none of them listed, in each of 20 repetitions', async (t) => {
   const { directory, repository } = world(t);
-  const adapter = workspaces({ repository, emitter: recorder() });
+  const adapter = workspaces({ repository, emitter: keeping() });
   const cards = ['rigger-1', 'rigger-2', 'rigger-3'];
   const pathOf = (branch) => join(directory, branch);
 
@@ -787,7 +797,7 @@ test('only src/execution/ imports the workspace adapter: an import from any othe
     const found = boundaryMessages({ [file]: `import { workspaces } from '${up}substrate/worktrees.mjs';\nexport const peek = workspaces;` });
     assert.ok(found.some((message) => message.startsWith(`${file} `) && message.includes('breaks rule 10:')), `${file}:\n${found.join('\n') || '(nothing)'}`);
   }
-  assert.deepEqual(boundaryMessages({ 'src/execution/workspace.mjs': "import { workspaces } from '../substrate/worktrees.mjs';\nexport const make = workspaces;\nexport const WORKSPACE_NOT_MADE = 'WORKSPACE_NOT_MADE';\nexport const WORKSPACE_REFUSED = 'WORKSPACE_REFUSED';\nexport const BRANCH_ELSEWHERE = 'BRANCH_ELSEWHERE';\nexport const SCRATCH_REFUSED = 'SCRATCH_REFUSED';\nexport const LINE_MOVED = 'LINE_MOVED';\nexport const LINE_DELETED = 'LINE_DELETED';\nexport const FETCH_FAILED = 'FETCH_FAILED';\nexport const BRANCH_REFUSED = 'BRANCH_REFUSED';\nexport const ROOT_NOT_ABSOLUTE = 'ROOT_NOT_ABSOLUTE';\nexport function workspaceHandle() {}\nexport const topicFor = () => '';\nexport function cardOfBranch() {}\nexport function makeScratch() {}\nexport function judgeDirectoryHandle() {}\nexport function makeEscalationDirectory() {}\nexport function escalationDirectoryHandle() {}\nexport function removeCardDirectories() {}\nexport function listCliFolder() {}\nexport function sweepCliFolder() {}" }), []);
+  assert.deepEqual(boundaryMessages({ 'src/execution/workspace.mjs': "import { workspaces } from '../substrate/worktrees.mjs';\nexport const make = workspaces;\nexport const WORKSPACE_NOT_MADE = 'WORKSPACE_NOT_MADE';\nexport const WORKSPACE_REFUSED = 'WORKSPACE_REFUSED';\nexport const BRANCH_ELSEWHERE = 'BRANCH_ELSEWHERE';\nexport const SCRATCH_REFUSED = 'SCRATCH_REFUSED';\nexport const LINE_MOVED = 'LINE_MOVED';\nexport const LINE_DELETED = 'LINE_DELETED';\nexport const FETCH_FAILED = 'FETCH_FAILED';\nexport const BRANCH_REFUSED = 'BRANCH_REFUSED';\nexport const ROOT_NOT_ABSOLUTE = 'ROOT_NOT_ABSOLUTE';\nexport function workspaceHandle() {}\nexport const topicFor = () => '';\nexport function cardOfBranch() {}\nexport function makeScratch() {}\nexport function judgeDirectoryHandle() {}\nexport function makeEscalationDirectory() {}\nexport function escalationDirectoryHandle() {}\nexport function removeCardDirectories() {}\nexport function listCliFolder() {}\nexport function sweepCliFolder() {}\nexport function judgeSwept() {}\nexport function listJudgeDirectory() {}\nexport function changedTreesKept() {}\nexport function scratchRemovalHandle() {}\nexport function emptyingHandle() {}\nexport function closedCardsHandle() {}" }), []);
 });
 
 test('rule 10 follows a namespace import, an import binding no name, a dynamic import, and a re-export relayed through src/execution/', () => {
@@ -808,7 +818,7 @@ test('a commit origin holds on a branch never fetched is held once fetched, and 
   const { directory, source, repository, push } = world(t);
   gitIn(source, 'switch', '-q', '-c', 'rigger-42');
   const head = push('the maker\'s work', 'rigger-42');
-  const adapter = workspaces({ repository, emitter: recorder() });
+  const adapter = workspaces({ repository, emitter: keeping() });
   const branches = gitIn(repository, 'for-each-ref', 'refs/heads');
 
   assert.deepEqual(await adapter.holdsAfterFetch(head), { held: true });
@@ -823,7 +833,7 @@ test('a commit origin holds on a branch never fetched is held once fetched, and 
 test('a commit origin does not hold is not held after fetching, and the answer gives git\'s words naming it', async (t) => {
   const { source, repository } = world(t);
   const missing = gitIn(source, 'commit-tree', '-m', 'never pushed', 'HEAD^{tree}').trim();
-  const { held, why } = await workspaces({ repository, emitter: recorder() }).holdsAfterFetch(missing);
+  const { held, why } = await workspaces({ repository, emitter: keeping() }).holdsAfterFetch(missing);
   assert.equal(held, false);
   assert.ok(why.includes(missing), why);
 });
@@ -834,7 +844,7 @@ test('an annotated tag\'s own object name, which origin holds, is not held as a 
   gitIn(source, 'push', '-q', origin, 'refs/tags/v1');
   const tag = gitIn(source, 'rev-parse', 'refs/tags/v1').trim();
   assert.equal(gitIn(source, 'cat-file', '-t', tag).trim(), 'tag');
-  const { held, why } = await workspaces({ repository, emitter: recorder() }).holdsAfterFetch(tag);
+  const { held, why } = await workspaces({ repository, emitter: keeping() }).holdsAfterFetch(tag);
   assert.equal(held, false);
   assert.ok(why.includes(tag), why);
 });
@@ -843,7 +853,7 @@ test('a name git does not print back unchanged as a full object name, such as a 
   const { source, repository, push } = world(t);
   gitIn(source, 'switch', '-q', '-c', 'rigger-42');
   const head = push('the maker\'s work', 'rigger-42');
-  const adapter = workspaces({ repository, emitter: recorder() });
+  const adapter = workspaces({ repository, emitter: keeping() });
   const refs = gitIn(repository, 'for-each-ref');
   for (const name of ['main', head.slice(0, 12), head.toUpperCase(), `${head}:refs/heads/taken`, 'refs/heads/rigger-42:refs/heads/taken', '--upload-pack=true']) {
     const { held, why } = await adapter.holdsAfterFetch(name);
@@ -860,7 +870,7 @@ test('the push side pushes the stream through L0\'s process adapter to a local b
   gitIn(repository, 'config', '--add', 'remote.origin.fetch', '+refs/rigger/*:refs/remotes/origin/rigger/*');
   const stream = Buffer.from('{"event":"one"}\n{"event":"two"}\n');
   const environment = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
-  const answer = await pushStream({ repository, stream, emitter: recorder(), environment });
+  const answer = await pushStream({ repository, stream, emitter: keeping(), environment });
   assert.equal(answer.outcome, 'pushed', answer.reason);
   assert.equal(gitIn(origin, 'rev-parse', 'refs/rigger/events').trim(), answer.commit);
   assert.equal(gitIn(origin, 'ls-tree', '--name-only', answer.commit), 'events.jsonl\n');
@@ -925,7 +935,7 @@ test('the push side refuses all nine inherited remote config cells without a net
           calls.push(call.args);
           return runCommand(call);
         };
-        const answer = await pushStream({ repository, stream: Buffer.from('inherited config cell\n'), emitter: recorder(), environment, spawn });
+        const answer = await pushStream({ repository, stream: Buffer.from('inherited config cell\n'), emitter: keeping(), environment, spawn });
         assert.deepEqual({
           outcome: answer.outcome,
           namesRemote: answer.reason?.includes('rigger-data-push') ?? false,
@@ -950,9 +960,112 @@ test('the push side permits unrelated config-count keys and pushes the stream on
     GIT_CONFIG_KEY_2: 'remote.rigger-data-push-extra.url', GIT_CONFIG_VALUE_2: target,
   };
   const stream = Buffer.from('unrelated inherited config\n');
-  const answer = await pushStream({ repository, stream, emitter: recorder(), environment });
+  const answer = await pushStream({ repository, stream, emitter: keeping(), environment });
   assert.equal(answer.outcome, 'pushed', answer.reason);
   assert.equal(gitIn(origin, 'rev-parse', 'refs/rigger/events').trim(), answer.commit);
   assert.equal(gitIn(origin, 'cat-file', 'blob', `${answer.commit}:events.jsonl`), stream.toString('utf8'));
   assert.equal(gitIn(target, 'for-each-ref'), before);
 });
+
+/**
+ * The stop L1 makes for dispatch `d-git`'s preparation over `signal`, with its record of process
+ * groups in a state directory of its own and a sink keeping every event in `kept`.
+ */
+function gitStop(t, signal) {
+  const state = holding(t);
+  const kept = keeping();
+  const sink = { emitter: (context) => ({ emit: (event, fields) => kept.emit(event, { ...context, ...fields }) }) };
+  return { state, kept, sink, prepared: preparationStop({ id: 'd-git', card: 1599, stopping: signal, directory: state, sink }) };
+}
+
+// Host reason: wiring; a real git the preparation starts is recorded, and ended by the dispatch's stop.
+// Deterministic counterpart: test/dispatch-stop.test.mjs :: a command a dispatch's preparation started, running as the dispatch stops, has L1 end its group, census first with each kill recorded
+test('a git call whose caller has stopped starts no git, and one running as its caller stops is recorded as the dispatch\'s group and ended at once, its kill recorded', { timeout: 60_000 }, async (t) => {
+  const { repository } = world(t);
+  const recording = gitRecording(holding(t));
+  const first = gitStop(t, AbortSignal.abort());
+  const stoppedFirst = await workspaces({ repository, emitter: first.sink.emitter({ layer: 'L0' }), git: recording, stopping: first.prepared }).registered().then(() => undefined, (error) => error);
+  assert.ok(stoppedFirst, 'the stopped call answered as though git had run');
+  assert.deepEqual(gitCalls(dirname(recording)), [], 'a stopped caller started git');
+  assert.deepEqual(readGroups(first.state), [], 'a git never started has no group recorded');
+
+  const hanging = gitHanging(holding(t));
+  const stopping = new AbortController();
+  const { state, kept, sink, prepared } = gitStop(t, stopping.signal);
+  const asked = workspaces({ repository, emitter: sink.emitter({ layer: 'L0' }), git: hanging, timeout: 30_000, stopping: prepared }).isWorktree(repository).then(() => undefined, (error) => error);
+  await until(() => existsSync(join(dirname(hanging), 'ready')), t);
+  const git = Number(read(dirname(hanging), 'git.pid'));
+  assert.deepEqual(readGroups(state).map(({ dispatch, card }) => ({ dispatch, card })), [{ dispatch: 'd-git', card: 1599 }], 'the running git\'s group is recorded under its dispatch');
+  stopping.abort();
+  const ended = await asked;
+  assert.ok(ended, 'the stopped call answered as though git had run');
+  assert.doesNotMatch(ended.message, /ran past its timeout/, 'git ran to its timeout');
+  assert.equal(alive(git), false, 'git outlived its caller\'s stop');
+  assert.ok(kept.events.some(({ event, dispatch }) => event.endsWith('.killed') && dispatch === 'd-git'), `no kill recorded for the stopped git: ${JSON.stringify(kept.events)}`);
+  assert.deepEqual(readGroups(state), [], 'the record keeps the ended git\'s entry');
+});
+
+/** The pid of every process above `pid` up to, and with, the `git worktree add` that started it. */
+function addAbove(pid) {
+  const above = [];
+  for (let each = pid; ;) {
+    const [, parent, line] = /^\s*(\d+) (.*)/.exec(spawnSync('/bin/ps', ['-ww', '-o', 'ppid=,command=', '-p', String(each)], { encoding: 'utf8' }).stdout);
+    if (each !== pid) above.push(each);
+    if (/git worktree add /.test(line)) return above;
+    each = Number(parent);
+    assert.ok(each > 1, `no git worktree add is above ${pid}: ${above.join(', ')}`);
+  }
+}
+
+for (const { what, make, tree, topic = 'rigger-{number}' } of [
+  { what: 'a card\'s workspace', make: 'makeWorkspace', tree: (made) => made.path },
+  { what: 'a card\'s workspace under a topic ps prints another way', make: 'makeWorkspace', topic: 'rigger-\u{1FAE9}-{number}', tree: (made) => made.path },
+  { what: 'a judge\'s main', make: 'makeJudgeDirectory', tree: (made) => made.main },
+]) {
+  // Host reason: OS behaviour; a real git outlives the engine SIGKILL ends, and the real process table shows it.
+  // Ordinary decision counterpart: test/maker-git.test.mjs :: a worktree lock git worktree add wrote is left where a listed process could be that add, and taken away where none is
+  test(`an engine making ${what} is killed while its git worktree add checks out: attempts fail while that add lives, and once one succeeds, nothing the add still does takes an edit, the directory or its registration away`, { timeout: 120_000 }, async (t) => {
+    const { directory, source, origin, repository } = world(t);
+    // Files the checkout writes after README, so git still has work to do once it is let go on.
+    mkdirSync(join(source, 'after'));
+    for (let file = 0; file < 2_000; file += 1) writeFileSync(join(source, 'after', String(file)), `${file}\n`);
+    gitIn(source, 'add', 'after');
+    gitIn(source, 'commit', '-qm', 'many files');
+    gitIn(source, 'push', '-q', origin, 'HEAD:refs/heads/main');
+    const state = join(directory, 'state');
+    const given = { root: join(directory, 'worktrees'), topic, card: 42, repository, ...(make === 'makeJudgeDirectory' ? { role: 'reviewer', head: headOf(source) } : {}) };
+    const checkout = holdingCheckout(t, repository);
+    t.after(() => checkout.release());
+    const engine = spawn(process.execPath, ['--input-type=module', '-e', `
+      import { ${make} } from ${JSON.stringify(new URL('../src/execution/workspace.mjs', import.meta.url).href)};
+      import { openSink } from ${JSON.stringify(new URL('../src/observation/sink.mjs', import.meta.url).href)};
+      await ${make}({ ...${JSON.stringify(given)}, sink: openSink({ directory: ${JSON.stringify(state)}, run: 'r-killed', now: Date.now }) });
+    `], { stdio: ['ignore', 'ignore', 'pipe'] });
+    let said = '';
+    engine.stderr.on('data', (chunk) => { said += chunk; });
+    t.after(() => ended(engine));
+    await until(() => checkout.begun() || engine.exitCode !== null, t);
+    assert.equal(engine.exitCode, null, `the engine ended before its git was held: ${said}`);
+    const gits = addAbove(checkout.settled());
+    await ended(engine);
+
+    const sink = openSink({ directory: state, run: 'r-next', now: Date.now });
+    const attempt = () => L1[make]({ ...given, sink, record: () => readEvents(state) });
+    await assert.rejects(attempt(), /is a live one/);
+    assert.ok(gits.every(alive), 'the add ended before the attempt did, so the refusal proves nothing');
+    checkout.release();
+    let made;
+    while (made === undefined) {
+      t.signal.throwIfAborted();
+      made = await attempt().catch(() => undefined);
+    }
+    const path = tree(made);
+    writeFileSync(join(path, 'README'), 'edited after the attempt\n');
+    await until(() => !gits.some(alive), t);
+
+    assert.equal(readFileSync(join(path, 'README'), 'utf8'), 'edited after the attempt\n');
+    assert.equal(gitIn(path, 'status', '--porcelain'), ' M README\n');
+    const listed = worktreeList(repository).split('\n\n').find((record) => record.startsWith(`worktree ${realpathSync(path)}\n`));
+    assert.ok(listed !== undefined && !listed.includes('\nlocked'), worktreeList(repository));
+  });
+}

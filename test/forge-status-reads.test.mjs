@@ -1,6 +1,7 @@
 // ABOUTME: Tests the read side's reads a hold's notice makes: an issue's state and author in its one
 // query, an author's repository permission, the open issues carrying a label, and the newest number.
 
+import './gh-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 

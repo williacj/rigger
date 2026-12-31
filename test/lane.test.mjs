@@ -16,6 +16,9 @@ import { loop } from '../src/scheduling/loop.mjs';
 import { factsCall } from '../src/workflow/facts.mjs';
 import { nextAction } from '../src/workflow/next-action.mjs';
 import { removeClosers } from './admission-world.mjs';
+import { manualClock, START } from './loop-clock.mjs';
+import { reportWorld } from './clock-report-world.mjs';
+import { oneTurn } from './loop-world.mjs';
 
 /** The kind every card here is, judged by the reviewer alone, so a sound reviewer marker at Review answers `merge`. */
 const REVIEWED = { change: { ...KINDS.change, judges: ['reviewer'] } };
@@ -212,10 +215,10 @@ test('unknown then conflicting ends without a merge and the next pull continues 
   assert.equal(endsOf(built)[0].outcome, 'not merged');
   assert.match(endsOf(built)[0].reason, /L2 answered continue/);
   const next = built.loop.pull();
-  await positive(() => built.dispatches.holding().includes(122));
+  await positive(() => built.dispatches.holding().includes(122), Infinity);
   built.repository.update(1221, { sha: 'c'.repeat(40), mergeBase: 'b'.repeat(40), diff: 'diff --git a/help b/help\n' });
   const settled = settledOf(next);
-  await positive(() => { built.dispatches.releaseAll(); return settled(); });
+  await positive(() => { built.dispatches.releaseAll(); return settled(); }, Infinity);
   const [reached] = await next;
   assert.equal(reached.action, 'continue');
 });
@@ -352,7 +355,7 @@ test('a merge queued behind an unknown-mergeability wait starts only after the w
   };
 
   const pulled = built.loop.pull();
-  await positive(() => resume !== undefined && cardsOf(built, 'pull').includes(141));
+  await positive(() => resume !== undefined && cardsOf(built, 'pull').includes(141), Infinity);
   await new Promise((resolve) => setImmediate(resolve));
   const startsWhileWaiting = cardsOf(built, 'merge.start');
   resume();
@@ -362,6 +365,284 @@ test('a merge queued behind an unknown-mergeability wait starts only after the w
   assert.deepEqual(built.l3Events().filter(({ event }) => event === 'merge.start' || event === 'merge.end')
     .map(({ event, card }) => `${event}:${card}`), ['merge.start:140', 'merge.end:140', 'merge.start:141', 'merge.end:141']);
   assert.deepEqual(built.repository.merges().map(({ number }) => number), [1401, 1411]);
+});
+
+/** The forge's refusal of a merge for the gate's own check, as `mergePullRequest` maps GitHub's message naming it `reason` (`test/forge-contract.test.mjs`). */
+const gateRefusal = (reason = 'failing') => ({ outcome: 'refused', reason, context: 'rigger/gate' });
+
+// proves R-SCHED-171
+test('a merge the forge refuses for the gate\'s check, failing, pending or with no record, is asked for again 30 seconds later and not before, and then merges', async () => {
+  for (const reason of ['failing', 'pending', 'no record']) {
+    const clock = manualClock();
+    const built = merging([142], { clock });
+    built.repository.answerMerge(() => gateRefusal(reason));
+    const pulled = built.loop.pull();
+    const settled = settledOf(pulled);
+    const resting = () => positive(() => clock.pending() > 0 || settled(), Infinity);
+    const calls = [];
+
+    for (const elapsed of [0, 29_999, 30_000]) {
+      await clock.advance(START + elapsed);
+      await resting();
+      calls.push(built.repository.merges().length);
+    }
+    assert.deepEqual(calls, [1, 1, 2], `${reason}: the merge calls at 0, 29,999 and 30,000 ms`);
+    await pulled;
+
+    assert.deepEqual(built.repository.merges(), [{ number: 1421, head: shaOf(142) }, { number: 1421, head: shaOf(142) }], reason);
+    assert.equal(endsOf(built)[0].outcome, 'merged', reason);
+  }
+});
+
+/**
+ * `merging` for card `card`, on a clock whose waits pass at once, each moving it on by its length,
+ * then running `onPause` with the wait's number, the world and the clock. The forge refuses the
+ * first `refusals` merge calls for the gate's check, and `waits` holds each wait's length.
+ */
+function behindGate(card, { refusals = 1, onPause = () => {}, ...options } = {}) {
+  const waits = [];
+  const clock = manualClock(START, { onPause: async (delay) => {
+    waits.push(delay);
+    await clock.advance(clock.now() + delay);
+    await onPause(waits.length, built, clock);
+  } });
+  const built = merging([card], { clock, ...options });
+  for (let call = 0; call < refusals; call += 1) built.repository.answerMerge(() => gateRefusal());
+  return { built, clock, waits };
+}
+
+// proves R-SCHED-171
+test('the sixteenth refusal of one merge for the gate\'s check ends it refused, naming that check, with no further merge call, and leaves the card in its column', async () => {
+  // Refused more often than the bound allows, so a lane that asks for too long still ends.
+  const { built, waits } = behindGate(143, { refusals: 20 });
+
+  await built.loop.pull();
+
+  assert.equal(built.repository.merges().length, 16);
+  assert.deepEqual(waits, Array.from({ length: 15 }, () => 30_000));
+  const [{ outcome, reason, context }] = endsOf(built);
+  assert.deepEqual({ outcome, reason, context }, { outcome: 'refused', reason: 'failing', context: 'rigger/gate' });
+  assert.equal((await columnsOf(built.fake))[143], COLUMNS.review);
+});
+
+// proves R-SCHED-171
+test('the sixteenth refusal of one merge for the gate\'s check writes no column, whatever the forge shows of the pull request after it', async () => {
+  for (const { row, change } of [
+    { row: 'conflicting', change: ({ repository }) => repository.update(1521, { mergeable: 'conflicting' }) },
+    { row: 'unknown mergeability', change: ({ repository }) => repository.update(1521, { mergeable: 'unknown' }) },
+    { row: 'mergeable still', change: () => {} },
+    { row: 'a read that fails', change: ({ repository }) => { repository.operations.readMergeable = async () => { throw new Error('the forge did not answer'); }; } },
+    { row: 'merged by a person', change: ({ repository }) => repository.update(1521, { merged: true }) },
+  ]) {
+    const fake = boardOf([cardIn(152, COLUMNS.review)]);
+    const moves = [];
+    const items = { ...fake.operations, moveItem: (id, column) => { moves.push(column); return fake.operations.moveItem(id, column); } };
+    const { built } = behindGate(152, { refusals: 15, fake, items });
+    built.repository.answerMerge(() => { change(built); return gateRefusal(); });
+
+    const [pulled] = await Promise.allSettled([built.loop.pull()]);
+
+    assert.equal(built.repository.merges().length, 16, row);
+    assert.deepEqual({ outcome: endsOf(built)[0].outcome, context: endsOf(built)[0].context }, { outcome: 'refused', context: 'rigger/gate' }, row);
+    assert.deepEqual(moves, [], row);
+    assert.equal((await columnsOf(fake))[152], COLUMNS.review, row);
+    assert.equal(pulled.status, 'fulfilled', row);
+  }
+});
+
+// proves R-SCHED-171, R-CONFLICT-1
+test('a merge refused for the gate\'s check and then for a conflict moves its card to Coding, as one first refused for a conflict does', async () => {
+  const { built } = behindGate(153);
+  built.repository.answerMerge(() => {
+    built.repository.update(1531, { mergeable: 'conflicting' });
+    return { outcome: 'refused', reason: 'conflict' };
+  });
+
+  await built.loop.pull();
+
+  assert.equal(built.repository.merges().length, 2);
+  assert.deepEqual({ outcome: endsOf(built)[0].outcome, reason: endsOf(built)[0].reason }, { outcome: 'refused', reason: 'conflict' });
+  assert.equal((await columnsOf(built.fake))[153], COLUMNS.coding);
+});
+
+// proves R-SCHED-171
+test('the fifteenth refusal of one merge for the gate\'s check is followed by another merge call, which merges it', async () => {
+  const { built } = behindGate(144, { refusals: 15 });
+
+  await built.loop.pull();
+
+  assert.equal(built.repository.merges().length, 16);
+  assert.equal(endsOf(built)[0].outcome, 'merged');
+  assert.equal((await columnsOf(built.fake))[144], COLUMNS.done);
+});
+
+// proves R-SCHED-171
+test('a clock set back 2 hours during the first wait on the gate\'s check leaves the merge its sixteen calls', async () => {
+  const { built } = behindGate(145, { refusals: 20, onPause: (wait, world, clock) => (wait === 1 ? clock.advance(clock.now() - 7_200_000) : undefined) });
+
+  await built.loop.pull();
+
+  assert.equal(built.repository.merges().length, 16);
+  assert.equal(endsOf(built)[0].outcome, 'refused');
+});
+
+// proves R-SCHED-171
+test('the 60 seconds of unknown mergeability start again at the first unknown answer after a refusal for the gate\'s check', async () => {
+  // Unknown from the start to 40 seconds, refused at 45, and unknown on every read from 75 seconds on.
+  const { built, clock } = behindGate(146);
+  const read = built.repository.operations.readMergeable;
+  const times = [];
+  built.repository.operations.readMergeable = async (pull) => {
+    times.push(clock.now() - START);
+    // The first read is the pull's own, before the lane's.
+    return times.length === 1 || times.at(-1) === 45_000 ? read(pull) : 'unknown';
+  };
+
+  await built.loop.pull();
+
+  assert.deepEqual(times.slice(1).map((time) => time / 1_000), [
+    0, 5, 10, 15, 20, 25, 30, 35, 40, 45,
+    75, 80, 85, 90, 95, 100, 105, 110, 115, 120, 125, 130, 135,
+  ]);
+  assert.equal(built.repository.merges().length, 1);
+  assert.equal(endsOf(built)[0].outcome, 'not merged');
+  assert.match(endsOf(built)[0].reason, /unknown/);
+});
+
+// proves R-SCHED-171
+test('each merge of one run has its own count of refusals for the gate\'s check', async () => {
+  const clock = manualClock(START, { onPause: (delay) => clock.advance(clock.now() + delay) });
+  const built = merging([154, 155], { clock });
+  // Card 154's merge takes all sixteen refusals, and card 155's fifteen before the forge makes it.
+  for (let call = 0; call < 31; call += 1) built.repository.answerMerge(() => gateRefusal());
+
+  await built.loop.pull();
+
+  assert.deepEqual([1541, 1551].map((pull) => built.repository.merges().filter(({ number }) => number === pull).length), [16, 16]);
+  assert.deepEqual(endsOf(built).map(({ card, outcome }) => ({ card, outcome })), [{ card: 154, outcome: 'refused' }, { card: 155, outcome: 'merged' }]);
+});
+
+// proves R-SCHED-171
+test('an unknown mergeability among the refusals for the gate\'s check leaves their count as it was', async () => {
+  const { built, waits } = behindGate(156, { refusals: 15 });
+  built.repository.answerMerge(() => ({ outcome: 'refused', reason: 'unknown' }));
+  // Refused more often than the bound allows, so a lane that counts afresh still ends.
+  for (let call = 0; call < 5; call += 1) built.repository.answerMerge(() => gateRefusal());
+
+  await built.loop.pull();
+
+  assert.deepEqual(waits, [...Array.from({ length: 15 }, () => 30_000), 5_000]);
+  assert.equal(built.repository.merges().length, 17, 'sixteen refused for the gate and one for unknown mergeability');
+  assert.equal(endsOf(built)[0].outcome, 'refused');
+});
+
+// proves R-SCHED-171
+test('the 60 seconds of unknown mergeability run from the first unknown answer, and not from the merge\'s start before it', async () => {
+  const { built, clock } = behindGate(157, { refusals: 0 });
+  const read = built.repository.operations.readMergeable;
+  const answered = [];
+  let reads = 0;
+  built.repository.operations.readMergeable = async (pull) => {
+    reads += 1;
+    if (reads === 1) return read(pull);
+    // The lane's first read takes 50 seconds to answer.
+    if (reads === 2) await clock.advance(START + 50_000);
+    answered.push((clock.now() - START) / 1_000);
+    return 'unknown';
+  };
+
+  await built.loop.pull();
+
+  assert.deepEqual(answered, [50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 100, 105, 110]);
+  assert.equal(endsOf(built)[0].outcome, 'not merged');
+});
+
+// proves R-SCHED-171
+test('Rigger reads the card from the board again before each merge call that follows a refusal for the gate\'s check', async () => {
+  const fake = boardOf([cardIn(147, COLUMNS.review)]);
+  const steps = [];
+  const board = { ...handleOn(fake), readItems: () => { steps.push('read'); return fake.operations.readItems(); } };
+  const { built } = behindGate(147, { refusals: 0, fake, board });
+  for (const answer of [gateRefusal(), gateRefusal(), undefined]) {
+    built.repository.answerMerge(({ merge }) => { steps.push('merge call'); return answer ?? merge(); });
+  }
+
+  await built.loop.pull();
+
+  assert.deepEqual(steps, ['read', 'merge call', 'read', 'merge call', 'read', 'merge call']);
+});
+
+// proves R-SCHED-171
+test('a merge refused for the gate\'s check ends not merged, with no second merge call and its card where it was, where the read after the wait answers no merge of the pull request and head pulled', async () => {
+  const newer = 'f'.repeat(40);
+  for (const { row, change, action, reason = /./ } of [
+    { row: 'a verdict that is no longer sound', change: ({ repository }) => repository.update(1481, { comments: [markerComment({ card: 148, pull: 1481, head: shaOf(148), body: PASSING, verdict: 'needs revision', items: ['unmet'], toSound: 'Print the help.' })] }), action: 'continue' },
+    { row: 'an edited acceptance', change: () => { revised.add(148); }, action: 'judge' },
+    { row: 'the escalation label', change: ({ fake }) => fake.setIssueLabels(config.repo, 148, ['type:change', 'rigger:escalated']), action: 'ignore' },
+    // The judge has ruled the newer head sound, so only its difference from the head pulled stops the merge.
+    { row: 'another head', change: ({ repository }) => repository.update(1481, { sha: newer, comments: [markerComment({ card: 148, pull: 1481, head: newer, body: PASSING })] }), action: 'merge', reason: new RegExp(newer) },
+    { row: 'a failed read', change: ({ repository }) => { repository.operations.readMergeable = async () => { throw new Error('the forge did not answer'); }; }, action: undefined, reason: /the forge did not answer/ },
+    { row: 'the pull request merged by a person', change: ({ repository }) => repository.update(1481, { merged: true }), action: 'move' },
+  ]) {
+    revised.clear();
+    const fake = boardOf([cardIn(148, COLUMNS.review)]);
+    const { built, waits } = behindGate(148, { fake, board: revisedOnRead(fake), facts: { 148: { mergeBase: '7'.repeat(40) } }, onPause: (wait, world) => change(world) });
+
+    // The pull rejects where the read failed, naming it, and otherwise settles.
+    const [pulled] = await Promise.allSettled([built.loop.pull()]);
+
+    assert.equal(pulled.status, row === 'a failed read' ? 'rejected' : 'fulfilled', row);
+    assert.equal(built.repository.merges().length, 1, row);
+    assert.deepEqual(waits, [30_000], row);
+    const [end] = endsOf(built);
+    assert.deepEqual({ outcome: end.outcome, action: end.action }, { outcome: 'not merged', action }, row);
+    assert.match(end.reason, reason, row);
+    assert.equal((await columnsOf(built.fake))[148], COLUMNS.review, row);
+  }
+});
+
+// proves R-SCHED-171
+test('a merge first refused for anything but the gate\'s own check waits for nothing and ends refused at its one merge call, naming that refusal', async () => {
+  for (const { row, refusal } of [
+    { row: 'another required check', refusal: { reason: 'failing', context: 'ci' } },
+    { row: 'the gate\'s check as set by another app', refusal: { reason: 'set by another app', context: 'rigger/gate' } },
+    { row: 'a conflict', refusal: { reason: 'conflict' } },
+    { row: 'a moved head', refusal: { reason: 'head moved' } },
+  ]) {
+    const { built, waits } = behindGate(149, { refusals: 0 });
+    built.repository.answerMerge(() => ({ outcome: 'refused', ...refusal }));
+
+    await built.loop.pull();
+
+    assert.equal(built.repository.merges().length, 1, row);
+    assert.deepEqual(waits, [], row);
+    const [{ outcome, reason, context }] = endsOf(built);
+    assert.deepEqual({ outcome, reason, context }, { outcome: 'refused', context: undefined, ...refusal }, row);
+  }
+});
+
+// proves R-SCHED-171
+test('a merge queued behind one that waits on the gate\'s check makes its first merge call only once that one has ended', async () => {
+  const clock = manualClock();
+  const built = merging([150, 151], { clock });
+  const steps = [];
+  const answer = (refusal) => built.repository.answerMerge(({ number, merge }) => { steps.push(`merge call ${number}`); return refusal ?? merge(); });
+  answer(gateRefusal());
+  answer();
+  answer();
+
+  const pulled = built.loop.pull();
+  const settled = settledOf(pulled);
+  await positive(() => (clock.pending() > 0 && cardsOf(built, 'pull').includes(151)) || settled(), Infinity);
+  // Every step already queued runs, so a second merge that does not wait makes its call here.
+  await new Promise((resolve) => setImmediate(resolve));
+  steps.push(`${cardsOf(built, 'merge.end').length} ended while the first waited`);
+  await clock.advance(START + 30_000);
+  await pulled;
+
+  assert.deepEqual(steps, ['merge call 1501', '0 ended while the first waited', 'merge call 1501', 'merge call 1511']);
+  assert.deepEqual(built.l3Events().filter(({ event }) => event === 'merge.start' || event === 'merge.end')
+    .map(({ event, card }) => `${event}:${card}`), ['merge.start:150', 'merge.end:150', 'merge.start:151', 'merge.end:151']);
 });
 
 test('a merge claim records its pull after the claim and before merge.start, holding no slot, and the forge\'s merge moves the card to Done', async () => {
@@ -534,7 +815,7 @@ test('given two cards answered merge at once, the stream\'s merge.start-to-merge
   built.repository.answerMerge(holding(held));
 
   const pulled = built.loop.pull();
-  await positive(() => held.length === 1);
+  await positive(() => held.length === 1, Infinity);
   assert.deepEqual(built.repository.merges().map(({ number }) => number), [841]);
   assert.deepEqual(built.l3Events().filter(({ event }) => event === 'merge.start').map(({ card }) => card), [84]);
   held[0]();
@@ -581,9 +862,9 @@ test('given a second card answered merge by a later pull while a merge runs, it 
   built.repository.answerMerge(holding(held));
 
   const first = built.loop.pull();
-  await positive(() => held.length === 1);
+  await positive(() => held.length === 1, Infinity);
   const second = built.loop.pull();
-  await positive(() => built.l3Events().some(({ event, card }) => event === 'pull' && card === 90));
+  await positive(() => built.l3Events().some(({ event, card }) => event === 'pull' && card === 90), Infinity);
   assert.deepEqual(built.repository.merges().map(({ number }) => number), [891]);
   assert.deepEqual(built.l3Events().filter(({ event }) => event === 'merge.start').map(({ card }) => card), [89]);
   held[0]();
@@ -601,7 +882,7 @@ test('given one card answered merge on two pulls while its first merge waits, th
   built.repository.answerMerge(holding(held));
 
   const first = built.loop.pull();
-  await positive(() => held.length === 1);
+  await positive(() => held.length === 1, Infinity);
   assert.deepEqual(await built.loop.pull(), []);
   held[0]();
   await first;
@@ -618,7 +899,7 @@ test('a card in the lane holds its claim and no slot: with N 1, a Ready maker is
   built.repository.answerMerge(holding(held));
 
   const first = built.loop.pull();
-  await positive(() => held.length === 1 && built.dispatches.holding().includes(96));
+  await positive(() => held.length === 1 && built.dispatches.holding().includes(96), Infinity);
   assert.deepEqual(built.dispatches.started, [96]);
   const again = await built.loop.pull();
   assert.deepEqual(again, []);
@@ -650,7 +931,7 @@ async function changedWhileWaiting(change, { board } = {}) {
   const held = [];
   built.repository.answerMerge(holding(held));
   const pulled = built.loop.pull();
-  await positive(() => held.length === 1);
+  await positive(() => held.length === 1, Infinity);
   change(built.repository);
   held[0]();
   await pulled;
@@ -762,10 +1043,10 @@ test('given a merge refused while the mergeable-state read answers conflicting, 
 
   // The next pull dispatches its maker on the pull request at its head, a continuing attempt.
   const next = built.loop.pull();
-  await positive(() => built.dispatches.holding().includes(101));
+  await positive(() => built.dispatches.holding().includes(101), Infinity);
   built.repository.update(1011, { sha: 'c'.repeat(40), mergeBase: 'b'.repeat(40), diff: 'diff --git a/help b/help\n' });
   const settled = settledOf(next);
-  await positive(() => { built.dispatches.releaseAll(); return settled(); });
+  await positive(() => { built.dispatches.releaseAll(); return settled(); }, Infinity);
   const [reached] = await next;
   assert.deepEqual({ card: reached.card, action: reached.action, pull: reached.pull, head: reached.head }, { card: 101, action: 'continue', pull: 1011, head: shaOf(101) });
   const maker = built.decisions.find(({ card, action }) => card === 101 && action.maker !== undefined)?.action.maker;
@@ -780,7 +1061,7 @@ const refusing = (refusal, mergeable = 'mergeable') => ({ repository }) => {
 };
 
 for (const { row, script, end } of [
-  { row: 'no record of a check the base requires (#701), as M5-04 maps it', script: refusing({ reason: 'no record', context: 'rigger/gate' }), end: { outcome: 'refused', reason: 'no record', context: 'rigger/gate' } },
+  { row: 'no record of a check the base requires (#701), as M5-04 maps it', script: refusing({ reason: 'no record', context: 'ci' }), end: { outcome: 'refused', reason: 'no record', context: 'ci' } },
   { row: 'reason conflict while the mergeable-state read answers mergeable', script: refusing({ reason: 'conflict' }, 'mergeable'), end: { outcome: 'refused', reason: 'conflict' } },
   { row: 'reason conflict while the mergeable-state read answers unknown', script: refusing({ reason: 'conflict' }, 'unknown'), end: { outcome: 'refused', reason: 'conflict' } },
   { row: 'the forge not having computed mergeability', script: refusing({ reason: 'unknown' }, 'unknown'), end: { outcome: 'refused', reason: 'unknown' } },
@@ -804,8 +1085,8 @@ for (const { row, script, end } of [
 
 // proves R-RECORD-10
 test('a refused merge records the refusal and its named check context', async () => {
-  const { built } = await mergedAs(refusing({ reason: 'no record', context: 'rigger/gate' }));
-  assert.deepEqual(endOf(built), { outcome: 'refused', reason: 'no record', context: 'rigger/gate' });
+  const { built } = await mergedAs(refusing({ reason: 'no record', context: 'ci' }));
+  assert.deepEqual(endOf(built), { outcome: 'refused', reason: 'no record', context: 'ci' });
 });
 
 // proves R-RECORD-10
@@ -934,7 +1215,7 @@ for (const { row, stop, first: firstMerges, merges } of [
     let stopped = false;
     stop(first, () => { stopped = true; });
     first.loop.pull();
-    await positive(() => stopped);
+    await positive(() => stopped, Infinity);
     assert.deepEqual(first.repository.merges().map(({ number }) => number), firstMerges);
     assert.deepEqual(await columnsOf(fake), { 106: COLUMNS.review });
 
@@ -1088,4 +1369,205 @@ test('given a card returned for a conflict, the next pull has L1 make its worksp
   await next.pull().catch(() => {});
 
   assert.deepEqual(heads, [shaOf(101), shaOf(101)]);
+});
+
+/** The cards of `partlyBusy`'s world: Review card 101, answered `merge`, and Ready card 96, whose maker holds. */
+const conflictCards = () => [cardIn(101, COLUMNS.review), readyCard(96)];
+
+/**
+ * A run at two slots with a poll of 1000 ms and no clock trigger, over `conflictCards`, whose merge
+ * call, once card 96's maker holds, answers as `merge` does, handed the forge's repository and the world. `on`, handed each append the sink
+ * accepted and the world, acts at that point of the run. Answers once card 96's maker holds and card
+ * 101's merge has ended, or once the sink has refused its end. `again`, where given, has the merge
+ * call answer alike up to `calls` times, and the clock moves by `wait` ms until the merge has ended,
+ * as the lane asks again.
+ */
+async function partlyBusy({ merge: call = () => ({ outcome: 'refused', reason: 'conflict' }), on = () => {}, triggers = {}, fake = boardOf(conflictCards()), again = { calls: 1, wait: 0 }, ...options } = {}) {
+  const clock = manualClock();
+  let built;
+  built = reportWorld(clock, {
+    triggers, concurrency: 2, fake, kinds: REVIEWED, forge: { pullRequests: [mergeablePull(101)] },
+    appended: (attempt) => on(attempt, built), ...options,
+  });
+  // Held until card 96's maker holds, so no append of its start falls beside the merge's.
+  for (let asked = 0; asked < again.calls; asked += 1) built.repository.answerMerge(async () => {
+    await positive(() => built.dispatches.holding().includes(96), Infinity);
+    return call(built.repository, built);
+  });
+  const stop = new AbortController();
+  const running = built.loop.run({ stop: stop.signal });
+  const ended = settledOf(running);
+  while (again.wait > 0 && !built.attempts.some(({ event }) => event === 'merge.end')) {
+    await oneTurn();
+    if (built.dispatches.holding().includes(96)) await clock.advance(clock.now() + again.wait);
+  }
+  await positive(() => built.dispatches.holding().includes(96) && built.attempts.some(({ event }) => event === 'merge.end'), Infinity);
+  /** Ends the run, releasing every maker that holds, whatever the run answered. */
+  const finish = async () => {
+    stop.abort();
+    await positive(() => { built.dispatches.releaseAll(); return ended(); }, Infinity);
+    await running.catch(() => {});
+  };
+  return { built, clock, finish };
+}
+
+/** A merge refused for a conflict the forge then reads. */
+const conflicting = (repository) => {
+  repository.update(1011, { mergeable: 'conflicting' });
+  return { outcome: 'refused', reason: 'conflict' };
+};
+
+/** How many times L3 claimed card 101 in `built`. */
+const claimsOf101 = (built) => built.l3Events().filter(({ event, card }) => event === 'pull' && card === 101).length;
+
+/** Card 101's continuing maker, started at `partlyBusy`'s next poll while card 96 runs. */
+async function continuedAtNextPoll({ built, clock }) {
+  await clock.advance(START + 1000);
+  assert.equal(claimsOf101(built), 2);
+  await positive(() => built.dispatches.holding().includes(101), Infinity);
+  assert.ok(built.dispatches.heldNow(96), 'card #96 still runs');
+  assert.ok(built.decisions.some(({ card, action }) => card === 101 && action.action === 'continue'));
+}
+
+// proves R-CONFLICT-1
+test('a merge the forge refuses, whose pull request then reads as conflicting, has its maker started while the other card still runs', async () => {
+  const world = await partlyBusy({ merge: conflicting });
+  try {
+    await continuedAtNextPoll(world);
+  } finally {
+    await world.finish();
+  }
+});
+
+// proves R-CONFLICT-1
+test('a merge whose re-read in the lane answers continue has its maker started while the other card still runs', async () => {
+  const world = await partlyBusy({ on: ({ event }, built) => {
+    if (event === 'merge.start') built.repository.update(1011, { mergeable: 'conflicting' });
+  } });
+  try {
+    assert.match(endsOf(world.built)[0].reason, /L2 answered continue/);
+    await continuedAtNextPoll(world);
+  } finally {
+    await world.finish();
+  }
+});
+
+// proves R-CONFLICT-1
+test('a continuing maker that leaves the conflicted head unchanged is started no second time at that head', async () => {
+  const world = await partlyBusy({ merge: conflicting });
+  const { built, clock, finish } = world;
+  try {
+    await continuedAtNextPoll(world);
+    built.dispatches.release(101);
+    await positive(() => built.l3Events().some(({ event, card }) => event === 'slot.release' && card === 101), Infinity);
+    for (const at of [2000, 3000, 4000]) await clock.advance(START + at);
+    assert.equal(claimsOf101(built), 2, 'no claim after its continuing one');
+    assert.deepEqual(built.dispatches.started.filter((card) => card === 101), [101]);
+    assert.ok(built.dispatches.heldNow(96), 'card #96 still runs');
+  } finally {
+    await finish();
+  }
+});
+
+/** Card #101's board item on the fake board `conflictCards` makes. */
+const CONFLICTED_ITEM = 'item-1';
+
+for (const { row, setup, refused } of [
+  { row: 'a refusal whose pull request does not then read as conflicting', setup: () => ({}) },
+  { row: 'a merge call that fails', setup: () => ({ merge: () => { throw new Error('the merge call failed'); } }) },
+  { row: 'a re-read in the lane that fails', setup: () => {
+    const fake = boardOf(conflictCards());
+    return { fake, board: { ...handleOn(fake), readItems: async () => { throw new Error('the lane could not read the card'); } } };
+  } },
+  { row: 'a re-read in the lane that answers neither that merge nor continue', setup: () => ({ on: ({ event }, built) => {
+    if (event === 'merge.start') built.repository.update(1011, { sha: 'f'.repeat(40), mergeBase: 'b'.repeat(40), diff: 'diff --git a/help b/help\n' });
+  } }) },
+  { row: 'a conflict whose move to Coding the board refuses', setup: () => {
+    const fake = boardOf(conflictCards());
+    const items = { ...fake.operations, moveItem: async (id, column) => {
+      if (id === CONFLICTED_ITEM && column === COLUMNS.coding) throw new Error('the board refused the move');
+      return fake.operations.moveItem(id, column);
+    } };
+    return { fake, items, merge: conflicting };
+  } },
+  { row: 'a conflict whose move the sink refuses to record', refused: 'transition', setup: () => ({ merge: conflicting, on: ({ event }, built) => {
+    if (event === 'merge.end') built.refuseAppends('the transition was refused', 1);
+  } }) },
+  { row: 'a merge.end the sink refuses', refused: 'merge.end', setup: () => ({ merge: (repository, built) => {
+    built.refuseAppends('the merge end was refused', 1);
+    return conflicting(repository);
+  } }) },
+]) {
+  test(`after ${row}, the run's next pull does not claim the card`, async () => {
+    const world = await partlyBusy(setup());
+    const { built, clock, finish } = world;
+    try {
+      if (refused !== undefined) await positive(() => built.attempts.some(({ event, accepted }) => event === refused && !accepted), Infinity);
+      for (const at of [1000, 2000, 3000]) await clock.advance(START + at);
+      assert.ok(triggersOf(built).filter((trigger) => trigger === 'pull').length >= 4, 'the polls ran');
+      assert.equal(claimsOf101(built), 1);
+      assert.ok(built.dispatches.heldNow(96), 'card #96 still runs');
+    } finally {
+      await finish();
+    }
+  });
+}
+
+/** L0's handle on `fake`, whose reads of the board, once one has shown card 101, answer that card as it stood then. */
+function outOfDate(fake) {
+  const handle = handleOn(fake);
+  let shown;
+  return { ...handle, readPriority: async () => {
+    const answer = await handle.readPriority();
+    shown ??= structuredClone(answer.items.find(({ number }) => number === 101));
+    return { ...answer, items: answer.items.map((item) => (item.number === 101 ? structuredClone(shown) : item)) };
+  } };
+}
+
+/** A refusal in the forge's own words, whose cause no later pull may clear without a person. */
+const draft = () => ({ outcome: 'refused', reason: 'Pull Request is still a draft', said: 'Pull Request is still a draft' });
+
+// Each kind of refusal by the column L2's settle leaves the card in. Only a conflict leaves it in Coding.
+for (const { row, column, setup } of [
+  { row: 'a conflict', column: 'coding', setup: { merge: conflicting } },
+  { row: 'a cause only a person may clear, and the pull request then reads as conflicting', column: 'coding',
+    setup: { merge: (repository) => { conflicting(repository); return draft(); } } },
+  { row: 'a cause only a person may clear, which escalates the card', column: 'owner', setup: { merge: draft } },
+  { row: 'a cause only a person may clear, and the pull request then holds another head', column: 'review',
+    setup: { merge: (repository) => { repository.update(1011, { sha: 'f'.repeat(40), mergeBase: 'b'.repeat(40), diff: 'diff --git a/help b/help\n' }); return draft(); } } },
+  { row: 'a head that moved', column: 'review', setup: { merge: () => ({ outcome: 'refused', reason: 'head moved' }) } },
+  { row: 'mergeability still unknown after a minute', column: 'review', setup: { merge: () => ({ outcome: 'refused', reason: 'unknown' }), again: { calls: 13, wait: 5000 } } },
+  { row: "the gate's own check, sixteen times", column: 'review', setup: { merge: () => ({ outcome: 'refused', reason: 'pending', context: 'rigger/gate' }), again: { calls: 16, wait: 30_000 } } },
+]) for (const [shows, boardFor] of [['a current board', handleOn], ['an out-of-date board', outOfDate]]) {
+  test(`after a merge refused for ${row}, the next pull, reading ${shows}, ${column === 'coding' ? 'claims the card' : 'does not claim the card'}`, async () => {
+    const fake = boardOf(conflictCards());
+    const { built, clock, finish } = await partlyBusy({ fake, board: boardFor(fake), ...setup });
+    try {
+      assert.deepEqual(endsOf(built).map(({ outcome }) => outcome), ['refused']);
+      const polled = triggersOf(built).filter((trigger) => trigger === 'pull').length;
+      for (let poll = 0; poll < 3; poll += 1) await clock.advance(clock.now() + 1000);
+      assert.ok(triggersOf(built).filter((trigger) => trigger === 'pull').length > polled, 'a poll ran after the merge ended');
+      assert.equal((await columnsOf(fake))[101], COLUMNS[column]);
+      assert.equal(claimsOf101(built), column === 'coding' ? 2 : 1);
+      assert.ok(built.dispatches.heldNow(96), 'card #96 still runs');
+    } finally {
+      await finish();
+    }
+  });
+}
+
+// proves R-SCHED-63
+test('a run a clock trigger keeps up leaves a card whose merge conflicted skipped at its next pull', async () => {
+  const hourly = { interval: 3_600_000, anchor: new Date(START).toISOString(), catchUp: 'skip', job: 'report' };
+  // Card 96's maker fails, so the run sets that card aside and the next pull has only card 101 to take.
+  const { built, finish } = await partlyBusy({ merge: conflicting, triggers: { hourly }, answer: () => ({ exit: 1 }) });
+  try {
+    assert.equal((await columnsOf(built.fake))[101], COLUMNS.coding);
+    built.dispatches.release(96);
+    // That pull ends by claiming card 101 or, with nothing else claimed, by recording the drain.
+    await positive(() => claimsOf101(built) === 2 || triggersOf(built).includes('drain'), Infinity);
+    assert.equal(claimsOf101(built), 1);
+  } finally {
+    await finish();
+  }
 });

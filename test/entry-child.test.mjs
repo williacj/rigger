@@ -1,6 +1,7 @@
 // ABOUTME: Checks the host fixture test's entry-child start record: only allowlisted environment
 // names reach it, while the spawned child still receives the caller's whole environment.
 
+import './gh-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';

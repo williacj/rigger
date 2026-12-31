@@ -6,6 +6,7 @@ import { join } from 'node:path';
 
 import { PS } from '../src/substrate/process.mjs';
 import { fixture, shellQuote } from './process-fixtures.mjs';
+import { BACKSTOP } from './process-fixtures.mjs';
 
 /**
  * Lists `two.pid` in the first census state and identity reads, then omits it in later group
@@ -103,7 +104,7 @@ export function prepareSighting(directory, { reader = spawnSync, clock = process
   if (!existsSync(join(directory, 'sighting-prepare'))) return;
   const source = reader === spawnSync ? ('real-' + PS) : 'synthetic-controlled-return';
   const clockSource = clock === process.hrtime.bigint ? 'real-monotonic-clock' : 'synthetic-clock';
-  const deadline = clock() + 6_000_000_000n;
+  const deadline = clock() + BigInt(2 * BACKSTOP) * 1_000_000n;
   const output = join(directory, 'sighting-prepared');
   mkdirSync(output, { mode: 0o700 });
   const ids = ['group', 'one', 'two'].map((name) => Number(readFileSync(join(directory, `${name}.pid`), 'utf8')));
@@ -111,8 +112,8 @@ export function prepareSighting(directory, { reader = spawnSync, clock = process
   let serial = 0;
   const read = (args) => {
     const remainingMs = Number((deadline - clock()) / 1_000_000n);
-    if (remainingMs <= 0) throw new Error('the controlled sighting preparation exceeded its 6000 ms total bound');
-    const timeout = Math.min(500, remainingMs);
+    if (remainingMs <= 0) throw new Error(`the controlled sighting preparation exceeded its ${2 * BACKSTOP} ms total bound`);
+    const timeout = Math.min(BACKSTOP, remainingMs);
     const id = String(++serial).padStart(3, '0');
     const startedNs = clock().toString();
     writeFileSync(join(output, `${id}.start.json`), JSON.stringify({ source, clockSource, tool: PS, args, timeout, startedNs }) + '\n', { flag: 'wx', mode: 0o600 });
@@ -136,7 +137,7 @@ export function prepareSighting(directory, { reader = spawnSync, clock = process
     writeFileSync(join(output, `${id}.json`), JSON.stringify({ source, clockSource, tool: PS, args, timeout, startedNs, endedNs, status: result?.status ?? null, signal: result?.signal ?? null, error: thrown ?? (result?.error ? { code: result.error.code ?? null, message: result.error.message } : null), streams }) + '\n', { flag: 'wx', mode: 0o600 });
     if (thrown) throw new Error('a controlled sighting preparation read threw before returning');
     if (result.error || result.signal || typeof result.stdout !== 'string' || typeof result.stderr !== 'string' || result.stderr !== '' || (result.status !== 0 && !(result.status === 1 && result.stdout === ''))) throw new Error('a controlled sighting preparation read was not a product-equivalent answer');
-    if (clock() > deadline) throw new Error('the controlled sighting preparation exceeded its 6000 ms total bound');
+    if (clock() > deadline) throw new Error(`the controlled sighting preparation exceeded its ${2 * BACKSTOP} ms total bound`);
     if (BigInt(endedNs) - BigInt(startedNs) > BigInt(timeout) * 1_000_000n) throw new Error(`the controlled sighting preparation exceeded its ${timeout} ms read bound`);
     if (result.status !== 0 || result.stdout === '') throw new Error('a controlled sighting preparation read contained no required row');
     return result.stdout;
@@ -163,12 +164,12 @@ export function prepareSighting(directory, { reader = spawnSync, clock = process
   if (names.some((value) => !value.trim())) throw new Error('a controlled fixture name was empty');
   if (birth().some((value, index) => value !== born[index])) throw new Error('a controlled fixture start value changed during preparation');
   requireIds(read(['-ww', '-g', String(ids[0]), '-o', 'pid=,stat=']), true);
-  if (clock() > deadline) throw new Error('the controlled sighting preparation exceeded its 6000 ms total bound');
+  if (clock() > deadline) throw new Error(`the controlled sighting preparation exceeded its ${2 * BACKSTOP} ms total bound`);
   const save = (name, value) => writeFileSync(join(directory, `sighting-cache.${name}`), value, { flag: 'wx', mode: 0o600 });
   save('state', state);
   save('command', command);
   ids.forEach((pid, index) => { save(`name.${pid}`, names[index]); save(`birth.${pid}`, born[index]); });
-  if (clock() > deadline) throw new Error('the controlled sighting preparation exceeded its 6000 ms total bound');
+  if (clock() > deadline) throw new Error(`the controlled sighting preparation exceeded its ${2 * BACKSTOP} ms total bound`);
   save('ready', '');
-  if (clock() > deadline) throw new Error('the controlled sighting preparation exceeded its 6000 ms total bound');
+  if (clock() > deadline) throw new Error(`the controlled sighting preparation exceeded its ${2 * BACKSTOP} ms total bound`);
 }

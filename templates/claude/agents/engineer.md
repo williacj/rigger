@@ -21,8 +21,10 @@ repository. Nothing here widens it; what follows is what is true of you in parti
   report on a test file `R-CARD-42` makes the card's own is excepted; name it on the card.
 - Before first push, check branch against `rigger.config.mjs`'s topic rule.
 - Before reviewer dispatch, derive maker/judge providers from kind, labels and that config.
-  Record branch and route in PR handoff.
-- Refresh PR description after head/acceptance changes; keep refs, evidence claims and unresolved
+  Record branch and route in the card's committed journal entry.
+- Commit evidence meant for judges there or elsewhere in the head's tree, also where an
+  acceptance item asks for it in the pull request's body. The body only points to it.
+- Refresh that evidence after head/acceptance changes; keep refs, evidence claims and unresolved
   attempts current.
 - Attach `mutation:receipt` receipts to every mutation claim and `proof:diff` reports to every new test that claims a requirement.
 - For each blocking finding outside the tests, name its fault class, search the whole head for

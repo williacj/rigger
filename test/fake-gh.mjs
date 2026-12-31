@@ -11,7 +11,9 @@ import { dirname } from 'node:path';
 import { branchesIn, checkedOut, commentOf, comparedIn, createFakeRepository, headIn } from './fake-repository.mjs';
 import { EXIT_IF_WARMING, warmed } from './process-fixtures.mjs';
 import { defaultBranchIn, entryIn, pullStateOf, recordEvent, timelineNodes } from './fake-repository.mjs';
-import { bodyHistoryOf } from './fake-repository.mjs';
+import { blockerNode, bodyHistoryOf } from './fake-repository.mjs';
+import { changedCountOf, changedFilesOf } from './fake-repository.mjs';
+import { comparisonIn } from './fake-repository.mjs';
 
 /** How the fake `gh` names a command it was run with: as the command line itself. */
 const spelled = (args) => ['gh', ...args].join(' ');
@@ -54,6 +56,8 @@ export function commandOf(args) {
     });
     return spelled(['api', path, ...fields]);
   }
+  // `gh secret set` names the secret, then its environment and repository by flag, as `secretSet` reads them.
+  if (subcommand === 'secret' && endpoint === 'set' && args.length === 7 && args[5] === '--repo') return spelled(['secret', 'set']);
   if (subcommand !== 'api' || endpoint !== 'graphql' || flag !== '-f' || !query?.startsWith('query=') || rest.length > 0) {
     return spelled(args);
   }
@@ -81,9 +85,12 @@ function pathShapeOf(path) {
   if (/^rules\/branches\/[^?]+\?per_page=100&page=\d+$/.test(tail)) return 'repos/_/_/rules/branches/_?per_page=100&page=_';
   if (/^branches\/[^/]+\/protection$/.test(tail)) return 'repos/_/_/branches/_/protection';
   if (/^commits\/[^/]+\/(check-runs|statuses)\?per_page=100&page=\d+$/.test(tail)) return `repos/_/_/commits/_/${tail.split('/')[2].replace(/page=\d+$/, 'page=_')}`;
+  if (/^issues\/\d+\/events\?per_page=100&page=\d+$/.test(tail)) return 'repos/_/_/issues/_/events?per_page=100&page=_';
   if (/^collaborators\/[^/]+\/permission$/.test(tail)) return 'repos/_/_/collaborators/_/permission';
   if (/^actions\/policies\?per_page=100&page=\d+$/.test(tail)) return 'repos/_/_/actions/policies?per_page=100&page=_';
+  if (/^rulesets\?includes_parents=false&per_page=100&page=\d+$/.test(tail)) return 'repos/_/_/rulesets?includes_parents=false&per_page=100&page=_';
   if (tail.startsWith('compare/') && tail.includes('...')) return 'repos/_/_/compare/_..._';
+  if (/^pulls\/\d+\/files\?per_page=100&page=\d+$/.test(tail)) return 'repos/_/_/pulls/_/files?per_page=100&page=_';
   return `repos/_/_/${tail.split('/').map((segment) => (/^\d+$/.test(segment) ? '_' : segment)).join('/')}`;
 }
 
@@ -306,6 +313,12 @@ const originOf = (state) => state.origin ?? state.repository?.origin;
  */
 const repositoryOf = (state) => createFakeRepository({ ...state.repository, repo: state.repo, origin: originOf(state) });
 
+/** What `repository` holds after a write, its issues left out where the world seeded none, since its board's cards then stand for them. */
+const heldAfter = (state, repository) => {
+  const { issues, ...held } = repository.held();
+  return state.repository?.issues === undefined ? held : { ...held, issues };
+};
+
 /**
  * The repository a pull request's head is in, as GitHub answers it: the fork it is from, this
  * repository where it is from none, or null where that repository was deleted.
@@ -411,6 +424,53 @@ const actionsPolicy = (repo) => ({
   _links: { self: { href: `https://api.github.com/repos/${repo}/actions/policies/12504` }, html: { href: `https://github.com/${repo}/settings/actions/rules/12504` } },
 });
 
+/** The Actions policies the fake repository holds: the test's seed, else `actionsPolicy` alone. */
+const policiesIn = (state) => state.repository?.policies ?? [actionsPolicy(state.repo)];
+
+/** The next id the fake gives a setting it creates. */
+const settingId = (state) => {
+  state.repository.nextSettingId = (state.repository.nextSettingId ?? 9000) + 1;
+  return state.repository.nextSettingId;
+};
+
+/**
+ * `ruleset`, once the default branch's rules hold what it requires there: each of its required
+ * checks, where it is active and its `ref_name` condition includes `~DEFAULT_BRANCH`, `~ALL` or the
+ * branch's own ref, and excludes neither `~DEFAULT_BRANCH` nor that ref, as GitHub applies a
+ * repository ruleset. A glob is not modelled: one names no branch here.
+ */
+function appliedRuleset(state, ruleset) {
+  const branch = originOf(state) ? defaultBranchIn(originOf(state))?.name : undefined;
+  if (branch === undefined) return ruleset;
+  const rules = (state.repository.rules ??= {});
+  rules[branch] = (rules[branch] ?? []).filter((rule) => rule.ruleset_id !== ruleset.id);
+  const { include = [], exclude = [] } = ruleset.conditions?.ref_name ?? {};
+  const own = `refs/heads/${branch}`;
+  if (ruleset.enforcement === 'active' && include.some((ref) => ['~DEFAULT_BRANCH', '~ALL', own].includes(ref)) && !exclude.some((ref) => ['~DEFAULT_BRANCH', own].includes(ref))) {
+    for (const rule of ruleset.rules ?? []) rules[branch].push({ ...rule, ruleset_source_type: 'Repository', ruleset_source: state.repo, ruleset_id: ruleset.id });
+  }
+  return ruleset;
+}
+
+/**
+ * Answers `gh secret set`, naming the secret, its environment and its repository, as gh 2.105.0 does once
+ * GitHub accepts the secret (`pkg/cmd/secret/set/set.go`): nothing on stdout, where the terminal is
+ * not one. The environment holds the secret's name and never its value, as GitHub answers it.
+ */
+// Where real gh can differ (D29 rule 12.5): untied and unmeasured, as no contract case writes (rule
+// 12.4). The public-key read gh makes first fails only for an environment the repository lacks, and
+// the value is not kept.
+async function secretSet(board, state, args, now, cwd, input) {
+  const [, , name, , environment, , repository] = args;
+  if (repository.toLowerCase() !== state.repo.toLowerCase()) throw notFound('https://docs.github.com/rest/actions/secrets');
+  input();
+  const held = state.repository?.environments?.[environment];
+  // gh reads the environment's public key first, and prints a failure of that read in this form.
+  if (!held) throw new GhFailure(`failed to fetch public key: HTTP 404: Not Found (https://api.github.com/repos/${repository}/environments/${encodeURIComponent(environment)}/secrets/public-key)`);
+  held.secrets = [...new Set([...(held.secrets ?? []), name])];
+  return '';
+}
+
 /** The path a REST read asks for, below the repository, or a 404 where the repository is not the fake's. */
 // Where real gh can differ (D29 rule 12.5): untied. A REST read naming another repository answers
 // 404 here, whatever GitHub would answer for that repository.
@@ -455,11 +515,10 @@ const LABELS = 'pageInfo { hasNextPage endCursor } nodes { name }';
 // Where real gh can differ (D29 rule 12.5): untied. An issue the fake holds as another repository's,
 // as one transferred out, answers that repository's name, which no contract case reads.
 async function issue(board, state, operation) {
-  inTheRepository(state, operation);
+  // A world that seeds no issues still has the one behind each card on its board, as `seedRepositoryAt` holds them.
+  const held = heldIssue(state, operation, state.repository?.issues === undefined ? board.issues() : []);
+  const { number } = held;
   const field = fieldIn(operation.selections, 'issue');
-  const number = Number(valueOf(field, 'number'));
-  const held = repositoryOf(state).held().issues.find((candidate) => candidate.number === number);
-  if (!held) throw unresolved({ repository: { issue: null } }, ['repository', 'issue'], `Could not resolve to an Issue with the number of ${number}.`);
   const labels = page(held.labels.map((name) => ({ name })), fieldIn(field.selections, 'labels'));
   return { repository: { issue: { number, title: held.title, body: held.body, state: state.repository?.issueStates?.[number] === 'closed' ? 'CLOSED' : 'OPEN', author: { login: 'rigger-fake' }, repository: { nameWithOwner: held.repository ?? state.repo }, labels } } };
 }
@@ -486,6 +545,21 @@ async function issueHistory(board, state, operation) {
   return { repository: { issue: { ...opening, userContentEdits: page(userContentEdits.nodes, fieldIn(operation.selections, 'userContentEdits')) } } };
 }
 
+/** What the blockers read selects of a page of an issue's blockers. */
+const BLOCKERS = 'pageInfo { hasNextPage endCursor } nodes { number state stateReason closedAt repository { nameWithOwner } }';
+
+/**
+ * Answers a page of the blockers of the issue the read names, each as `blockerNode` holds it: none
+ * for an issue only the board holds, as GitHub answers an issue no relationship names.
+ */
+// Where real gh can differ (D29 rule 12.5): the cursor is the fake's own page contract, where GitHub
+// answers an opaque one; the contract ties the answer's form, and a cursor's round trip.
+async function blockers(board, state, operation) {
+  const held = heldIssue(state, operation, board.issues());
+  const field = fieldIn(fieldIn(operation.selections, 'issue').selections, 'blockedBy');
+  return { repository: { issue: { blockedBy: page((held.blockedBy ?? []).map((blocker) => blockerNode(blocker, state.repo)), field) } } };
+}
+
 /** Answers the state of the issue the read names, and the repository the forge answers it in. */
 async function issueState(board, state, operation) {
   const held = heldIssue(state, operation);
@@ -501,6 +575,14 @@ const TIMELINE = 'pageInfo { hasNextPage endCursor } nodes { __typename ... on I
 // Where real gh can differ (D29 rule 12.5): a comment entry's ID, author and edit fields are
 // `commentOf`'s defaults, as for a pull request's comments; the contract ties their form only.
 async function timeline(board, state, operation) {
+  // An issue only the board holds answers its timeline from the board's issue, as its comments are
+  // answered: the labels it was opened with, and no comment.
+  inTheRepository(state, operation);
+  const number = Number(valueOf(fieldIn(operation.selections, 'issue'), 'number'));
+  if (!repositoryOf(state).held().issues.some((issue) => issue.number === number)) {
+    const onBoard = (await board.operations.readItems()).find((item) => item.type === 'issue' && item.number === number && item.repository.toLowerCase() === state.repo.toLowerCase());
+    if (onBoard) return { repository: { issue: { timelineItems: page(timelineNodes({ number, labels: onBoard.labels ?? [] }), fieldIn(fieldIn(operation.selections, 'issue').selections, 'timelineItems')) } } };
+  }
   const held = heldIssue(state, operation);
   const field = fieldIn(fieldIn(operation.selections, 'issue').selections, 'timelineItems');
   return { repository: { issue: { timelineItems: page(timelineNodes(held), field) } } };
@@ -559,12 +641,27 @@ async function fileAt(board, state, operation) {
 async function diffReply(board, state, args) {
   const pull = repositoryOf(state).pull(Number(pathIn(state, args).split('/')[1]));
   if (!pull) throw notFound('https://docs.github.com/rest/pulls/pulls#get-a-pull-request');
-  if (pull.declined) throw new GhPrinted(`gh: ${pull.declined} (HTTP 406)`, JSON.stringify({ message: pull.declined, errors: [{ resource: 'PullRequest', field: 'diff', code: 'too_large' }], status: '406' }));
-  if (pull.diff.includes('\x1b') && !args.includes('--allow-escape-sequences')) {
+  return printedDiff(args, pull.diff, pull.declined, pull.declinedErrors);
+}
+
+/** What gh prints of `diff`, asked for with `args`, or of the forge's refusal `declined` to serve it. */
+function printedDiff(args, diff, declined, declinedErrors) {
+  const errors = declinedErrors ?? [{ resource: 'PullRequest', field: 'diff', code: 'too_large' }];
+  if (declined) throw new GhPrinted(`gh: ${declined} (HTTP 406)`, JSON.stringify({ message: declined, errors, status: '406' }));
+  if (diff.includes('\x1b') && !args.includes('--allow-escape-sequences')) {
     throw new GhFailure('the response contains terminal escape sequences; pass --allow-escape-sequences to output it anyway');
   }
-  return pull.diff;
+  return diff;
 }
+
+/** The `changed_files` of a pull request the test listed files or gave a count for, `null` answering none. */
+// Where real gh can differ (D29 rule 12.5): GitHub answers `changed_files` for every pull request,
+// where this answers none for one the test gave neither; the contract ties a listed one's count.
+const changedFilesCount = (pull) => {
+  if (pull.changedFiles === undefined && pull.files.length === 0) return {};
+  const count = changedCountOf(pull);
+  return count === null ? {} : { changed_files: count };
+};
 
 /**
  * The commands the fake `gh` answers, each keyed by how `commandOf` writes it, with what answers
@@ -722,6 +819,8 @@ const COMMANDS = {
   },
   [graphql(repositoryShape(`issue(number: _) { ${ISSUE} labels(first: _) { ${LABELS} } }`))]: issue,
   [graphql(repositoryShape('issue(number: _) { state repository { nameWithOwner } }'))]: issueState,
+  [graphql(repositoryShape(`issue(number: _) { blockedBy(first: _) { ${BLOCKERS} } }`))]: blockers,
+  [graphql(repositoryShape(`issue(number: _) { blockedBy(first: _, after: _) { ${BLOCKERS} } }`))]: blockers,
   [graphql(repositoryShape(`issue(number: _) { timelineItems(itemTypes: [], first: _) { ${TIMELINE} } }`))]: timeline,
   [graphql(repositoryShape(`issue(number: _) { timelineItems(itemTypes: [], first: _, after: _) { ${TIMELINE} } }`))]: timeline,
   [graphql(repositoryShape(`issue(number: _) { ${ISSUE} labels(first: _, after: _) { ${LABELS} } }`))]: issue,
@@ -747,7 +846,22 @@ const COMMANDS = {
     const branch = originOf(state) ? defaultBranchIn(originOf(state)) : null;
     return { repository: { defaultBranchRef: branch && { name: branch.name, target: { oid: branch.head } } } };
   },
+  // A branch's head is the commit the test's `origin` holds it at; a ref the repository does not hold
+  // GitHub answers as null (https://docs.github.com/en/graphql/reference/objects#repository, `ref`).
+  // Where real gh can differ (D29 rule 12.5): a branch only seeded by name, which no `origin` holds,
+  // answers null here, where GitHub answers its commit. The contract ties the answer's form.
+  [graphql(repositoryShape('ref(qualifiedName: _) { target { oid } }'))]: async (board, state, operation) => {
+    inTheRepository(state, operation);
+    const name = valueOf(fieldIn(operation.selections, 'ref'), 'qualifiedName').replace(/^refs\/heads\//, '');
+    const head = originOf(state) ? headIn(originOf(state), name) : null;
+    return { repository: { ref: head && { target: { oid: head } } } };
+  },
   [graphql(repositoryShape(`object(oid: _) { ... on Commit { oid file(path: _) { ${ENTRY} } } }`))]: fileAt,
+  // A seeded pull request giving no body holds the empty string: GitHub's GraphQL schema documents `PullRequest.body` as `String!`, never null.
+  [graphql(repositoryShape('pullRequest(number: _) { body }'))]: async (board, state, operation) => {
+    inTheRepository(state, operation);
+    return { repository: { pullRequest: { body: pullNamed(state, operation).body ?? '' } } };
+  },
   // Where real gh can differ (D29 rule 12.5): the value is the test's seed, `UNKNOWN` where none is
   // given; GitHub computes it. The contract ties its form only.
   [graphql(repositoryShape('pullRequest(number: _) { mergeable }'))]: async (board, state, operation) => {
@@ -776,6 +890,15 @@ const COMMANDS = {
     if (!mergeBase) throw notFound('https://docs.github.com/rest/commits/commits#compare-two-commits');
     return JSON.stringify({ merge_base_commit: { sha: mergeBase } });
   },
+  // The comparison's diff, served as a pull request's is (`comparisonIn`).
+  // Where real gh can differ (D29 rule 12.5): a refusal is scripted and untied, in the form of a
+  // pull request diff's HTTP 406; a comparison the fake holds none of answers 404 here.
+  [commandOf(['api', 'repos/_/_/compare/_..._', '-X', 'GET', '-H', 'Accept: application/vnd.github.diff', '--allow-escape-sequences'])]: async (board, state, args) => {
+    const [base, head] = pathIn(state, args).slice('compare/'.length).split('...');
+    const compared = comparisonIn(repositoryOf(state).held().pullRequests, state.origin, base, head);
+    if (!compared) throw notFound('https://docs.github.com/rest/commits/commits#compare-two-commits');
+    return printedDiff(args, compared.diff, compared.declined);
+  },
   // Where real gh can differ (D29 rule 12.5): scripted `permissionFailures`, the default role `write` for
   // an account no seed names, and the `permission` this derives from a role are copies no read-only
   // case ties. The contract ties `admin` for the owner's account.
@@ -801,6 +924,26 @@ const COMMANDS = {
     const all = state.repository?.checks?.[sha] ?? [];
     return JSON.stringify({ total_count: all.length, check_runs: all.slice((pageNumber - 1) * 100, pageNumber * 100) });
   },
+  // An issue's events, of which this answers its label changes alone, in its timeline's order.
+  // GitHub's REST reference documents each issue event with its `event`, `actor` and `created_at`, and a
+  // label event with its `label`
+  // (https://docs.github.com/en/rest/issues/events#list-issue-events).
+  // Where real gh can differ (D29 rule 12.5): GitHub answers every kind of event and each whole; this
+  // answers only `labeled` and `unlabeled`, with the fields the adapter reads, its actor and time as
+  // `timelineNodes` gives them. The contract ties those fields' form. An issue the repository does not
+  // hold answers 404 here, untied, and one only the board holds, as an issue's comments are answered
+  // here, answers no event, since the fake holds none of its label changes.
+  [commandOf(['api', 'repos/_/_/issues/_/events?per_page=100&page=_', '-X', 'GET'])]: async (board, state, args) => {
+    const [, number, endpoint] = pathIn(state, args).split('/');
+    const held = repositoryOf(state).held().issues.find((issue) => issue.number === Number(number))
+      ?? ((await board.operations.readItems()).some((item) => item.type === 'issue' && item.number === Number(number) && item.repository.toLowerCase() === state.repo.toLowerCase()) ? {} : undefined);
+    if (!held) throw notFound('https://docs.github.com/rest/issues/events#list-issue-events');
+    const kinds = { LabeledEvent: 'labeled', UnlabeledEvent: 'unlabeled' };
+    const events = timelineNodes(held).filter((node) => Object.hasOwn(kinds, node.__typename))
+      .map((node) => ({ event: kinds[node.__typename], actor: node.actor, created_at: node.createdAt, label: { name: node.label.name } }));
+    const pageNumber = Number(new URLSearchParams(endpoint.split('?')[1]).get('page'));
+    return JSON.stringify(events.slice((pageNumber - 1) * 100, pageNumber * 100));
+  },
   // Where real gh can differ (D29 rule 12.5): each status is the test's seed; the contract ties the
   // fields the adapter reads.
   // Where real gh can differ (D29 rule 12.5): untied. A commit with no status seeded answers `[]` here.
@@ -809,6 +952,29 @@ const COMMANDS = {
     const [, sha, endpoint] = path.split('/');
     const pageNumber = Number(new URLSearchParams(endpoint.split('?')[1]).get('page'));
     return JSON.stringify((state.repository?.statuses?.[sha] ?? []).slice((pageNumber - 1) * 100, pageNumber * 100));
+  },
+  // The repository's own rulesets, listed without their conditions and rules, as gh 2.105.0 printed
+  // this repository's on 2026-12-18.
+  // Where real gh can differ (D29 rule 12.5): the rulesets are the test's seed, `[]` where none are
+  // seeded; the contract ties a listed ruleset's form for the live repository. A seeded ruleset whose
+  // `source_type` is not `Repository` is an inherited one, which `includes_parents=false` leaves out.
+  [commandOf(['api', 'repos/_/_/rulesets?includes_parents=false&per_page=100&page=_', '-X', 'GET'])]: async (board, state, args) => {
+    const number = Number(new URLSearchParams(pathIn(state, args).split('?')[1]).get('page'));
+    const listed = (state.repository?.rulesets ?? []).filter(({ source_type: source = 'Repository' }) => source === 'Repository').map(({ conditions, rules, bypass_actors, current_user_can_bypass, ...ruleset }) => ruleset);
+    return JSON.stringify(listed.slice((number - 1) * 100, number * 100));
+  },
+  // A ruleset's detail, which alone holds its conditions and rules, as gh 2.105.0 printed this
+  // repository's on 2026-12-18.
+  // Where real gh can differ (D29 rule 12.5): the detail is the test's seed, and any other ID answers
+  // `notFound`'s 404, untied, as is a scripted `rulesetFailures` refusal. The contract ties the form of
+  // the detail its list names.
+  [commandOf(['api', 'repos/_/_/rulesets/_', '-X', 'GET'])]: async (board, state, args) => {
+    const id = Number(pathIn(state, args).split('/')[1]);
+    const refused = state.repository?.rulesetFailures?.[id];
+    if (refused) throw new GhPrinted(`gh: ${refused.message} (HTTP ${refused.status})`, JSON.stringify(refused));
+    const ruleset = (state.repository?.rulesets ?? []).find((held) => held.id === id);
+    if (!ruleset) throw notFound('https://docs.github.com/rest/repos/rules#get-a-repository-ruleset');
+    return JSON.stringify(ruleset);
   },
   // Where real gh can differ (D29 rule 12.5): each rule is the test's seed, and a scripted `ruleFailures`
   // refusal is untied; the contract ties a rule's type.
@@ -863,29 +1029,34 @@ const COMMANDS = {
     return JSON.stringify({ name, created_at: '2026-10-13T12:00:00Z', updated_at: '2026-10-13T12:00:00Z' });
   },
   // Every fake repository is public, owned by a user, as gh answered for williacj/rigger on
-  // 2026-11-09 (`test/fixtures/rigger-visibility-2026-11-09.json`), and holds `actionsPolicy` alone.
-  // Where real gh can differ (D29 rule 12.5): every repository is `PUBLIC` and user-owned here. The
-  // contract ties the answer's form only: the owner can change the live repository's visibility, so its
-  // value is not a state that does not change.
+  // 2026-11-09 (`test/fixtures/rigger-visibility-2026-11-09.json`), and holds `actionsPolicy` alone,
+  // unless the test seeds `visibility` (`PUBLIC` or `PRIVATE`) or `owner` (`User` or `Organization`).
+  // Where real gh can differ (D29 rule 12.5): every repository is `PUBLIC` and user-owned here unless
+  // seeded. The contract ties the answer's form only: the owner can change the live repository's
+  // visibility, so its value is not a state that does not change.
   [graphql(repositoryShape('visibility owner { __typename }'))]: async (board, state, operation) => {
     inTheRepository(state, operation);
-    return { repository: { visibility: 'PUBLIC', owner: { __typename: 'User' } } };
+    return { repository: { visibility: state.repository?.visibility ?? 'PUBLIC', owner: { __typename: state.repository?.owner ?? 'User' } } };
   },
   // The list answers each policy without its conditions and rules, which only its detail holds.
-  // Where real gh can differ (D29 rule 12.5): the list is `actionsPolicy` alone, `total_count: 1`, as
-  // measured on 2026-11-09. The contract ties its form only, as the owner can add, edit or delete the
-  // live repository's policies, and no case reads a page past the first.
+  // Where real gh can differ (D29 rule 12.5): the list is the test's seeded `policies`, else
+  // `actionsPolicy` alone, `total_count: 1`, as measured on 2026-11-09. The contract ties its form
+  // only, as the owner can add, edit or delete the live repository's policies.
   [commandOf(['api', 'repos/_/_/actions/policies?per_page=100&page=_', '-X', 'GET', '-H', POLICY_API_VERSION])]: async (board, state, args) => {
     const number = Number(new URLSearchParams(pathIn(state, args).split('?')[1]).get('page'));
-    const listed = [actionsPolicy(state.repo)].map(({ conditions, rules, ...policy }) => policy);
+    const listed = policiesIn(state).map(({ conditions, rules, ...policy }) => policy);
     return JSON.stringify({ total_count: listed.length, policies: listed.slice((number - 1) * 100, number * 100) });
   },
-  // Where real gh can differ (D29 rule 12.5): the detail is `actionsPolicy`, its conditions and rules
-  // as measured on 2026-11-09, and any other ID answers `notFound`'s 404, untied. The contract ties the
-  // form of the detail its list names, as the owner can edit or delete the live policy.
+  // Where real gh can differ (D29 rule 12.5): the detail is the seeded policy, else `actionsPolicy`, its
+  // conditions and rules as measured on 2026-11-09; any other ID answers `notFound`'s 404, and a scripted
+  // `policyFailures` refusal is untied. The contract ties the form of the detail its list names, as the
+  // owner can edit or delete the live policy.
   [commandOf(['api', 'repos/_/_/actions/policies/_', '-X', 'GET', '-H', POLICY_API_VERSION])]: async (board, state, args) => {
-    const policy = actionsPolicy(state.repo);
-    if (Number(pathIn(state, args).split('/')[2]) !== policy.id) throw notFound('https://docs.github.com/rest/actions/policies#get-a-repository-actions-policy');
+    const id = Number(pathIn(state, args).split('/')[2]);
+    const refused = state.repository?.policyFailures?.[id];
+    if (refused) throw new GhPrinted(`gh: ${refused.message} (HTTP ${refused.status})`, JSON.stringify(refused));
+    const policy = policiesIn(state).find((held) => held.id === id);
+    if (!policy) throw notFound('https://docs.github.com/rest/actions/policies#get-a-repository-actions-policy');
     return JSON.stringify(policy);
   },
   // Where real gh can differ (D29 rule 12.5): `mergeable` is the test's seed, `true` where none is
@@ -898,7 +1069,18 @@ const COMMANDS = {
     const number = Number(pathIn(state, args).split('/')[1]);
     const pull = repositoryOf(state).pull(number);
     if (!pull) throw notFound('https://docs.github.com/rest/pulls/pulls#get-a-pull-request');
-    return JSON.stringify({ state: state.repository?.pullStates?.[number] ?? (pull.merged ? 'closed' : 'open'), merged: pull.merged, mergeable: state.repository?.mergeable && Object.hasOwn(state.repository.mergeable, number) ? state.repository.mergeable[number] : true, head: { sha: pull.sha }, merge_commit_sha: state.repository?.mainSha ?? null });
+    return JSON.stringify({ state: state.repository?.pullStates?.[number] ?? (pull.merged ? 'closed' : 'open'), merged: pull.merged, mergeable: state.repository?.mergeable && Object.hasOwn(state.repository.mergeable, number) ? state.repository.mergeable[number] : true, head: { sha: pull.sha }, merge_commit_sha: state.repository?.mainSha ?? null, ...changedFilesCount(pull) });
+  },
+  // A page of a pull request's changed files, at most 100 entries, the list itself ending at 3,000.
+  // Where real gh can differ (D29 rule 12.5): the entries are the test's seed, and each `contents_url`
+  // not seeded is this fake's (`changedFilesOf`); the contract ties an added and a modified file's.
+  // A pull request the repository lacks answers `notFound`'s 404 here, untied.
+  [commandOf(['api', 'repos/_/_/pulls/_/files?per_page=100&page=_', '-X', 'GET'])]: async (board, state, args) => {
+    const [, number, endpoint] = pathIn(state, args).split('/');
+    const pull = repositoryOf(state).pull(Number(number));
+    if (!pull) throw notFound('https://docs.github.com/rest/pulls/pulls#list-pull-requests-files');
+    const page = Number(new URLSearchParams(endpoint.split('?')[1]).get('page'));
+    return JSON.stringify(changedFilesOf(pull, state.repo).slice((page - 1) * 100, page * 100));
   },
   // Where real gh can differ (D29 rule 12.5): the node ID is `I_issue<number>` here; GitHub's is opaque.
   // Where real gh can differ (D29 rule 12.5): untied. An issue the repository lacks answers `notFound`'s
@@ -994,6 +1176,86 @@ const COMMANDS = {
     if (!target.labels.includes(label) && state.repository.issues?.includes(target)) recordEvent(target, 'labeled', { label });
     if (!target.labels.includes(label)) target.labels.push(label);
     return JSON.stringify(target.labels.map((name) => ({ name })));
+  },
+  // The settings writes `rigger setup-gate` sends, each changing the seeded repository as GitHub's REST
+  // reference documents the endpoint and answering the body it documents: "Create or update an
+  // environment" (200, the environment), "Create a deployment branch policy" (200, the policy with its
+  // id), "Delete a deployment branch policy" (204, no body), "Create an environment variable" (201,
+  // `{}`), "Update an environment variable" (204), "Create a repository ruleset" (201) and "Update a
+  // repository ruleset" (200), each answering the ruleset with its id, and the Actions policy
+  // endpoints, read as test/fixtures/rigger-actions-policy-2026-11-09.json shapes a policy.
+  // Where real gh can differ (D29 rule 12.5): untied and unmeasured, as no contract case writes (rule
+  // 12.4). Ids count up from 9001; GitHub assigns its own. An environment's answer holds only the two
+  // fields its read answers. A ruleset written active on `~DEFAULT_BRANCH` becomes the default
+  // branch's rule here, as GitHub applies it; no other condition is modelled.
+  [commandOf(['api', 'repos/_/_/environments/_', '-X', 'PUT', '--input', '-'])]: async (board, state, args, now, cwd, input) => {
+    const name = decodeURIComponent(pathIn(state, args).split('/')[1]);
+    const { can_admins_bypass, deployment_branch_policy = null } = JSON.parse(input());
+    const environments = (state.repository.environments ??= {});
+    environments[name] = { branch_policies: [], ...environments[name], can_admins_bypass, deployment_branch_policy };
+    return JSON.stringify({ name, can_admins_bypass, deployment_branch_policy });
+  },
+  // Where real gh can differ (D29 rule 12.5): as the environment write above.
+  [commandOf(['api', 'repos/_/_/environments/gate/deployment-branch-policies', '-X', 'POST', '--input', '-'])]: async (board, state, args, now, cwd, input) => {
+    const { name, type } = JSON.parse(input());
+    const policy = { id: settingId(state), node_id: 'MDE2OkdhdGVCcmFuY2hQb2xpY3k=', name, type };
+    environmentIn(state, args.with(1, args[1].replace(/\/deployment-branch-policies$/, ''))).branch_policies.push(policy);
+    return JSON.stringify(policy);
+  },
+  // Where real gh can differ (D29 rule 12.5): as the environment write above.
+  [commandOf(['api', 'repos/_/_/environments/gate/deployment-branch-policies/_', '-X', 'DELETE'])]: async (board, state, args) => {
+    const id = Number(pathIn(state, args).split('/')[3]);
+    const environment = environmentIn(state, args.with(1, args[1].replace(/\/deployment-branch-policies\/\d+$/, '')));
+    if (!environment.branch_policies.some((policy) => policy.id === id)) throw notFound('https://docs.github.com/rest/deployments/branch-policies');
+    environment.branch_policies = environment.branch_policies.filter((policy) => policy.id !== id);
+    return '';
+  },
+  // Where real gh can differ (D29 rule 12.5): as the environment write above.
+  [commandOf(['api', 'repos/_/_/environments/gate/variables', '-X', 'POST', '--input', '-'])]: async (board, state, args, now, cwd, input) => {
+    const { name, value } = JSON.parse(input());
+    const environment = environmentIn(state, args.with(1, args[1].replace(/\/variables$/, '')));
+    environment.variables = { ...environment.variables, [name]: value };
+    return '{}';
+  },
+  // Where real gh can differ (D29 rule 12.5): as the environment write above.
+  [commandOf(['api', 'repos/_/_/environments/_/variables/_', '-X', 'PATCH', '--input', '-'])]: async (board, state, args, now, cwd, input) => {
+    const { name, value } = JSON.parse(input());
+    const environment = environmentIn(state, args);
+    if (environment.variables?.[name] === undefined) throw notFound('https://docs.github.com/rest/actions/variables');
+    environment.variables[name] = value;
+    return '';
+  },
+  // Where real gh can differ (D29 rule 12.5): as the environment write above.
+  [commandOf(['secret', 'set', '_', '_', '_', '--repo', '_'])]: secretSet,
+  // Where real gh can differ (D29 rule 12.5): as the environment write above.
+  [commandOf(['api', 'repos/_/_/rulesets', '-X', 'POST', '--input', '-'])]: async (board, state, args, now, cwd, input) => {
+    const ruleset = { id: settingId(state), source_type: 'Repository', source: state.repo, ...JSON.parse(input()) };
+    (state.repository.rulesets ??= []).push(ruleset);
+    return JSON.stringify(appliedRuleset(state, ruleset));
+  },
+  // Where real gh can differ (D29 rule 12.5): as the environment write above.
+  [commandOf(['api', 'repos/_/_/rulesets/_', '-X', 'PUT', '--input', '-'])]: async (board, state, args, now, cwd, input) => {
+    const id = Number(pathIn(state, args).split('/')[1]);
+    const at = (state.repository.rulesets ?? []).findIndex((held) => held.id === id);
+    if (at === -1) throw notFound('https://docs.github.com/rest/repos/rules#update-a-repository-ruleset');
+    state.repository.rulesets[at] = { ...state.repository.rulesets[at], ...JSON.parse(input()), id };
+    return JSON.stringify(appliedRuleset(state, state.repository.rulesets[at]));
+  },
+  // Where real gh can differ (D29 rule 12.5): as the environment write above.
+  [commandOf(['api', 'repos/_/_/actions/policies', '-X', 'POST', '-H', POLICY_API_VERSION, '--input', '-'])]: async (board, state, args, now, cwd, input) => {
+    const policy = { id: settingId(state), target: 'actions', source_type: 'Repository', source: state.repo, ...JSON.parse(input()) };
+    state.repository.policies = [...policiesIn(state), policy];
+    return JSON.stringify(policy);
+  },
+  // Where real gh can differ (D29 rule 12.5): as the environment write above.
+  [commandOf(['api', 'repos/_/_/actions/policies/_', '-X', 'PUT', '-H', POLICY_API_VERSION, '--input', '-'])]: async (board, state, args, now, cwd, input) => {
+    const id = Number(pathIn(state, args).split('/')[2]);
+    const policies = policiesIn(state);
+    const at = policies.findIndex((held) => held.id === id);
+    if (at === -1) throw notFound('https://docs.github.com/rest/actions/policies');
+    policies[at] = { ...policies[at], ...JSON.parse(input()), id };
+    state.repository.policies = policies;
+    return JSON.stringify(policies[at]);
   },
   [commandOf(['--version'])]: () => 'gh version 2.103.3 (2026-10-26)\nhttps://github.com/cli/cli/releases/tag/v2.103.3\n', // gh 2.103.3 on macOS, 2026-11-21 (#1448)
 };
@@ -1146,7 +1408,7 @@ const AGENT_COMMANDS = {
     const numbers = [...(await board.operations.readItems()).map((item) => item.number ?? 0), ...repository.held().pullRequests.map((pull) => pull.number)];
     const number = Math.max(0, ...numbers) + 1;
     repository.open({ number, head, sha, base, title: flags.title ?? '', body: body ?? '', ...comparedIn(state.origin, base, sha) });
-    state.repository = repository.held();
+    state.repository = heldAfter(state, repository);
     return `${pullUrl(state, number)}\n`;
   },
   // A comment on the pull request named, made now, and held with it.
@@ -1160,7 +1422,7 @@ const AGENT_COMMANDS = {
     const repository = repositoryOf(state);
     const { number } = selected(state, repository, words[0], cwd);
     repository.comment(number, body, now());
-    state.repository = repository.held();
+    state.repository = heldAfter(state, repository);
     return `${pullUrl(state, number)}#issuecomment-${repository.pull(number).comments.length}\n`;
   },
   // The pull request named, as `gh` prints it to a reader that is not a terminal, or the fields
@@ -1295,16 +1557,23 @@ export const WARMING = '--rigger-fixture-warm';
  * is the only argument it has. Any other command, one with no argument among them, is recorded.
  */
 export function installFakeGh(dir, { repo, owner, project, board = {}, origin }) {
-  const statePath = join(dir, 'board.json');
-  writeFileSync(statePath, JSON.stringify({ repo, owner, project, model: board, origin, writes: [], sent: [] }));
+  const fake = forgeAt(dir, { repo, owner, project, board, origin });
+  const { model, sent, statePath } = fake;
   const gh = join(dir, 'gh');
   // CommonJS, because nothing beside it says otherwise, and so it loads this module dynamically.
   const entry = `(process.argv.length !== 3 || process.argv[2] !== ${JSON.stringify(WARMING)}) && import(${JSON.stringify(import.meta.url)}).then(({ main }) => main(${JSON.stringify(statePath)}));\n`;
   writeFileSync(gh, `#!${process.execPath}\n${entry}`);
   chmodSync(gh, 0o755);
   warmed(gh, [WARMING]);
+  return { gh, model, sent };
+}
+
+/** The same disk-backed board, without installing or starting a CLI. */
+export function forgeAt(dir, { repo, owner, project, board = {}, origin }) {
+  const statePath = join(dir, 'board.json');
+  writeFileSync(statePath, JSON.stringify({ repo, owner, project, model: board, origin, writes: [], sent: [] }));
   const state = () => JSON.parse(readFileSync(statePath, 'utf8'));
-  return { gh, model: () => boardOf(state()), sent: () => state().sent };
+  return { statePath, model: () => boardOf(state()), sent: () => state().sent };
 }
 
 /**
@@ -1322,6 +1591,27 @@ export function seedRepositoryAt(statePath, seed) {
   seed = { issues: createFakeBoard(state.model).issues(), ...seed };
   createFakeRepository(seed);
   writeFileSync(statePath, JSON.stringify({ ...state, repository: seed }));
+}
+
+/**
+ * A transport's `send` answering as the fake `gh` does, in process, from a state file made in
+ * `directory` for `board`, its repository seeded with `seed`, with the arguments of each request
+ * it was sent. A path under the repository in `unmodelled` is answered with what it holds instead,
+ * for an answer the fake gh does not give, once the fake has checked the command, its headers
+ * included, as one it models.
+ */
+export function inProcessGh(directory, board, seed = {}, unmodelled = {}) {
+  const statePath = join(directory, 'board.json');
+  writeFileSync(statePath, JSON.stringify({ repo: board.repo, project: board.project, model: {}, writes: [], sent: [] }));
+  seedRepositoryAt(statePath, seed);
+  const sent = [];
+  const send = async (command, args) => {
+    sent.push(args);
+    const path = args[1].slice(`repos/${board.repo}/`.length);
+    const answered = { ...(await answerFakeGh(statePath, args)), timedOut: false };
+    return Object.hasOwn(unmodelled, path) && !/does not model/.test(answered.stderr) ? unmodelled[path] : answered;
+  };
+  return { send, sent };
 }
 
 /** The mutation the item-write side sends for a column move (`src/substrate/forge/item-write.mjs`). */

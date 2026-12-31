@@ -20,39 +20,52 @@ unset NODE_TEST_CONTEXT
 # These three lists implement the file placements in #816, Part 2. The last two shrink as
 # their cards convert and split tests. An entry must name the file that still exists.
 host_tests='
+test/activities-host.test.mjs
 test/build-test-matrix-host.test.mjs
 test/call-events.test.mjs
+test/card-workflow-host.test.mjs
 test/check-host-declarations-host.test.mjs
 test/claude-folder-live.test.mjs
 test/codex-judge-shell.test.mjs
 test/command-gate-hook.test.mjs
+test/config-pin-readers.test.mjs
 test/coordinator-launchers.test.mjs
 test/coordinator-suite-slot.test.mjs
 test/coordinator-sweep.test.mjs
 test/demo.test.mjs
 test/directory-census.test.mjs
+test/dispatch-activities-host.test.mjs
 test/dispatch.test.mjs
 test/doctor-claude-live.test.mjs
+test/doctor-temporal-host.test.mjs
 test/escalation-directory-host.test.mjs
 test/escalation-loop-host.test.mjs
 test/escalation-once-host.test.mjs
 test/event-sink.test.mjs
 test/exit-cleanup.test.mjs
+test/file-end-report-host.test.mjs
 test/forge-runners.test.mjs
 test/forge-spawn.test.mjs
 test/gh-contract-host.test.mjs
 test/guard-probe-kill.test.mjs
 test/hold-close-verbs.test.mjs
+test/host-contract.test.mjs
 test/in-process-fixtures-host.test.mjs
 test/init.test.mjs
+test/judge-dispatch-host.test.mjs
 test/judge-head-live.test.mjs
+test/judge-leftovers.test.mjs
 test/kill-recorded.test.mjs
 test/launchd-host.test.mjs
 test/listing-stand-in.test.mjs
 test/loop-host.test.mjs
+test/loop-pull-host.test.mjs
+test/loop-world-host.test.mjs
 test/maker-dispatch.test.mjs
+test/merge-activity-host.test.mjs
 test/mutation-receipt.test.mjs
 test/never-stop.test.mjs
+test/once-host.test.mjs
 test/package.test.mjs
 test/path-spelling.test.mjs
 test/printable-closer-verbs.test.mjs
@@ -65,18 +78,22 @@ test/provider-claude-live.test.mjs
 test/provider-claude-reach-live.test.mjs
 test/provider-codex-host.test.mjs
 test/provider-codex-live.test.mjs
+test/provider-contract-live.test.mjs
 test/push-hook.test.mjs
 test/read-deadline.test.mjs
 test/record-commit.test.mjs
 test/release-workflow.test.mjs
 test/restart-concurrency.test.mjs
 test/restart-kill.test.mjs
+test/run.test.mjs
 test/stand-in-agent.test.mjs
 test/step-restart-kill.test.mjs
 test/suite-reaper.test.mjs
 test/suite-record.test.mjs
 test/suite-test-bound.test.mjs
 test/suite-tiers.test.mjs
+test/temporal-connection-host.test.mjs
+test/temporal-dev-server-host.test.mjs
 test/test-list-growth-host.test.mjs
 test/verb-forge-kill.test.mjs
 test/workflow-files.test.mjs
@@ -99,21 +116,16 @@ test/init.test.mjs
 test/judge-head-live.test.mjs
 test/kill-recorded.test.mjs
 test/listing-stand-in.test.mjs
-test/maker-dispatch.test.mjs
-test/never-stop.test.mjs
 test/package.test.mjs
-test/process-adapter.test.mjs
 test/process-fixtures.test.mjs
 test/provider-claude-installed-live.test.mjs
 test/provider-claude-live.test.mjs
 test/provider-claude-reach-live.test.mjs
 test/provider-codex-live.test.mjs
 test/push-hook.test.mjs
-test/read-deadline.test.mjs
 test/record-commit.test.mjs
 test/restart-concurrency.test.mjs
 test/restart-kill.test.mjs
-test/stand-in-agent.test.mjs
 test/step-restart-kill.test.mjs
 test/suite-reaper.test.mjs
 test/suite-record.test.mjs
@@ -141,32 +153,24 @@ test/forge-read.test.mjs
 test/gate-check.test.mjs
 test/git-environment.test.mjs
 test/judge-directory.test.mjs
-test/judge-dispatch.test.mjs
 test/judge-head-cleanup.test.mjs
 test/lane.test.mjs
-test/loop-world.test.mjs
-test/loop.test.mjs
 test/mixed-judges.test.mjs
-test/once.test.mjs
 test/package-budget.test.mjs
 test/plan.test.mjs
 test/provider-contract.test.mjs
 test/pull-outcomes.test.mjs
-test/redo-settle.test.mjs
 test/report.test.mjs
 test/restart.test.mjs
 test/retry.test.mjs
 test/role-dispatch.test.mjs
-test/run.test.mjs
 test/scratch-teardown.test.mjs
 test/self-hosting-check.test.mjs
-test/settle.test.mjs
 test/setup-board.test.mjs
 test/spec-style-lint.test.mjs
 test/stand-in-warming.test.mjs
 test/step-run.test.mjs
 test/temporary-directory.test.mjs
-test/transitions.test.mjs
 test/verb-facts.test.mjs
 test/verbs-judges.test.mjs
 test/verbs-provision.test.mjs
@@ -208,7 +212,8 @@ suite_mode=deterministic
 node_flags=
 if [ "${1-}" = --host ]; then
   suite_mode=host
-  node_flags=--test-concurrency=1
+  # One Temporal dev server serves the whole host run; each file takes Namespaces of its own on it.
+  node_flags='--test-concurrency=1 --test-global-setup=test/temporal-dev-server.mjs'
   shift
 fi
 
@@ -256,8 +261,18 @@ RIGGER_SUITE_CONVERTING_FILES=$converting_tests
 export RIGGER_SUITE_MODE RIGGER_SUITE_HOST_FILES RIGGER_SUITE_AWAITING_FILES RIGGER_SUITE_CONVERTING_FILES
 
 
+# Use a subshell at each call so the suite keeps its working directory.
+physical_directory() {
+  case $1 in
+    /*) ;;
+    *) set -- "./$1" ;;
+  esac
+  # The macOS shell builtin can retain the caller’s case on APFS.
+  CDPATH= cd -P "$1" && /bin/pwd -P
+}
+
 # Keep Mac control originals beside, not inside, the suite's disposable TMPDIR.
-suite_caller_tmpdir=$(node -p "require('node:fs').realpathSync.native(process.argv[1])" "${TMPDIR:-/tmp}") || exit 1
+suite_caller_tmpdir=$(physical_directory "${TMPDIR:-/tmp}") || exit 1
 suite_auto_evidence_root=
 cleanup_auto_evidence_root() {
   if [ -n "$suite_auto_evidence_root" ]; then
@@ -273,12 +288,19 @@ if [ "${C615_EVIDENCE_ROOT+x}" != x ]; then
 fi
 
 run=$(mktemp -d "$suite_caller_tmpdir/rigger-suite.XXXXXX") || exit 1
-run=$(node -p "require('node:fs').realpathSync.native(process.argv[1])" "$run") || exit 1
+run=$(physical_directory "$run") || exit 1
 TMPDIR=$run
 export TMPDIR
 RIGGER_SUITE_TIMER_REFUSALS="$run/timer-refusals"
 : > "$RIGGER_SUITE_TIMER_REFUSALS" || exit 1
 export RIGGER_SUITE_TIMER_REFUSALS
+# Where test/suite-guard.cjs keeps a marker for each test file still reporting, and names each
+# file whose process exited 0 while it held one (#1762). Both are this run's alone.
+RIGGER_SUITE_UNFINISHED="$run/unfinished"
+mkdir "$RIGGER_SUITE_UNFINISHED" || exit 1
+RIGGER_SUITE_EARLY_ENDS="$run/early-ends"
+: > "$RIGGER_SUITE_EARLY_ENDS" || exit 1
+export RIGGER_SUITE_UNFINISHED RIGGER_SUITE_EARLY_ENDS
 allowed="$run/allowed"
 mkdir "$allowed" || exit 1
 ln -s /usr/bin/git "$allowed/git" || exit 1
@@ -366,6 +388,8 @@ if [ "${RIGGER_LIVE_GH-}" = 1 ]; then
   RIGGER_LIVE_GH_DIR=$(cd "${live_gh%/*}" && pwd -P) || exit 1
   export RIGGER_LIVE_GH_DIR
 fi
+# The opt-in is this run's alone: a suite a test starts does not opt in by inheriting it.
+unset RIGGER_LIVE_GH
 
 # The directory holding the refusing `claude` and `codex`, for the tests that ask the installed
 # `claude` whether it is signed in, which starts no session, and for the gated live runs.
@@ -429,6 +453,23 @@ finish() {
   exit "$result"
 }
 trap finish EXIT
+# Unless the caller names reporters of its own, the run reports with node's default, spec, and
+# names on stderr how each failed file's process ended and which traced test was running (#1675).
+# The reporter is found beside the real test/suite-guard.cjs, which a fixture tree may link to.
+case " $* " in
+  *' --test-reporter'*) ;;
+  *)
+    guard=test/suite-guard.cjs
+    [ -f "$guard" ] || { echo "cannot resolve $guard" >&2; exit 1; }
+    if [ -L "$guard" ]; then
+      guard=$(/usr/bin/perl -MCwd=abs_path -e 'print abs_path(shift) // die "guard: $!"' "$guard") || exit 1
+    fi
+    reporter_dir=$(physical_directory "${guard%/*}") || exit 1
+    file_end_report=$reporter_dir/file-end-report.mjs
+    set -- --test-reporter=spec --test-reporter-destination=stdout \
+      "--test-reporter=$file_end_report" --test-reporter-destination=stderr "$@"
+    ;;
+esac
 PATH="$dir:$PATH" node --require "$run/runner.cjs" --test $node_flags "$@" 3>&- &
 runner=$!
 trap 'kill -TERM "$runner" 2>/dev/null || :; exit 143' TERM
@@ -453,6 +494,13 @@ fi
 if [ -s "$RIGGER_SUITE_TIMER_REFUSALS" ]; then
   printf '%s\n' 'npm test: these deterministic tests refused timer arms:' >&2
   cat "$RIGGER_SUITE_TIMER_REFUSALS" >&2
+  status=1
+fi
+
+if [ -s "$RIGGER_SUITE_EARLY_ENDS" ]; then
+  while IFS= read -r early; do
+    printf '%s\n' "npm test: $early: its process ended before all its tests had reported" >&2
+  done < "$RIGGER_SUITE_EARLY_ENDS"
   status=1
 fi
 

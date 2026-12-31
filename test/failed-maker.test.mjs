@@ -3,10 +3,9 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { EventEmitter } from 'node:events';
-import { PassThrough } from 'node:stream';
+import { fakeHost } from './fake-host.mjs';
 import { mkdirSync, writeFileSync, existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import { rmdirSync } from 'node:fs';
 
 import config from '../rigger.config.mjs';
@@ -22,78 +21,49 @@ import { createFakeRepository } from './fake-repository.mjs';
 import { markerComment } from './fake-repository.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 import { repositoryAt, worktreeList } from './git-repository.mjs';
-import { manualClock, START } from './clock-report-world.mjs';
+import { manualClock, START } from './loop-clock.mjs';
 import { readyCard, handleOn, positive } from './loop-world.mjs';
 import { postedNote } from './escalation-world.mjs';
 
-/** Node's ChildProcess event/pipe contract and ps's documented columns, with no native process. */
-function processHost(clock, processesGit, startFailure) {
-  const children = new Map();
-  const attempted = [];
+// Git's porcelain was read from the real repository before installing the fixture.
+// Makers stay live until the test completes them or the process host delivers a signal.
+function heldCommands(clock, porcelain, startFailure) {
+  const table = [];
   let serial = 900_000_000;
   let closing = false;
-  const absent = () => Object.assign(new Error('scripted process absent'), { code: 'ESRCH' });
-  const finish = (pid, code = 7, signal = null) => {
-    const child = children.get(pid);
-    if (!child || child.exitCode !== null || child.signalCode !== null) return;
-    child.exitCode = code;
-    child.signalCode = signal;
-    child.emit('exit', code, signal);
-    child.stdout.end();
-    child.stderr.end();
+  const { host, scriptedChild, children, exit, close } = fakeHost({ table, starts: () => ({ pid: ++serial }) });
+  const finish = (pid, code = 7) => {
+    const index = table.findIndex(row => row.pid === pid);
+    if (index < 0) return;
+    table.splice(index, 1);
+    const child = children.find(each => each.pid === pid);
+    exit(child, code);
+    close(child);
   };
-  const listing = (tool, args) => {
-    if (tool === '/scripted/lsof') return '';
-    const format = args[args.indexOf('-o') + 1];
-    if (format === 'lstart=') return 'Sun Nov  1 21:00:00 2026\n';
-    // ps(1)'s whole-table columns; each controlled child is its own group's leader.
-    if (args.includes('-A')) return [...children].filter(([, child]) => child.exitCode === null && child.signalCode === null).map(([pid]) => `${pid} 1 ${pid} Sun Nov  1 21:00:00 2026`).join('\n');
-    const target = args[args.indexOf(args.includes('-g') ? '-g' : '-p') + 1];
-    const selected = [...children].filter(([pid, child]) => target.split(',').includes(String(pid)) && child.exitCode === null && child.signalCode === null);
-    return selected.map(([pid, child]) => format.split(',').map((column) => ({
-      'pid=': pid, 'stat=': child.stopped ? 'T' : 'S', 'ucomm=': 'scripted-agent',
-      'command=': 'scripted-agent', 'lstart=': 'Sun Nov  1 21:00:00 2026',
-    })[column]).join(' ')).join('\n');
+  Object.assign(host, { clock: { ...clock, pause: async () => {} }, stat: realHost.stat, access: realHost.access, realpath: realHost.realpath });
+  host.spawn = (command, args, options) => {
+    if (command !== 'git' && startFailure) throw Object.assign(new Error('scripted executable missing'), { code: 'ENOENT' });
+    const child = scriptedChild(command, options);
+    child.cwd = options.cwd;
+    const { pid } = child;
+    table.push({ pid, group: pid, ppid: host.pid(), state: 'S', name: command, command, started: 'Sun Nov  1 21:00:00 2026' });
+    if (command === 'git') {
+      assert.deepEqual(args, ['worktree', 'list', '--porcelain', '-z']);
+      queueMicrotask(() => { child.stdout.write(porcelain); finish(pid, 0); });
+    } else if (closing) queueMicrotask(() => finish(pid));
+    return child;
   };
   return {
-    children, attempted, finish,
-    close() { closing = true; for (const pid of children.keys()) finish(pid); },
+    host, children, finish,
+    close() { closing = true; for (const child of children) finish(child.pid); },
     open() { closing = false; },
-    host: {
-      ...realHost, clock: { ...clock, pause: async () => {} }, ps: '/scripted/ps', lsof: '/scripted/lsof',
-      spawn(command, args, options) {
-        attempted.push({ command, cwd: options.cwd });
-        if (command !== 'git' && startFailure) throw Object.assign(new Error('scripted executable missing'), { code: 'ENOENT' });
-        const child = new EventEmitter();
-        Object.assign(child, { pid: ++serial, exitCode: null, signalCode: null, stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(), cwd: options.cwd });
-        children.set(child.pid, child);
-        if (command === 'git') {
-          // This is git's real porcelain response, measured before the host is substituted.
-          assert.deepEqual(args, ['worktree', 'list', '--porcelain', '-z']);
-          queueMicrotask(() => { child.stdout.write(processesGit); finish(child.pid, 0); });
-        } else if (closing) queueMicrotask(() => finish(child.pid));
-        return child;
-      },
-      spawnSync: (tool, args) => ({ status: 0, stdout: listing(tool, args), stderr: '' }),
-      execFile(tool, args, options, done) {
-        queueMicrotask(() => done(null, listing(tool, args), ''));
-        return { stdout: { destroy() {} }, stderr: { destroy() {} } };
-      },
-      killChild() { throw new Error('a scripted ps read never needs ending'); },
-      signal(target, signal) {
-        const child = children.get(Math.abs(target));
-        if (!child || child.exitCode !== null || child.signalCode !== null) throw absent();
-        if (signal === 'SIGSTOP') child.stopped = true;
-        if (signal === 'SIGCONT') child.stopped = false;
-        if (signal === 'SIGKILL') queueMicrotask(() => finish(child.pid, null, signal));
-      },
-    },
   };
 }
 
 /** Public fake-board/repository contracts supply L2; the process host supplies L0's answers. */
 function world(t, { cards = [12], clock = manualClock(), afterMaker = () => {}, roles = {}, workspaceFailure, readFailure, startFailure, escalations = false } = {}) {
-  const directory = temporaryDirectory('rigger-failed-maker-', { context: t });
+  // Under directories named as this world names its own, as a caller's TMPDIR may be, so a command placed by the whole path is misplaced.
+  const directory = join(temporaryDirectory('rigger-failed-maker-', { context: t }), 'workspaces', 'escalations');
   const settings = { ...config, concurrency: 1, roles: { ...config.roles, engineer: { ...config.roles.engineer, provider: 'claude', timeout: 10_000 }, ...roles },
     escalate: escalations ? { ambiguous: 'pm' } : {},
     kinds: { change: { select: { labels: ['type:change'] }, maker: 'engineer', judges: ['owner'] } },
@@ -102,7 +72,7 @@ function world(t, { cards = [12], clock = manualClock(), afterMaker = () => {}, 
   const fake = createFakeBoard({ columns: Object.values(settings.board.columns), items: cards.map((number) => readyCard(number)) });
   const repository = createFakeRepository({ repo: settings.repo, issues: cards.map((number) => ({ number, body: readyCard(number).body, labels: ['type:change'] })) });
   const repositoryPath = repositoryAt(join(directory, 'repository'));
-  const processes = processHost(clock, worktreeList(repositoryPath, true), startFailure);
+  const processes = heldCommands(clock, worktreeList(repositoryPath, true), startFailure);
   const originals = new Map(['spawn', 'spawnSync', 'execFile', 'signal', 'killChild', 'clock'].map((key) => [key, Object.getOwnPropertyDescriptor(realHost, key)]));
   for (const key of originals.keys()) Object.defineProperty(realHost, key, { configurable: true, value: processes.host[key] });
   const runs = [];
@@ -185,8 +155,11 @@ function world(t, { cards = [12], clock = manualClock(), afterMaker = () => {}, 
   return { start, loop: built, finish, workspaceCalls: () => workspaceCalls, processes, settings, clock, directory, sink, fake, repository, l2, settles, events, makerStarts };
 }
 
+/** The commands `here`'s host started in the directories its world made under `kind`: `workspaces`, a maker's, or `escalations`, an escalation role's. */
+const commandsIn = (here, kind) => [...here.processes.children.values()].filter(({ cwd }) => cwd.startsWith(join(here.directory, kind, sep)));
+
 /** The observable start has reached a live scripted command, before a test releases or times it. */
-const makerReady = (here) => positive(() => here.makerStarts().length > 0 && [...here.processes.children.values()].some((child) => child.cwd.includes('workspaces') && child.exitCode === null && child.signalCode === null));
+const makerReady = (here) => positive(() => here.makerStarts().length > 0 && commandsIn(here, 'workspaces').some((child) => child.exitCode === null && child.signalCode === null));
 
 // F4: a continuing maker already has its release exclusion and must not enter fresh-work classification.
 // proves R-WORK-58, R-LOOP-19
@@ -493,7 +466,7 @@ test('F6: failures before the maker command retry once and hold on the same envi
       assert.equal(here.workspaceCalls(), 2, 'an environment failure gets exactly two attempts');
       assert.equal(admission({ directory: here.directory, sink: here.sink }).read().state, 'closed', 'the same environment cause closes admission');
       assert.equal(here.settles.some(({ value }) => value?.action === 'set-aside'), false);
-      assert.equal([...here.processes.children.values()].filter(({ cwd }) => cwd.includes('workspaces')).length, 0, 'no maker command actually started');
+      assert.equal(commandsIn(here, 'workspaces').length, 0, 'no maker command actually started');
       if (cell === 'command') assert.equal(here.events().filter((event) => event.event === 'maker.failed' && event.class === 'environment').length, 2);
       await run.stop();
     });
@@ -509,8 +482,8 @@ test('F7: a role-handled maker escalation still waits for another invocation', a
   const run = here.start();
   await makerReady(here);
   here.finish();
-  await positive(() => [...here.processes.children.values()].some((child) => child.cwd.includes('escalations') && child.exitCode === null));
-  const role = [...here.processes.children.values()].find((child) => child.cwd.includes('escalations') && child.exitCode === null);
+  await positive(() => commandsIn(here, 'escalations').some((child) => child.exitCode === null));
+  const role = commandsIn(here, 'escalations').find((child) => child.exitCode === null);
   here.processes.finish(role.pid, 0);
   await positive(() => run.handed.length > 0 || here.makerStarts().length > 1);
   assert.equal(here.makerStarts().length, 1, 'a role-handled failure must not start the maker again');

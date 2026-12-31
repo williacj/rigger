@@ -9,7 +9,7 @@ import { atStart } from '../process.mjs';
 import { startFailure } from '../process.mjs';
 
 import { gitEnvironment } from '../git-environment.mjs';
-import { runCommand } from '../process.mjs';
+import { runUntilStopped } from '../process.mjs';
 
 // Measured from dispatch d-796876a3's stderr (#1433): max_chars=1048576.
 // Codex counts characters; Rigger counts UTF-8 bytes, conservatively for non-ASCII text.
@@ -145,6 +145,29 @@ const HOME = 'codex-home';
 const TEMPORARY = 'tmp';
 
 /**
+ * Whether `stdout`, the bytes `codex exec --json` printed, reports that a usage limit refused the
+ * session: undefined where it does not, and otherwise `{}`, since Codex gives no reset field.
+ *
+ * Card #2005 read the shape in Codex's source at `rust-v0.179.0`, and nobody measured it: a line
+ * whose `type` is `turn.failed` holds `error.message`, which usually contains `hit your usage
+ * limit`. Codex gives no code, so the words are all there is to read. A version that rewords the
+ * message answers nothing here, as its credit and spend-cap messages do, and the dispatch is then
+ * answered as any other non-zero exit. No other line is read, so nothing an agent wrote counts.
+ */
+export function usageLimit(stdout) {
+  const refused = stdout.toString('utf8').split('\n').filter((line) => line.includes('turn.failed')).some((line) => {
+    try {
+      const event = JSON.parse(line);
+      const message = event?.type === 'turn.failed' ? event.error?.message : undefined;
+      return typeof message === 'string' && message.includes('hit your usage limit');
+    } catch {
+      return false;
+    }
+  });
+  return refused ? {} : undefined;
+}
+
+/**
  * How long L0 lets the skill probe run before it kills the probe's group. A judgment, not a
  * measurement, recorded as `GIT_TIMEOUT` is. Its premise is a measurement: ten runs of the probe
  * as this module runs it, in a probe repository under a fresh home, took 0.45 to 1.07 s each with
@@ -187,8 +210,11 @@ const toml = (text) => JSON.stringify(text).replaceAll('\u007f', '\\u007f');
 /** The line that opens the probe's list of skills. */
 const AVAILABLE = '### Available skills';
 
-/** One skill in that list, as codex-cli 0.159.2 printed it, capturing its `SKILL.md` file. */
-const SKILL_LINE = /^- .*\(file: (.+)\)$/;
+/** One skill in that list, as codex-cli 0.159.2 printed it, capturing its `SKILL.md` file. Its name, up to the first `: `, may hold no U+2028 or U+2029. */
+const SKILL_LINE = /^- (?!(?:(?!: )[^])*[\u2028\u2029])[^\r]*\(file: ([^\r]+)\)$/;
+
+/** Between a line's first `(file: ` and its last: a file that starts as a printed one does, or `- <name>: ` after a `)` and a separator, which begins another skill. */
+const ANOTHER = /\(file: (?:r\d+)?\/|\)[\u2028\u2029]+- (?:(?!\(file: )[^\u2028\u2029])+: /;
 
 /**
  * The skill list in `answer`, what `codex debug prompt-input` printed, as absolute `SKILL.md`
@@ -219,17 +245,16 @@ function skillsIn(answer) {
   const texts = (Array.isArray(messages) ? messages : []).flatMap((message) => (Array.isArray(message?.content) ? message.content : [])).map((part) => part?.text).filter((text) => typeof text === 'string');
   const block = texts.find((text) => text.includes('<skills_instructions>'));
   if (block === undefined) throw new Error('its answer holds no skill list');
-  const roots = new Map([...block.matchAll(/^- `(r\d+)` = `(.+)`$/gm)].map(([, key, path]) => [key, path]));
+  const roots = new Map([...block.matchAll(/(?<![^\n])- `(r\d+)` = `((?:(?!`[\u2028\u2029]+- `r\d+` = `)[^\r\n])+)`(?![^\n])/g)].map(([, key, path]) => [key, path]));
   const lines = block.split('\n');
   const heading = lines.indexOf(AVAILABLE);
   if (heading === -1) throw new Error(`its skill list holds no line \`${AVAILABLE}\``);
   const end = lines.findIndex((line, at) => at > heading && line.startsWith('</skills_instructions>'));
-  const files = lines.slice(heading + 1, end === -1 ? undefined : end).filter((line) => line !== '').map((line) => {
+  return lines.slice(heading + 1, end === -1 ? undefined : end).filter((line) => line !== '').map((line) => {
     const file = line.match(SKILL_LINE)?.[1];
-    if (file === undefined) throw new Error(`its skill list holds the line ${JSON.stringify(line)}, which is in no shape this adapter reads`);
-    return file;
-  });
-  return files.map((file) => {
+    // A line that holds a separator may be two that it joined, or one with other text after it.
+    const joined = /[\u2028\u2029]/.test(line) && (!file?.endsWith('/SKILL.md') || ANOTHER.test(line.slice(line.indexOf('(file: '), line.lastIndexOf('(file: '))));
+    if (file === undefined || joined) throw new Error(`its skill list holds the line ${JSON.stringify(line)}, which is in no shape this adapter reads`);
     if (isAbsolute(file)) return file;
     const [key, ...rest] = file.split('/');
     if (!roots.has(key) || rest.length === 0) throw new Error(`it names the skill file ${file}, under no root its table holds`);
@@ -254,10 +279,10 @@ function skillsIn(answer) {
  * run. A Codex release that drops the command or changes its answer, or a documented switch that
  * turns off the user's and the bundled skill roots, replaces the probe.
  */
-async function probed({ directory, home, emitter, timeout, host }) {
+async function probed({ directory, home, emitter, timeout, host, stopping }) {
   const args = ['-C', directory, ...WITHHELD, 'debug', 'prompt-input'];
   const spelled = `\`codex ${args.join(' ')}\``;
-  const { exit, timedOut, stdout, stderr } = await runCommand({ command: 'codex', args, cwd: directory, env: { ...gitEnvironment(), CODEX_HOME: home }, timeout, emitter, host });
+  const { exit, timedOut, stdout, stderr } = await runUntilStopped(stopping, { command: 'codex', args, cwd: directory, env: { ...gitEnvironment(), CODEX_HOME: home }, timeout, emitter, host });
   if (timedOut) throw startFailure(new Error(`the skill probe ${spelled} outlived its bound of ${timeout} ms, and L0 killed it`), 'codex-probe-timeout');
   if (exit !== 0) throw startFailure(new Error(`the skill probe ${spelled} exited ${exit}: ${stderr.toString('utf8').trim().split('\n')[0] || stdout.toString('utf8').trim().split('\n')[0] || 'it said nothing'}`), 'codex-probe-exit');
   let skills;
@@ -301,7 +326,8 @@ function homeFor(directory, scratch) {
  * `scratch` writable too (O93): the CLI by its command name, its arguments, the prompt's bytes for
  * its standard input, no variable to unset, `CODEX_HOME`, the dispatch's own home in `scratch`
  * (ruling 18), and `TMPDIR` and `TMPPREFIX`, the temporary directory and a prefix inside it. It runs the skill probe first, through `emitter`, bounded by
- * `probeTimeout`, using the optional `host`'s processes and clock. It disables each outside
+ * `probeTimeout`, using the optional `host`'s processes and clock, and under the dispatch's
+ * preparation stop `stopping` where it is given (`runUntilStopped`). It disables each outside
  * `SKILL.md` path the probe reports, with one `skills.config` entry per skill.
  * A maker's optional `gitDirectories` thunk supplies its git metadata roots, read before the home
  * or probe is made; an unreadable answer refuses the invocation under its own preparation kind.
@@ -311,7 +337,7 @@ function homeFor(directory, scratch) {
  * cannot be read; a home or temporary directory that cannot be made; and a probe that fails,
  * outlives its bound, or answers nothing it can read.
  */
-export async function invocation({ agent, tier, prompt, directory, scratch, reach = [], gitDirectories, emitter, host, probeTimeout = PROBE_TIMEOUT }) {
+export async function invocation({ agent, tier, prompt, directory, scratch, reach = [], gitDirectories, emitter, host, stopping, probeTimeout = PROBE_TIMEOUT }) {
   if (!Object.hasOwn(tiers, tier)) {
     throw new Error(`the Codex adapter maps no model to the tier \`${tier}\`, only to \`standard\` and \`high\``);
   }
@@ -327,7 +353,7 @@ export async function invocation({ agent, tier, prompt, directory, scratch, reac
   const home = homeFor(directory, scratch);
   const temporary = join(atStart('directory-unusable', () => realpathSync.native(scratch)), TEMPORARY);
   atStart('codex-directory-unmade', () => mkdirSync(temporary));
-  const outside = await probed({ directory, home, emitter, timeout: probeTimeout, host });
+  const outside = await probed({ directory, home, emitter, timeout: probeTimeout, host, stopping });
   const toggles = `[${outside.map((path) => `{path = ${toml(path)}, enabled = false}`).join(', ')}]`;
   return {
     command: 'codex',

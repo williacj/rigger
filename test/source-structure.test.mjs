@@ -1,5 +1,6 @@
 // ABOUTME: Exercises the finite source variants and structural faults the gate and verdict tests classify.
 
+import './gh-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { moduleProgram, importBindings, verdictInputs, gateDependency, clockReads, environmentReads } from './source-structure.mjs';

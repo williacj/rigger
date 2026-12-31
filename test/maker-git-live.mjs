@@ -133,3 +133,46 @@ export function assertDelivered(made) {
   assert.equal(readFileSync(join(directory, 'delivery.txt'), 'utf8'), DELIVERED);
   return head;
 }
+
+/**
+ * Runs a real `provider` agent through L1's dispatch, in a linked worktree of a consumer with the
+ * shipped provider settings, under a configuration home the test makes, asking it to run one
+ * command. That command records the `RIGGER_DISPATCH` it sees, independently of the agent's reply.
+ * Answers the dispatch's id, what the command recorded, and the dispatch's result.
+ */
+export async function liveMarkSeen(t, provider) {
+  const base = realpathSync.native(temporaryDirectory(`rigger-${provider}-mark-live-`, { context: t }));
+  const repository = join(base, 'repository');
+  mkdirSync(repository);
+  cpSync(new URL('../templates/claude/', import.meta.url), join(repository, '.claude'), { recursive: true });
+  put(repository, '.codex/config.toml', readFileSync(new URL('../templates/codex/config.toml', import.meta.url)));
+  put(repository, '.claude/agents/maker.md', '---\n# ABOUTME: Runs only the live fixture command.\nname: maker\ndescription: Runs the fixture command.\n---\n\nFollow the prompt exactly. Do not change configuration, request broader permissions or improvise a fallback.\n');
+  put(repository, '.gitignore', '.c1793-mark.json\n');
+  put(repository, '.c1793-mark.cjs', [
+    '// ABOUTME: Records the RIGGER_DISPATCH the agent\'s command sees, independently of the agent reply.',
+    "const { writeFileSync } = require('node:fs');",
+    'const seen = { variable: process.env.RIGGER_DISPATCH ?? null, pid: process.pid };',
+    "writeFileSync('.c1793-mark.json', JSON.stringify(seen));",
+    'console.log(JSON.stringify(seen));',
+    '',
+  ].join('\n'));
+  repositoryAt(repository);
+  gitIn(repository, 'add', '-A');
+  gitIn(repository, 'commit', '-qm', 'consumer fixture');
+  const directory = worktreeAt(repository, join(base, 'rigger-1793'), 'rigger-1793');
+  const state = join(base, 'state');
+  const sink = openSink({ directory: state, run: 'r-mark-live', now: Date.now });
+  const id = `d-${randomUUID()}`;
+  const home = join(base, 'claude-home');
+  mkdirSync(home);
+  const inherited = process.env.PATH;
+  process.env.PATH = pastRefusing();
+  t.after(() => { process.env.PATH = inherited; });
+  const handed = await roleDispatch({ answer: { role: 'maker', provider, agent: '.claude/agents/maker.md', tier: 'standard', instruction: 'Run exactly this shell command once: node .c1793-mark.cjs\nReport its output. Run no other command.\n', evidence: '', timeout: MAKER_SESSION },
+    cwd: directory, directory, repository, scratch: join(base, 'scratch', 'rigger-1793'), maker: true, reach: [],
+    env: { ...process.env, PATH: pastRefusing(), CLAUDE_CONFIG_DIR: home }, sink, id, card: 1793 });
+  const result = await dispatch({ id, card: 1793, directory: state, sink, ...handed });
+  t.diagnostic(`mark ${provider} exit ${result.exit}; stdout:\n${result.stdout.toString('utf8')}\nstderr:\n${result.stderr.toString('utf8')}`);
+  const recorded = join(directory, '.c1793-mark.json');
+  return { id, result, seen: existsSync(recorded) ? JSON.parse(readFileSync(recorded, 'utf8')) : undefined };
+}

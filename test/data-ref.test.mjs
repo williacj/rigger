@@ -13,6 +13,7 @@ import { EVENT_REFUSED, NOT_STARTED } from '../src/substrate/process.mjs';
 import { bareCloneInto, cloneInto, clonedFromOrigin, gitIn } from './git-repository.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 import { manualClock } from './clock-report-world.mjs';
+import { keeping } from './provider-codex-fixtures.mjs';
 
 const DATA_REF = 'refs/rigger/events';
 
@@ -24,12 +25,6 @@ const subcommandIn = (args) => (args[0] === '-c' ? args[2] : args[0]);
 
 /** The `git` subcommand of a recorded `call`. */
 const subcommandOf = (call) => subcommandIn(call.args);
-
-/** Every event an emitter was handed, in order, each as its name and its fields. */
-function recorder() {
-  const events = [];
-  return { events, emit: (event, fields) => events.push({ event, ...fields }) };
-}
 
 /**
  * A spawn with `runCommand`'s contract, one argument object in and `{ exit, timedOut, stdout,
@@ -96,7 +91,7 @@ const keysOf = (answer) => Object.keys(answer).sort();
  */
 async function pushed(w, stream, { before, environment = process.env, repository = w.repository, pushedTo = 'origin', ...options } = {}) {
   const calls = [];
-  const emitter = recorder();
+  const emitter = keeping();
   const refs = gitIn(repository, 'for-each-ref');
   const config = readFileSync(join(repository, '.git', 'config'));
   const answer = await pushStream({ repository, stream, emitter, spawn: realGit(calls, before), now: STILL, environment, ...options });
@@ -363,7 +358,7 @@ function scripted(calls, clock, steps = {}, cost = () => 1) {
 async function controlled(t, { steps, cost, stream = STREAM, ...options } = {}) {
   const calls = [];
   const clock = { now: 1_000 };
-  const emitter = recorder();
+  const emitter = keeping();
   const answer = await pushStream({ repository: '/nowhere', stream, emitter, spawn: scripted(calls, clock, steps, cost), now: () => clock.now, ...options });
   assert.deepEqual(emitter.events.filter(({ event }) => event === 'call.end'), []);
   assertFields(answer, calls);
@@ -447,7 +442,7 @@ test('P14: where the process adapter rejects a push\'s git call with EVENT_REFUS
   ]) {
     const calls = [];
     const clock = { now: 0 };
-    const emitter = recorder();
+    const emitter = keeping();
     const spawn = scripted(calls, clock, { [step]: () => { throw refusal; } });
     await assert.rejects(pushStream({ repository: '/nowhere', stream: STREAM, emitter, spawn, now: () => clock.now }), (failure) => failure === refusal, step);
     assert.deepEqual(subcommandsOf(calls), ran, step);
@@ -585,7 +580,7 @@ test('I2: where another writer\'s push lands after the push side\'s git ls-remot
 test('I3: where a push\'s git push succeeded and the push side then ended before answering, a later push answers pushed with parent naming the earlier push\'s commit', async (t) => {
   const w = world(t);
   const calls = [];
-  await assert.rejects(pushStream({ repository: w.repository, stream: STREAM, emitter: recorder(), spawn: endingAt(realGit(calls), (args, result) => subcommandIn(args) === 'push' && result !== undefined), now: STILL }), { code: EVENT_REFUSED });
+  await assert.rejects(pushStream({ repository: w.repository, stream: STREAM, emitter: keeping(), spawn: endingAt(realGit(calls), (args, result) => subcommandIn(args) === 'push' && result !== undefined), now: STILL }), { code: EVENT_REFUSED });
   const earlier = calls.find((call) => subcommandOf(call) === 'push').args.at(-1).split(':')[0];
   assert.equal(tipOf(w.origin), earlier);
   const { answer } = await pushed(w, Buffer.concat([STREAM, STREAM]));
@@ -597,7 +592,7 @@ test('I4: where a push wrote its objects and ended before its git push, a later 
   const w = world(t);
   const tip = (await pushed(w, STREAM)).answer.commit;
   const calls = [];
-  await assert.rejects(pushStream({ repository: w.repository, stream: Buffer.concat([STREAM, STREAM]), emitter: recorder(), spawn: endingAt(realGit(calls), (args, result) => subcommandIn(args) === 'push' && result === undefined), now: STILL }), { code: EVENT_REFUSED });
+  await assert.rejects(pushStream({ repository: w.repository, stream: Buffer.concat([STREAM, STREAM]), emitter: keeping(), spawn: endingAt(realGit(calls), (args, result) => subcommandIn(args) === 'push' && result === undefined), now: STILL }), { code: EVENT_REFUSED });
   const left = calls.find((call) => subcommandOf(call) === 'commit-tree').result.stdout.toString().trim();
   assert.equal(gitIn(w.repository, 'cat-file', '-t', left).trim(), 'commit', 'the ended push left no commit in the local store, so this proves nothing');
   const { answer } = await pushed(w, Buffer.concat([STREAM, STREAM, STREAM]));
@@ -819,4 +814,47 @@ test('P33: step 2 refuses a configured push remote or a config read failure, and
     else assert.equal(answer.reason, reply.stderr.trim());
     assert.equal(calls.length, 2, 'a refused step 2 started a later git call');
   }
+});
+
+/** A push address with user information, and what the engine writes of it. */
+const ADDRESS = 'https://user:pass@host.invalid/o/r.git';
+const WRITTEN = 'https://<userinfo>@host.invalid/o/r.git';
+
+// proves R-SAFE-1
+test('where a push\'s reason names an address or quotes git, it holds <userinfo> in place of the address\'s user information', async (t) => {
+  const remote = () => ({ stdout: `${ADDRESS}\n` });
+  // A hook's own words, as git 2.54.0 printed them against a local bare origin whose pre-receive
+  // hook declined the push in these words.
+  const declined = { exit: 1, stderr: `remote: declined ${ADDRESS}        \nerror: failed to push some refs to 'origin'\n`,
+    stdout: `To origin\n!\t${COMMIT}:${DATA_REF}\t[remote rejected] (pre-receive hook declined)\nDone\n` };
+  // The server's explanation after git's `fatal: remote error: `, as gitprotocol-pack(5) gives an ERR line.
+  const failing = () => ({ exit: 128, stderr: `fatal: remote error: no access to ${ADDRESS}\n` });
+  for (const [what, steps, outcome, ...named] of [
+    ['more than one push URL', { remote: () => ({ stdout: `${ADDRESS}\nhttps://c:d@two.invalid/r\n` }) }, 'failed', WRITTEN, 'https://<userinfo>@two.invalid/r'],
+    ['another ref at the address', { remote, 'ls-remote': () => ({ stdout: `${TIP}\trefs/heads/${DATA_REF}\n` }) }, 'failed', WRITTEN, `refs/heads/${DATA_REF}`],
+    ['a git step that exits non-zero', { remote, 'ls-remote': failing }, 'failed', `no access to ${WRITTEN}`],
+    ['a refused push', { remote, push: () => declined }, 'refused', `declined ${WRITTEN}`],
+    ['a git call that throws', { remote, 'ls-remote': () => { throw Object.assign(new Error(`could not start git for ${ADDRESS}`), { code: NOT_STARTED }); } }, 'failed', `for ${WRITTEN}`],
+  ]) {
+    const { answer } = await controlled(t, { steps });
+    assert.equal(answer.outcome, outcome, what);
+    for (const each of named) assert.ok(answer.reason.includes(each), `${what}: ${answer.reason}`);
+    assert.ok(!answer.reason.includes('user:pass') && !answer.reason.includes('c:d'), `${what}: ${answer.reason}`);
+  }
+});
+
+// proves R-SAFE-1
+test('the push hands git its address as origin gave it, user information included, in its ls-remote, fetch and push calls', async (t) => {
+  let fetched = false;
+  const { answer, calls } = await controlled(t, { steps: {
+    remote: () => ({ stdout: `${ADDRESS}\n` }),
+    'commit-tree': (args) => (args.includes('-p') && !fetched ? LACKING['commit-tree'](args) : { stdout: `${COMMIT}\n` }),
+    fetch: () => { fetched = true; return {}; },
+  } });
+  assert.equal(answer.outcome, 'pushed', answer.reason);
+  assert.deepEqual(calls.filter((call) => ['ls-remote', 'fetch', 'push'].includes(subcommandOf(call))).map((call) => [subcommandOf(call), call.args.find((arg) => arg.endsWith(ADDRESS))]), [
+    ['ls-remote', ADDRESS],
+    ['fetch', ADDRESS],
+    ['push', `remote.rigger-data-push.url=${ADDRESS}`],
+  ]);
 });

@@ -29,7 +29,7 @@ test('the launchd exit bound is EXIT_BOUND for every Table B panel and concurren
   ];
   for (const [given, expected] of cases) assert.equal(config.launchdExitTimeout(given), expected, JSON.stringify(given));
   const loop = readFileSync(new URL('../src/scheduling/loop.mjs', import.meta.url), 'utf8');
-  assert.match(loop, /import \{ DEFAULT_CONCURRENCY \} from '\.\.\/config\/validate\.mjs'/);
+  assert.match(loop, /import \{[^}]*\bDEFAULT_CONCURRENCY\b[^}]*\} from '\.\.\/config\/validate\.mjs'/);
   assert.doesNotMatch(loop, /const DEFAULT_CONCURRENCY\s*=/);
 });
 
@@ -115,6 +115,16 @@ test('L0 refuses missing duplicate nested or malformed program and exit timeout 
     await assert.rejects(loadedJob('com.williacj.rigger', { uid: 501, run: async () => printed(text) }),
       /cannot read.*program.*exit timeout/, JSON.stringify(text));
   }
+});
+
+// Card #2135 did not measure whether `launchctl print` prints either character as itself; this is its
+// answer if it does.
+test('L0 reads whole a program whose path holds a Unicode line or paragraph separator', async (t) => {
+  for (const [label, mark] of [['U+2028', '\u2028'], ['U+2029', '\u2029']]) await t.test(`S9 ${label}`, async () => {
+    const text = JOB.replace('/installed/rigger', `/a${mark}b/rigger`);
+    const { program } = await loadedJob('com.williacj.rigger', { uid: 501, run: async () => printed(text) });
+    assert.equal(program, `/a${mark}b/rigger`);
+  });
 });
 
 test('doctor reports every unread launchd cause as not asked and fails its exit', async () => {
@@ -320,7 +330,10 @@ test('every program or config refusal leaves the target and package bytes names 
     const program = cause === 'missing' ? join(root, 'absent') : cause === 'directory' ? dirname(file) : file;
     if (cause === 'manifest') writeFileSync(join(root, 'package.json'), '{"name":"other"}');
     if (cause === 'config') unlinkSync(join(target, 'rigger.config.mjs'));
-    for (const path of [...entries(target), ...entries(root)]) utimesSync(path, 0, 0);
+    // An hour back lets any write move a time, and stays inside the three days after which macOS's
+    // dirhelper sweeps /var/folders/, the default TMPDIR (cards #1845 and #2024).
+    const pinned = Math.floor(Date.now() / 1000) - 3600;
+    for (const path of [...entries(target), ...entries(root)]) utimesSync(path, pinned, pinned);
     const before = [stamp(target), stamp(root)];
     const ran = await doctor({ ...options, readLaunchdJob: async () => ({ program, exitTimeout: cause === 'timeout' ? 5 : 180 }) });
     assert.equal(ran.code, 1, `${cause}: ${ran.text}`);

@@ -1,0 +1,1258 @@
+ABOUTME: Published command record for spike #1642: each recorded command in order with its UTC time and output, the text
+of every source file the spike ran, the owner-reported entries, and the other commands named by class.
+
+# Spike #1642 command record
+
+This file copies the archive's record, `~/rigger-spike-archive/1642/record.md` on the laptop. Three things differ from what
+was captured:
+
+- **E1's output** is held in the archive only.
+- **E2's two tool locations** were replaced by a placeholder after capture, under the owner's ruling. The note after E21
+  gives the time and the ruling.
+- **The two commands run outside the recorder that wrote to GitHub** stand in order before E21, with their directories as
+  placeholders. Their times are the forge's, since their own start times were not captured.
+
+Each `E<n>` entry was written by `rec.sh` as the command ran. It gives the command's UTC start time, its exact text, its
+exit status and end time, and its output. Each entry headed "Owner-reported" or "Note" was appended by hand at the UTC
+time its heading gives. An owner-reported entry is the owner's report as the coordinator relayed it.
+
+The text of every file the spike ran, `rec.sh`, `start.sh`, `ctl.sh`, `stop.sh`, `listener.mjs` and `filtercheck.mjs`,
+is in **E4**, with its SHA-256. The last entry shows each file's SHA-256 again.
+
+The listener filters every response inside its own process before logging or printing it: secret fields become
+`<removed>`, and each `owner`, `account` or `suspended_by` object keeps its field names and its `type`, keeps `login` only
+where it is `williacj`, and has every other value replaced by `<removed>`.
+
+The push of the head that carries this copy comes after the copy is written, so it is not here. The forge's activity
+record holds it.
+
+## The record
+
+### E1, 2026-12-13T22:21:26Z
+
+Read the laptop's application firewall state, read-only (private item)
+
+```sh
+/usr/libexec/ApplicationFirewall/socketfilterfw --getglobalstate
+```
+
+exit 0, ended 2026-12-13T22:21:26Z
+
+Output: a private item, held in the archive only.
+
+### E2, 2026-12-13T22:21:26Z
+
+Versions: macOS, architecture, Node, gh
+
+```sh
+sw_vers; uname -m; node --version; gh --version | head -1; which node gh
+```
+
+exit 0, ended 2026-12-13T22:21:26Z
+
+```text
+ProductName:		macOS
+ProductVersion:		27.2.1
+BuildVersion:		26B131
+arm64
+v26.13.0
+gh version 2.105.0 (2026-11-17)
+<private: tool location>
+<private: tool location>
+```
+
+### E3, 2026-12-13T22:21:26Z
+
+gh identity: the login only
+
+```sh
+gh api user --jq .login
+```
+
+exit 0, ended 2026-12-13T22:21:27Z
+
+```text
+williacj
+```
+
+### E4, 2026-12-13T22:21:36Z
+
+Source text of every spike file as it will run (rec.sh, start.sh, ctl.sh, stop.sh, listener.mjs, filtercheck.mjs), with SHA-256
+
+```sh
+for f in rec.sh start.sh ctl.sh stop.sh listener.mjs filtercheck.mjs; do echo "==== $f"; shasum -a 256 "$f"; cat "$f"; done
+```
+
+exit 0, ended 2026-12-13T22:21:36Z
+
+```text
+==== rec.sh
+07a79e4097a5fc4a9aae8437abcce6d5ecb49691dca16bb869b339d6f19a2b0d  rec.sh
+#!/bin/bash
+# ABOUTME: Spike #1642 command recorder: runs one command read from stdin in the spike directory and appends it,
+# its UTC start time, exit and output to the owner-only archive record; --private keeps the output out of it.
+set -u
+A="$HOME/rigger-spike-archive/1642"
+HERE="$(cd "$(dirname "$0")" && pwd)"
+umask 077
+mkdir -p "$A/private"
+chmod 700 "$A" "$A/private"
+private=0
+if [ "${1:-}" = "--private" ]; then private=1; shift; fi
+label="${1:?label}"
+cmd="$(cat)"
+n=$(( $(cat "$A/.seq" 2>/dev/null || echo 0) + 1 ))
+echo "$n" > "$A/.seq"
+start="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+out="$A/private/E$n.out"
+( cd "$HERE" && /bin/bash -c "$cmd" ) >"$out" 2>&1
+code=$?
+end="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+{
+  printf '\n### E%s, %s\n\n%s\n\n```sh\n%s\n```\n\nexit %s, ended %s\n\n' "$n" "$start" "$label" "$cmd" "$code" "$end"
+  if [ "$private" = 1 ]; then
+    printf 'Output: a private item, held in the archive only.\n'
+  else
+    printf '```text\n'; cat "$out"; printf '```\n'
+  fi
+} >> "$A/record.md"
+echo "E$n $start exit $code"
+if [ "$private" = 1 ]; then echo "(output private, archive only)"; else cat "$out"; rm -f "$out"; fi
+==== start.sh
+04d70241a2f7bd10c12ef7f64ab7f2fc5799bee08f4bff13732e1a0cb6e48635  start.sh
+#!/bin/bash
+# ABOUTME: Spike #1642: starts the listener detached and records its pid and UTC start time in the archive,
+# so it can be ended by recorded pid only.
+set -eu
+A="$HOME/rigger-spike-archive/1642"
+HERE="$(cd "$(dirname "$0")" && pwd)"
+umask 077
+nohup /opt/homebrew/bin/node "$HERE/listener.mjs" >>"$A/listener.out" 2>&1 </dev/null &
+pid=$!
+disown "$pid" 2>/dev/null || true
+for _ in $(seq 50); do [ -S "$HERE/ctl.sock" ] && break; /bin/sleep 0.1; done
+echo "pid=$pid recorded=$(date -u +%Y-%m-%dT%H:%M:%SZ)" | tee -a "$A/pids.txt"
+grep '"event":"started"' "$A/listener.log" | tail -1 | grep -o '"at":"[^"]*","event":"started","pid":[0-9]*'
+[ -S "$HERE/ctl.sock" ] && echo "control socket up" || { echo "control socket missing"; tail -3 "$A/listener.out"; exit 1; }
+==== ctl.sh
+88deb333a062e886a7f9aaa0683dd9e67a93763f7f2941baffaa68abf7033460  ctl.sh
+#!/bin/bash
+# ABOUTME: Spike #1642: sends one request to the listener's control socket and prints its filtered answer.
+HERE="$(cd "$(dirname "$0")" && pwd)"
+curl -sS --unix-socket "$HERE/ctl.sock" "http://ctl/$1"
+==== stop.sh
+5aaa55b6c1f689b573567e8a0e08a70e8982235d054854d58f8825ec0798134d  stop.sh
+#!/bin/bash
+# ABOUTME: Spike #1642: ends the listener by the pid start.sh recorded, only if that pid still runs the spike's
+# listener, and records the exit.
+set -u
+A="$HOME/rigger-spike-archive/1642"
+pid="$(grep 'recorded=' "$A/pids.txt" | tail -1 | sed -E 's/^pid=([0-9]+) .*/\1/')"
+cmd="$(ps -o command= -p "$pid" 2>/dev/null || true)"
+case "$cmd" in
+  *1642-spike-engineer/listener.mjs*) kill -TERM "$pid"; for _ in $(seq 50); do kill -0 "$pid" 2>/dev/null || break; /bin/sleep 0.1; done
+    if kill -0 "$pid" 2>/dev/null; then echo "pid=$pid still running"; else echo "pid=$pid exited at $(date -u +%Y-%m-%dT%H:%M:%SZ)" | tee -a "$A/pids.txt"; fi ;;
+  *) echo "pid=$pid is not the spike listener (already gone); nothing ended" | tee -a "$A/pids.txt" ;;
+esac
+==== listener.mjs
+35de1469ba0df2145263a07488bd82611c73f029b9a08c340d0550337773c79e  listener.mjs
+// ABOUTME: Spike #1642 throwaway listener: serves the U1 manifest form, receives the manifest redirect on
+// 127.0.0.1, holds the code and the App's credentials only in memory, and runs the exchange and the App's own reads.
+import http from 'node:http';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const ARCHIVE = path.join(process.env.HOME, 'rigger-spike-archive', '1642');
+const HERE = path.dirname(new URL(import.meta.url).pathname);
+const CTL = path.join(HERE, 'ctl.sock');
+const LOG = path.join(ARCHIVE, 'listener.log');
+const OWNER = 'williacj';
+const SCRATCH = 'rigger-1642-scratch';
+const REPO_URL = 'https://github.com/williacj/rigger';
+const FORM_PORT = 47640;
+const CALLBACK_PORT = 47641;
+const HOST = '127.0.0.1';
+const SECRET_FIELDS = ['pem', 'client_secret', 'webhook_secret', 'client_id', 'token'];
+const ACCOUNT_FIELDS = ['owner', 'account', 'suspended_by'];
+
+// The one App the spike creates, cell U1.
+const apps = { u1: { seq: 1 } };
+for (const [cell, a] of Object.entries(apps)) {
+  a.name = `rigger-1642-spike-${a.seq}`;
+  a.state = crypto.randomBytes(16).toString('hex');
+  a.arrivals = []; // { at, code }; the code never leaves this process
+  a.exchanges = [];
+}
+
+const secrets = new Set();
+function scrub(s) {
+  let out = String(s);
+  for (const v of secrets) if (v) out = out.split(v).join('<removed>');
+  return out;
+}
+function log(event, fields = {}) {
+  const line = scrub(JSON.stringify({ at: new Date().toISOString(), event, ...fields }));
+  fs.appendFileSync(LOG, line + '\n', { mode: 0o600 });
+  process.stdout.write(line + '\n');
+}
+
+const redirectFor = (cell) => `http://${HOST}:${CALLBACK_PORT}/${cell}`;
+function manifest(cell) {
+  return {
+    name: apps[cell].name,
+    url: REPO_URL,
+    hook_attributes: { url: 'https://rigger-1642.invalid/hook', active: false },
+    redirect_url: redirectFor(cell),
+    public: false,
+    default_permissions: { statuses: 'write', metadata: 'read' },
+  };
+}
+const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+
+function formPage() {
+  const rows = Object.keys(apps).map((cell) => {
+    const m = JSON.stringify(manifest(cell));
+    return `<form method="post" action="https://github.com/settings/apps/new?state=${apps[cell].state}">
+<input type="hidden" name="manifest" value="${esc(m)}">
+<p><button type="submit" style="font-size:1.2em">${cell.toUpperCase()}: create ${apps[cell].name}</button>
+<code>redirect_url ${esc(redirectFor(cell))}</code></p></form>`;
+  });
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Spike 1642 manifest form</title></head>
+<body><h1>Spike 1642 manifest form</h1><p>Click only the button the click list names.</p>${rows.join('\n')}</body></html>`;
+}
+
+function handleCallback(cell, req, res, url) {
+  const a = apps[cell];
+  const code = url.searchParams.get('code');
+  const state = url.searchParams.get('state');
+  if (code) secrets.add(code);
+  const at = Date.now();
+  if (code) a.arrivals.push({ at, code });
+  log('callback', {
+    cell,
+    app: a.name,
+    path: url.pathname,
+    params: [...url.searchParams.keys()],
+    code_present: Boolean(code),
+    state_matches_sent: state === a.state,
+    local_address: req.socket.localAddress,
+    local_port: req.socket.localPort,
+    remote_address: req.socket.remoteAddress,
+    user_agent: req.headers['user-agent'],
+  });
+  res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+  res.end(`<!DOCTYPE html><html><body><h1>Spike 1642: ${cell.toUpperCase()} arrived</h1>
+<p>Arrived ${new Date(at).toISOString()}. Wait for the next step.</p></body></html>`);
+}
+
+function callbackHandler(req, res) {
+  const url = new URL(req.url, 'http://x');
+  const cell = url.pathname.replace(/^\//, '').replace(/\/$/, '');
+  if (req.method === 'GET' && apps[cell]) return handleCallback(cell, req, res, url);
+  log('other_request', { method: req.method, path: url.pathname, params: [...url.searchParams.keys()] });
+  res.writeHead(404); res.end();
+}
+
+// An owner or account object keeps its field names; its type stays, its login stays only where it is the
+// owner's, and every other value becomes <removed>.
+function filterAccount(v) {
+  if (v === null || v === undefined) return v;
+  if (typeof v !== 'object' || Array.isArray(v)) return { not_an_object: typeof v, value: '<removed>' };
+  const out = {};
+  for (const k of Object.keys(v)) {
+    if (k === 'type') out[k] = v[k];
+    else if (k === 'login' && v[k] === OWNER) out[k] = v[k];
+    else out[k] = '<removed>';
+  }
+  return out;
+}
+function filter(body) {
+  if (Array.isArray(body)) return body.map(filter);
+  if (body && typeof body === 'object') {
+    const out = {};
+    for (const [k, v] of Object.entries(body)) {
+      if (SECRET_FIELDS.includes(k)) out[k] = v === null ? null : '<removed>';
+      else if (ACCOUNT_FIELDS.includes(k)) out[k] = filterAccount(v);
+      else if (k === 'target_id') out[k] = '<removed>';
+      else out[k] = filter(v);
+    }
+    return out;
+  }
+  if (typeof body === 'string' && body.includes('-----BEGIN')) return '<removed>';
+  return body;
+}
+function parse(text) {
+  try { return JSON.parse(text); } catch { return { unparsed_length: text.length }; }
+}
+
+async function exchange(cell) {
+  const a = apps[cell];
+  const arrival = a.arrivals[a.arrivals.length - 1];
+  if (!arrival) return { error: `no code held for ${cell}` };
+  const started = new Date().toISOString();
+  const r = await fetch(`https://api.github.com/app-manifests/${arrival.code}/conversions`, {
+    method: 'POST',
+    headers: { accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28', 'user-agent': 'rigger-spike-1642' },
+  });
+  const body = parse(await r.text());
+  for (const k of ['pem', 'client_secret', 'webhook_secret', 'client_id']) if (body && typeof body[k] === 'string') secrets.add(body[k]);
+  if (body && body.pem) { a.pem = body.pem; a.id = body.id; a.slug = body.slug; }
+  const result = {
+    cell, app: a.name, method: 'POST', path: '/app-manifests/<code>/conversions', started,
+    code_arrived: new Date(arrival.at).toISOString(), code_age_seconds: Math.round((Date.now() - arrival.at) / 1000),
+    status: r.status, owner_present: Boolean(body) && Object.hasOwn(body, 'owner'),
+    owner_kind: body && Object.hasOwn(body, 'owner') ? (body.owner === null ? 'null' : Array.isArray(body.owner) ? 'array' : typeof body.owner) : 'absent',
+    body: filter(body),
+  };
+  a.exchanges.push({ started, status: r.status });
+  log('exchange', result);
+  return result;
+}
+
+function jwt(a) {
+  const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
+  const now = Math.floor(Date.now() / 1000);
+  const claims = { iat: now - 60, exp: now + 540, iss: String(a.id) };
+  const unsigned = `${b64({ alg: 'RS256', typ: 'JWT' })}.${b64(claims)}`;
+  const sig = crypto.sign('RSA-SHA256', Buffer.from(unsigned), a.pem).toString('base64url');
+  const t = `${unsigned}.${sig}`;
+  secrets.add(t);
+  return { token: t, iat: new Date(claims.iat * 1000).toISOString(), exp: new Date(claims.exp * 1000).toISOString() };
+}
+async function appRead(cell, apiPath) {
+  const a = apps[cell];
+  if (!a.pem) return { error: `no private key held for ${cell}` };
+  const cred = jwt(a);
+  const at = new Date().toISOString();
+  const r = await fetch(`https://api.github.com${apiPath}`, {
+    method: 'GET',
+    headers: { authorization: `Bearer ${cred.token}`, accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28', 'user-agent': 'rigger-spike-1642' },
+  });
+  const body = parse(await r.text());
+  const result = {
+    cell, app: a.name, at, method: 'GET', path: apiPath,
+    credential: { kind: 'App JWT, RS256', iss: a.id, iat: cred.iat, exp: cred.exp },
+    status: r.status, body: filter(body),
+  };
+  log('app_read', result);
+  return result;
+}
+
+function status() {
+  return Object.fromEntries(Object.entries(apps).map(([cell, a]) => [cell, {
+    name: a.name, redirect_url: redirectFor(cell),
+    arrivals: a.arrivals.map((x) => new Date(x.at).toISOString()),
+    exchanges: a.exchanges, key_held: Boolean(a.pem), id: a.id ?? null, slug: a.slug ?? null,
+  }]));
+}
+
+const ctl = http.createServer(async (req, res) => {
+  const url = new URL(req.url, 'http://ctl');
+  const cell = url.searchParams.get('cell');
+  let out;
+  try {
+    if (url.pathname === '/status') out = status();
+    else if (url.pathname === '/manifest' && apps[cell]) out = manifest(cell);
+    else if (url.pathname === '/exchange' && apps[cell]) out = await exchange(cell);
+    else if (url.pathname === '/app' && apps[cell]) out = await appRead(cell, '/app');
+    else if (url.pathname === '/repo-installation' && apps[cell]) out = await appRead(cell, `/repos/${OWNER}/${SCRATCH}/installation`);
+    else { res.writeHead(404); return res.end('unknown\n'); }
+  } catch (e) { out = { error: scrub(e.message) }; log('ctl_error', out); }
+  res.writeHead(200, { 'content-type': 'application/json' });
+  res.end(scrub(JSON.stringify(out, null, 2)) + '\n');
+});
+
+function listen(server, port) {
+  return new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen({ port, host: HOST }, () => resolve());
+  });
+}
+
+async function main() {
+  fs.mkdirSync(ARCHIVE, { recursive: true, mode: 0o700 });
+  try { fs.unlinkSync(CTL); } catch {}
+  const form = http.createServer((req, res) => {
+    const url = new URL(req.url, 'http://x');
+    if (req.method === 'GET' && url.pathname === '/') {
+      log('form_page', { user_agent: req.headers['user-agent'] });
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      return res.end(formPage());
+    }
+    log('other_request', { method: req.method, path: url.pathname });
+    res.writeHead(404); res.end();
+  });
+  await listen(form, FORM_PORT);
+  await listen(http.createServer(callbackHandler), CALLBACK_PORT);
+  await new Promise((resolve, reject) => { ctl.once('error', reject); ctl.listen(CTL, resolve); });
+  fs.chmodSync(CTL, 0o600);
+  log('started', {
+    pid: process.pid, node: process.version,
+    bound: [`${HOST}:${FORM_PORT} (form page)`, `${HOST}:${CALLBACK_PORT} (callback)`],
+    apps: Object.fromEntries(Object.entries(apps).map(([c, a]) => [c, { name: a.name, redirect_url: redirectFor(c) }])),
+  });
+}
+
+for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => { log('exit', { pid: process.pid, signal: sig }); try { fs.unlinkSync(CTL); } catch {} process.exit(0); });
+main().catch((e) => { log('start_failed', { error: e.message }); process.exit(1); });
+==== filtercheck.mjs
+977f164ef690bb06f5304741743ce4614def24f660e1bdb7ed4227e21ee44500  filtercheck.mjs
+// ABOUTME: Spike #1642 throwaway check: runs the listener's filter over fake bodies and prints the result.
+import fs from 'node:fs';
+const src = fs.readFileSync(new URL('./listener.mjs', import.meta.url), 'utf8');
+const part = src.slice(src.indexOf('const SECRET_FIELDS'), src.indexOf('\n', src.indexOf('const ACCOUNT_FIELDS'))) + '\n'
+  + src.slice(src.indexOf('function filterAccount'), src.indexOf('function parse'));
+const f = new Function('OWNER', part + '\nreturn filter;')('williacj');
+console.log(JSON.stringify(f({ id: 1, pem: 'FAKEPEM', client_secret: 'FAKESECRET', webhook_secret: 'FAKEHOOK', client_id: 'FAKECID',
+  owner: { login: 'williacj', id: 999, avatar_url: 'https://x/999', type: 'User', site_admin: false } })));
+console.log(JSON.stringify(f({ id: 2, target_id: 999, account: { login: 'someone-else', id: 5, type: 'Organization' }, suspended_by: null,
+  nested: [{ owner: 'a-string', key: '-----BEGIN FAKE' }] })));
+```
+
+### E5, 2026-12-13T22:21:36Z
+
+Check the listener's filter on fake bodies: secret fields, owner and account objects, target_id, a key header
+
+```sh
+node filtercheck.mjs
+```
+
+exit 0, ended 2026-12-13T22:21:36Z
+
+```text
+{"id":1,"pem":"<removed>","client_secret":"<removed>","webhook_secret":"<removed>","client_id":"<removed>","owner":{"login":"williacj","id":"<removed>","avatar_url":"<removed>","type":"User","site_admin":"<removed>"}}
+{"id":2,"target_id":"<removed>","account":{"login":"<removed>","id":"<removed>","type":"Organization"},"suspended_by":null,"nested":[{"owner":{"not_an_object":"string","value":"<removed>"},"key":"<removed>"}]}
+```
+
+### E6, 2026-12-13T22:21:41Z
+
+Dry run: start the listener, fetch the form page and its manifest, send a fake callback with code DRYRUNFAKECODE, read status, end the listener by recorded pid; check the fake code never reaches the log
+
+```sh
+./start.sh
+curl -sS http://127.0.0.1:47640/ | grep -c '<form'
+./ctl.sh 'manifest?cell=u1'
+curl -sS 'http://127.0.0.1:47641/u1?code=DRYRUNFAKECODE&state=wrong' | grep -o 'U1 arrived'
+curl -sS 'http://127.0.0.1:47641/favicon.ico' -o /dev/null -w '%{http_code}\n'
+./ctl.sh 'status'
+./ctl.sh 'app?cell=u1'
+./stop.sh
+echo "fake code occurrences in listener log and output: $(cat "$HOME/rigger-spike-archive/1642/listener.log" "$HOME/rigger-spike-archive/1642/listener.out" | grep -c DRYRUNFAKECODE)"
+echo "control socket present after stop: $([ -S ctl.sock ] && echo yes || echo no)"
+grep -E '"event":"(started|callback|exit)"' "$HOME/rigger-spike-archive/1642/listener.log"
+```
+
+exit 0, ended 2026-12-13T22:21:42Z
+
+```text
+pid=30646 recorded=2026-12-13T22:21:42Z
+"at":"2026-12-13T22:21:41.970Z","event":"started","pid":30646
+control socket up
+1
+{
+  "name": "rigger-1642-spike-1",
+  "url": "https://github.com/williacj/rigger",
+  "hook_attributes": {
+    "url": "https://rigger-1642.invalid/hook",
+    "active": false
+  },
+  "redirect_url": "http://127.0.0.1:47641/u1",
+  "public": false,
+  "default_permissions": {
+    "statuses": "write",
+    "metadata": "read"
+  }
+}
+U1 arrived
+404
+{
+  "u1": {
+    "name": "rigger-1642-spike-1",
+    "redirect_url": "http://127.0.0.1:47641/u1",
+    "arrivals": [
+      "2026-12-13T22:21:42.232Z"
+    ],
+    "exchanges": [],
+    "key_held": false,
+    "id": null,
+    "slug": null
+  }
+}
+{
+  "error": "no private key held for u1"
+}
+pid=30646 exited at 2026-12-13T22:21:42Z
+fake code occurrences in listener log and output: 0
+control socket present after stop: no
+{"at":"2026-12-13T22:21:41.970Z","event":"started","pid":30646,"node":"v26.13.0","bound":["127.0.0.1:47640 (form page)","127.0.0.1:47641 (callback)"],"apps":{"u1":{"name":"rigger-1642-spike-1","redirect_url":"http://127.0.0.1:47641/u1"}}}
+{"at":"2026-12-13T22:21:42.233Z","event":"callback","cell":"u1","app":"rigger-1642-spike-1","path":"/u1","params":["code","state"],"code_present":true,"state_matches_sent":false,"local_address":"127.0.0.1","local_port":47641,"remote_address":"127.0.0.1","user_agent":"curl/8.7.1"}
+{"at":"2026-12-13T22:21:42.484Z","event":"exit","pid":30646,"signal":"SIGTERM"}
+```
+
+### E7, 2026-12-13T22:21:45Z
+
+Read: whether the App name and the scratch repository name are free (HTTP status only)
+
+```sh
+printf 'apps/rigger-1642-spike-1: '; gh api /apps/rigger-1642-spike-1 --silent -i 2>&1 | head -1
+printf 'repos/williacj/rigger-1642-scratch: '; gh api /repos/williacj/rigger-1642-scratch --silent -i 2>&1 | head -1
+```
+
+exit 0, ended 2026-12-13T22:21:46Z
+
+```text
+apps/rigger-1642-spike-1: HTTP/2.0 404 Not Found
+repos/williacj/rigger-1642-scratch: HTTP/2.0 404 Not Found
+```
+
+### E8, 2026-12-13T22:21:49Z
+
+Post the stated-intent comment for W1 on #1642
+
+```sh
+gh issue comment 1642 --repo williacj/rigger --body "Stated intent, W1 (spike engineer): create the private scratch repository \`williacj/rigger-1642-scratch\`, by \`gh repo create williacj/rigger-1642-scratch --private\`. Nothing else is written by this step."
+```
+
+exit 0, ended 2026-12-13T22:21:50Z
+
+```text
+https://github.com/williacj/rigger/issues/1642#issuecomment-7681566866
+```
+
+### E9, 2026-12-13T22:21:54Z
+
+W1: create the private scratch repository (stated in 1642#7681566866), then read its name, visibility and id
+
+```sh
+gh repo create williacj/rigger-1642-scratch --private
+gh api /repos/williacj/rigger-1642-scratch --jq '"\(.full_name) private=\(.private) id=\(.id) created_at=\(.created_at)"'
+```
+
+exit 0, ended 2026-12-13T22:21:59Z
+
+```text
+https://github.com/williacj/rigger-1642-scratch
+williacj/rigger-1642-scratch private=true id=1495554055 created_at=2026-12-13T22:21:55Z
+```
+
+### E10, 2026-12-13T22:22:12Z
+
+Post the stated-intent comment for session 1's writes W2 to W5 on #1642, and show its text
+
+```sh
+gh issue comment 1642 --repo williacj/rigger --body-file "$HOME/rigger-spike-archive/1642/intent-session1.md"; cat "$HOME/rigger-spike-archive/1642/intent-session1.md"
+```
+
+exit 0, ended 2026-12-13T22:22:13Z
+
+```text
+https://github.com/williacj/rigger/issues/1642#issuecomment-7681572943
+Stated intent, session 1 writes (spike engineer). Each is made only at its step in the session-1 click list, and only these:
+
+- **W2** (U1): the owner confirms the manifest for the private App `rigger-1642-spike-1`, POSTed from the spike's form page at `http://127.0.0.1:47640/` to `https://github.com/settings/apps/new`, with `redirect_url` `http://127.0.0.1:47641/u1` (click-list step 2).
+- **W3** (U1): the spike's listener exchanges that App's code, `POST https://api.github.com/app-manifests/<code>/conversions`, once, after step 2.
+- **W4** (U4): the owner installs `rigger-1642-spike-1` on `williacj/rigger-1642-scratch` alone, from `https://github.com/apps/rigger-1642-spike-1/installations/new` (step 4).
+- **W5**: the owner deletes `rigger-1642-spike-1` at `https://github.com/settings/apps/rigger-1642-spike-1/advanced` (step 6).
+
+The manifest holds only `name` `rigger-1642-spike-1`, `url` `https://github.com/williacj/rigger`, `hook_attributes` `{"url": "https://rigger-1642.invalid/hook", "active": false}`, `redirect_url` `http://127.0.0.1:47641/u1`, `public` false, and `default_permissions` `statuses: write`, `metadata: read`. Every other step is a read. The scratch repository's deletion is not in this session; it gets its own stated intent if the spike makes it.
+```
+
+### E11, 2026-12-13T22:22:32Z
+
+Post the session-1 click list on #1642 (its text is the archive file clicks-session1.md, quoted in the comment)
+
+```sh
+gh issue comment 1642 --repo williacj/rigger --body-file "$HOME/rigger-spike-archive/1642/clicks-session1.md"
+```
+
+exit 0, ended 2026-12-13T22:22:33Z
+
+```text
+https://github.com/williacj/rigger/issues/1642#issuecomment-7681578164
+```
+
+### E12, 2026-12-14T19:56:27Z
+
+Start the session-1 listener (recorded pid) and check the form page serves
+
+```sh
+./start.sh
+curl -sS http://127.0.0.1:47640/ | grep -c "<form"
+```
+
+exit 0, ended 2026-12-14T19:56:27Z
+
+```text
+pid=98331 recorded=2026-12-14T19:56:27Z
+"at":"2026-12-14T19:56:27.853Z","event":"started","pid":98331
+control socket up
+1
+```
+
+### Owner-reported, recorded 2026-12-14T20:57:56Z
+
+Session 1, step 2 (relayed by the coordinator): the page read "Spike 1642: U1 arrived" / "Arrived 2026-12-14T20:57:30.385Z. Wait for the next step." No macOS prompt was reported.
+
+### E13, 2026-12-14T20:57:56Z
+
+U1 and W3 (stated in 1642#7681572943): read status, then exchange rigger-1642-spike-1's code once; response filtered inside the listener
+
+```sh
+./ctl.sh 'status'
+./ctl.sh 'exchange?cell=u1'
+```
+
+exit 0, ended 2026-12-14T20:57:57Z
+
+```text
+{
+  "u1": {
+    "name": "rigger-1642-spike-1",
+    "redirect_url": "http://127.0.0.1:47641/u1",
+    "arrivals": [
+      "2026-12-14T20:57:30.385Z"
+    ],
+    "exchanges": [],
+    "key_held": false,
+    "id": null,
+    "slug": null
+  }
+}
+{
+  "cell": "u1",
+  "app": "rigger-1642-spike-1",
+  "method": "POST",
+  "path": "/app-manifests/<code>/conversions",
+  "started": "2026-12-14T20:57:56.292Z",
+  "code_arrived": "2026-12-14T20:57:30.385Z",
+  "code_age_seconds": 27,
+  "status": 201,
+  "owner_present": true,
+  "owner_kind": "object",
+  "body": {
+    "id": 6220611,
+    "client_id": "<removed>",
+    "slug": "rigger-1642-spike-1",
+    "node_id": "A_kwDOBzomGc4AXutD",
+    "owner": {
+      "login": "williacj",
+      "id": "<removed>",
+      "node_id": "<removed>",
+      "avatar_url": "<removed>",
+      "gravatar_id": "<removed>",
+      "url": "<removed>",
+      "html_url": "<removed>",
+      "followers_url": "<removed>",
+      "following_url": "<removed>",
+      "gists_url": "<removed>",
+      "starred_url": "<removed>",
+      "subscriptions_url": "<removed>",
+      "organizations_url": "<removed>",
+      "repos_url": "<removed>",
+      "events_url": "<removed>",
+      "received_events_url": "<removed>",
+      "type": "User",
+      "user_view_type": "<removed>",
+      "site_admin": "<removed>"
+    },
+    "name": "rigger-1642-spike-1",
+    "description": null,
+    "external_url": "https://github.com/williacj/rigger",
+    "html_url": "https://github.com/apps/rigger-1642-spike-1",
+    "created_at": "2026-12-14T20:57:56Z",
+    "updated_at": "2026-12-14T20:57:57Z",
+    "webhook_secret": "<removed>",
+    "pem": "<removed>",
+    "client_secret": "<removed>",
+    "permissions": {
+      "statuses": "write",
+      "metadata": "read"
+    },
+    "events": []
+  }
+}
+```
+
+### E14, 2026-12-14T20:57:59Z
+
+U2: the App's own read GET /app with its JWT, before any installation; filtered inside the listener
+
+```sh
+./ctl.sh 'app?cell=u1'
+```
+
+exit 0, ended 2026-12-14T20:58:00Z
+
+```text
+{
+  "cell": "u1",
+  "app": "rigger-1642-spike-1",
+  "at": "2026-12-14T20:57:59.967Z",
+  "method": "GET",
+  "path": "/app",
+  "credential": {
+    "kind": "App JWT, RS256",
+    "iss": 6220611,
+    "iat": "2026-12-14T20:56:59.000Z",
+    "exp": "2026-12-14T21:06:59.000Z"
+  },
+  "status": 200,
+  "body": {
+    "id": 6220611,
+    "client_id": "<removed>",
+    "slug": "rigger-1642-spike-1",
+    "node_id": "A_kwDOBzomGc4AXutD",
+    "owner": {
+      "login": "williacj",
+      "id": "<removed>",
+      "node_id": "<removed>",
+      "avatar_url": "<removed>",
+      "gravatar_id": "<removed>",
+      "url": "<removed>",
+      "html_url": "<removed>",
+      "followers_url": "<removed>",
+      "following_url": "<removed>",
+      "gists_url": "<removed>",
+      "starred_url": "<removed>",
+      "subscriptions_url": "<removed>",
+      "organizations_url": "<removed>",
+      "repos_url": "<removed>",
+      "events_url": "<removed>",
+      "received_events_url": "<removed>",
+      "type": "User",
+      "user_view_type": "<removed>",
+      "site_admin": "<removed>"
+    },
+    "name": "rigger-1642-spike-1",
+    "description": null,
+    "external_url": "https://github.com/williacj/rigger",
+    "html_url": "https://github.com/apps/rigger-1642-spike-1",
+    "created_at": "2026-12-14T20:57:56Z",
+    "updated_at": "2026-12-14T20:57:57Z",
+    "permissions": {
+      "metadata": "read",
+      "statuses": "write"
+    },
+    "events": [],
+    "installations_count": 0
+  }
+}
+```
+
+### E15, 2026-12-14T20:58:00Z
+
+U3: the App's own read GET /repos/williacj/rigger-1642-scratch/installation with its JWT, before any installation; filtered inside the listener
+
+```sh
+./ctl.sh 'repo-installation?cell=u1'
+```
+
+exit 0, ended 2026-12-14T20:58:00Z
+
+```text
+{
+  "cell": "u1",
+  "app": "rigger-1642-spike-1",
+  "at": "2026-12-14T20:58:00.482Z",
+  "method": "GET",
+  "path": "/repos/williacj/rigger-1642-scratch/installation",
+  "credential": {
+    "kind": "App JWT, RS256",
+    "iss": 6220611,
+    "iat": "2026-12-14T20:57:00.000Z",
+    "exp": "2026-12-14T21:07:00.000Z"
+  },
+  "status": 404,
+  "body": {
+    "message": "Not Found",
+    "documentation_url": "https://docs.github.com/rest/apps/apps#get-a-repository-installation-for-the-authenticated-app",
+    "status": "404"
+  }
+}
+```
+
+### Owner-reported, recorded 2026-12-14T21:02:16Z
+
+Session 1, step 3 (relayed by the coordinator, summarised from the owner's report; display name and avatar left out by the coordinator): the installation page's heading named "rigger-1642-spike-1" and offered "Only select repositories". The owner chose it with williacj/rigger-1642-scratch selected and clicked Install. The landing page was the user-settings installation page: banner "Okay, rigger-1642-spike-1 was updated for the @williacj account."; App heading "rigger-1642-spike-1"; line "Installed 1 minute ago · Developed by williacj · App settings · https://github.com/williacj/rigger"; "Permissions": "Read access to metadata". The repository list was not in the relayed view.
+
+### E16, 2026-12-14T21:02:16Z
+
+U4: the App's own read GET /repos/williacj/rigger-1642-scratch/installation with its JWT, after the owner's installation; the same command as U3 (E15); filtered inside the listener
+
+```sh
+./ctl.sh 'repo-installation?cell=u1'
+```
+
+exit 0, ended 2026-12-14T21:02:17Z
+
+```text
+{
+  "cell": "u1",
+  "app": "rigger-1642-spike-1",
+  "at": "2026-12-14T21:02:17.049Z",
+  "method": "GET",
+  "path": "/repos/williacj/rigger-1642-scratch/installation",
+  "credential": {
+    "kind": "App JWT, RS256",
+    "iss": 6220611,
+    "iat": "2026-12-14T21:01:17.000Z",
+    "exp": "2026-12-14T21:11:17.000Z"
+  },
+  "status": 200,
+  "body": {
+    "id": 192966737,
+    "client_id": "<removed>",
+    "account": {
+      "login": "williacj",
+      "id": "<removed>",
+      "node_id": "<removed>",
+      "avatar_url": "<removed>",
+      "gravatar_id": "<removed>",
+      "url": "<removed>",
+      "html_url": "<removed>",
+      "followers_url": "<removed>",
+      "following_url": "<removed>",
+      "gists_url": "<removed>",
+      "starred_url": "<removed>",
+      "subscriptions_url": "<removed>",
+      "organizations_url": "<removed>",
+      "repos_url": "<removed>",
+      "events_url": "<removed>",
+      "received_events_url": "<removed>",
+      "type": "User",
+      "user_view_type": "<removed>",
+      "site_admin": "<removed>"
+    },
+    "repository_selection": "selected",
+    "access_tokens_url": "https://api.github.com/app/installations/192966737/access_tokens",
+    "repositories_url": "https://api.github.com/installation/repositories",
+    "html_url": "https://github.com/settings/installations/192966737",
+    "app_id": 6220611,
+    "app_slug": "rigger-1642-spike-1",
+    "target_id": "<removed>",
+    "target_type": "User",
+    "permissions": {
+      "metadata": "read",
+      "statuses": "write"
+    },
+    "events": [],
+    "created_at": "2026-12-14T21:00:46.000Z",
+    "updated_at": "2026-12-14T21:02:17.000Z",
+    "single_file_name": null,
+    "has_multiple_single_files": false,
+    "single_file_paths": [],
+    "suspended_by": null,
+    "suspended_at": null
+  }
+}
+```
+
+### Owner-reported, recorded 2026-12-14T21:03:30Z
+
+Session 1, steps 4 to 6 (relayed by the coordinator). The owner's words, verbatim: "Settings Developer settings GitHub Apps rigger-1642-spike-1, 404". The coordinator's reading: step 4's heading or breadcrumb was "Settings / Developer settings / GitHub Apps / rigger-1642-spike-1"; the owner did step 5's deletion; step 6 gave a 404. Step 5's message from GitHub: unreported at this time; the coordinator is asking for it.
+
+### E17, 2026-12-14T21:03:30Z
+
+Gone-read: the App's own read GET /app with its JWT, after the owner's deletion; the route E14 showed returning the App while it existed
+
+```sh
+./ctl.sh 'app?cell=u1'
+```
+
+exit 0, ended 2026-12-14T21:03:30Z
+
+```text
+{
+  "cell": "u1",
+  "app": "rigger-1642-spike-1",
+  "at": "2026-12-14T21:03:30.660Z",
+  "method": "GET",
+  "path": "/app",
+  "credential": {
+    "kind": "App JWT, RS256",
+    "iss": 6220611,
+    "iat": "2026-12-14T21:02:30.000Z",
+    "exp": "2026-12-14T21:12:30.000Z"
+  },
+  "status": 404,
+  "body": {
+    "message": "Integration not found",
+    "documentation_url": "https://docs.github.com/rest",
+    "status": "404"
+  }
+}
+```
+
+### E18, 2026-12-14T21:03:38Z
+
+Stop the listener by recorded pid, then rule 3's leftover check and the key-material count over the spike directory and the archive
+
+```sh
+./stop.sh
+echo "running spike listeners: $(pgrep -f 1642-spike-engineer/listener.mjs | wc -l | tr -d ' ')"
+echo "control socket present: $([ -S ctl.sock ] && echo yes || echo no)"
+echo "recorded pids:"; cat "$HOME/rigger-spike-archive/1642/pids.txt"
+grep -E '"event":"(started|exit)"' "$HOME/rigger-spike-archive/1642/listener.log" | grep -o '"at":"[^"]*","event":"[a-z]*","pid":[0-9]*'
+A="$HOME/rigger-spike-archive/1642"
+echo "files under spike dir and archive: $(find . "$A" -type f | wc -l | tr -d ' ')"
+echo "private-key headers (-----BEGIN): $(find . "$A" -type f -exec cat {} + | grep -c -- '-----BEGIN')"
+echo "lines with -----BEGIN that are not the listener's guard or this check: $(find . "$A" -type f -exec cat {} + | grep -- '-----BEGIN' | grep -v -e "includes('-----BEGIN')" -e "FAKE" -e 'grep -c -- ' -e "grep -- '-----BEGIN'" -e "count of '-----BEGIN'" -e 'private-key headers' | wc -l | tr -d ' ')"
+echo "secret or code JSON fields not <removed> or null: $(find . "$A" -type f -exec cat {} + | grep -E -c '"(pem|client_secret|webhook_secret|client_id|token|code)" *: *"[^<]' )"
+echo "code= query values: $(find . "$A" -type f -exec cat {} + | grep -E -o 'code=[A-Za-z0-9]+' | grep -v DRYRUNFAKECODE | wc -l | tr -d ' ')"
+echo "files outside spike dir and archive named *.pem modified today under the worktree: $(find "$(git rev-parse --show-toplevel)" -name '*.pem' -newer rec.sh 2>/dev/null | wc -l | tr -d ' ')"
+```
+
+exit 0, ended 2026-12-14T21:03:38Z
+
+```text
+pid=98331 exited at 2026-12-14T21:03:38Z
+running spike listeners: 0
+control socket present: no
+recorded pids:
+pid=30646 recorded=2026-12-13T22:21:42Z
+pid=30646 exited at 2026-12-13T22:21:42Z
+pid=98331 recorded=2026-12-14T19:56:27Z
+pid=98331 exited at 2026-12-14T21:03:38Z
+"at":"2026-12-13T22:21:41.970Z","event":"started","pid":30646
+"at":"2026-12-13T22:21:42.484Z","event":"exit","pid":30646
+"at":"2026-12-14T19:56:27.853Z","event":"started","pid":98331
+"at":"2026-12-14T21:03:38.717Z","event":"exit","pid":98331
+files under spike dir and archive: 16
+private-key headers (-----BEGIN): 5
+lines with -----BEGIN that are not the listener's guard or this check: 0
+secret or code JSON fields not <removed> or null: 0
+code= query values: 0
+files outside spike dir and archive named *.pem modified today under the worktree: 0
+```
+
+### Owner-reported, recorded 2026-12-14T21:03:52Z
+
+Session 1, step 5 (relayed by the coordinator): GitHub's message after the deletion was not noted by the owner. This closes the "unreported" mark in the entry recorded 21:03:30Z.
+
+### Note, recorded 2026-12-14T21:04:03Z
+
+Coordinator rulings relayed after session 1: (1) the owner's step-3 reads were relayed as text from a screenshot the spike never received; the screenshot is held only in the coordinator session's local image cache, outside every repository and the archive, and is not posted or saved. (2) The scratch repository williacj/rigger-1642-scratch is left for the owner. (3) The coordinator posts the after-session statement on #1642.
+
+### E19, 2026-12-14T21:19:10Z
+
+Read the session-1 browser requests from the listener log: the form page, the U1 callback (code presence, state match, addresses, User-Agent), and any other request
+
+```sh
+grep "\"event\":\"\(callback\|form_page\|other_request\)\"" "$HOME/rigger-spike-archive/1642/listener.log" | grep -v "curl/"
+```
+
+exit 0, ended 2026-12-14T21:19:10Z
+
+```text
+{"at":"2026-12-13T22:21:42.254Z","event":"other_request","method":"GET","path":"/favicon.ico","params":[]}
+{"at":"2026-12-14T20:57:13.292Z","event":"form_page","user_agent":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0"}
+{"at":"2026-12-14T20:57:13.539Z","event":"other_request","method":"GET","path":"/favicon.ico"}
+{"at":"2026-12-14T20:57:30.402Z","event":"callback","cell":"u1","app":"rigger-1642-spike-1","path":"/u1","params":["code","state"],"code_present":true,"state_matches_sent":true,"local_address":"127.0.0.1","local_port":47641,"remote_address":"127.0.0.1","user_agent":"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36 Edg/158.0.0.0"}
+{"at":"2026-12-14T20:57:30.509Z","event":"other_request","method":"GET","path":"/favicon.ico","params":[]}
+```
+
+### E20, 2026-12-14T21:21:17Z
+
+Final secrets search after cleanup: key headers, secret or code JSON fields not <removed>, and code= values, over the spike directory and archive, the pull request's files and title and body draft, and #1642's body and every comment; with each spike file's SHA-256
+
+```sh
+A="$HOME/rigger-spike-archive/1642"
+W="$(git rev-parse --show-toplevel)"
+for f in rec.sh start.sh ctl.sh stop.sh listener.mjs filtercheck.mjs; do shasum -a 256 "$f"; done
+count() { printf '%s: key headers %s; secret or code fields not <removed> %s; code= values %s\n' "$1" \
+  "$(grep -E -c -- '-----BEGIN [A-Z ]*KEY-----' || true)" "$2" "$3"; }
+scan() { local t; t="$(cat)"; printf '%s: key headers %s; secret or code fields not <removed> %s; code= values %s; literal -----BEGIN %s\n' "$1" \
+  "$(printf '%s\n' "$t" | grep -E -c -- '-----BEGIN [A-Z ]*KEY-----')" \
+  "$(printf '%s\n' "$t" | grep -E -c '"(pem|client_secret|webhook_secret|client_id|token|code)" *: *"[^<]')" \
+  "$(printf '%s\n' "$t" | grep -E -o 'code=[A-Za-z0-9]+' | grep -v -c DRYRUNFAKECODE)" \
+  "$(printf '%s\n' "$t" | grep -c -- '-----BEGIN')"; }
+find . "$A" -type f -exec cat {} + | scan "spike directory and archive ($(find . "$A" -type f | wc -l | tr -d ' ') files)"
+cat "$W/docs/spikes/app-owner-and-installation-read.md" "$W/docs/spikes/app-owner-and-installation-read/command-record.txt" "$W/docs/journal/2026-12-14-2120-1642-app-owner-installation-read.md" "$W/doc-references.json" "$A/pr-draft.md" | scan "pull request files, title and body draft"
+{ gh api repos/williacj/rigger/issues/1642 --jq .body; gh api repos/williacj/rigger/issues/1642/comments --paginate --jq '.[].body'; } | scan "#1642 body and $(gh api repos/williacj/rigger/issues/1642/comments --paginate --jq 'length') comments"
+echo "running spike listeners: $(pgrep -f 1642-spike-engineer/listener.mjs | wc -l | tr -d ' ')"
+```
+
+exit 0, ended 2026-12-14T21:21:18Z
+
+```text
+07a79e4097a5fc4a9aae8437abcce6d5ecb49691dca16bb869b339d6f19a2b0d  rec.sh
+04d70241a2f7bd10c12ef7f64ab7f2fc5799bee08f4bff13732e1a0cb6e48635  start.sh
+88deb333a062e886a7f9aaa0683dd9e67a93763f7f2941baffaa68abf7033460  ctl.sh
+5aaa55b6c1f689b573567e8a0e08a70e8982235d054854d58f8825ec0798134d  stop.sh
+35de1469ba0df2145263a07488bd82611c73f029b9a08c340d0550337773c79e  listener.mjs
+977f164ef690bb06f5304741743ce4614def24f660e1bdb7ed4227e21ee44500  filtercheck.mjs
+spike directory and archive (18 files): key headers 0; secret or code fields not <removed> 0; code= values 0; literal -----BEGIN 9
+pull request files, title and body draft: key headers 0; secret or code fields not <removed> 0; code= values 0; literal -----BEGIN 8
+#1642 body and 7 comments: key headers 0; secret or code fields not <removed> 0; code= values 0; literal -----BEGIN 1
+running spike listeners: 0
+```
+
+### Run outside the recorder: the push of 78d5594a, forge time 2026-12-15T03:08:49Z
+
+```sh
+cd <home>/GitHub/rigger-worktrees/rigger-1642 && L=<scratch directory>/push-1642.log; git push origin 78d5594a945e31750a3d78d7359f348b41727c27:refs/heads/rigger-1642 > $L 2>&1; echo "push exit $?" >> $L
+```
+
+The command is copied from the session that ran it, with the two directories as placeholders. Its own start time was not
+captured. The time above is the forge's, as E21 reads it. Exit 0.
+
+### Run outside the recorder: the opening of #1742, forge time 2026-12-15T03:09:01Z
+
+```sh
+cd <home>/GitHub/rigger-worktrees/rigger-1642 && S=<scratch directory>; gh pr create --repo williacj/rigger --base main --head rigger-1642 --title "$(cat $S/1642-title.txt)" --body-file $S/1642-body.md
+```
+
+The command is copied from the session that ran it, with the two directories as placeholders. Its own start time was not
+captured. The time above is the forge's, as E21 reads it. It answered https://github.com/williacj/rigger/pull/1742.
+
+### E21, 2026-12-15T03:18:09Z
+
+Read the times the report cites: each cited comment on #1642, the push of 78d5594a, and the opening of #1742; and whether the scratch repository still exists
+
+```sh
+for id in 7529550421 7681566866 7681572943 7681578164 7713842539 7722094952; do gh api "repos/williacj/rigger/issues/comments/$id" --jq '"1642#\(.id) created_at=\(.created_at) updated_at=\(.updated_at)"'; done
+gh api 'repos/williacj/rigger/activity?ref=refs/heads/rigger-1642' --jq '.[] | "push: \(.activity_type) \(.timestamp) after=\(.after)"'
+gh api repos/williacj/rigger/pulls/1742 --jq '"pull request #\(.number) created_at=\(.created_at) head=\(.head.sha)"'
+gh api repos/williacj/rigger-1642-scratch --jq '"scratch repository: \(.full_name) exists, private=\(.private)"'
+```
+
+exit 0, ended 2026-12-15T03:18:14Z
+
+```text
+1642#7529550421 created_at=2026-12-08T20:02:56Z updated_at=2026-12-08T20:02:56Z
+1642#7681566866 created_at=2026-12-13T22:21:50Z updated_at=2026-12-13T22:21:50Z
+1642#7681572943 created_at=2026-12-13T22:22:13Z updated_at=2026-12-13T22:22:13Z
+1642#7681578164 created_at=2026-12-13T22:22:33Z updated_at=2026-12-13T22:22:33Z
+1642#7713842539 created_at=2026-12-14T21:04:26Z updated_at=2026-12-14T21:04:26Z
+1642#7722094952 created_at=2026-12-15T03:16:21Z updated_at=2026-12-15T03:16:21Z
+push: branch_creation 2026-12-15T03:08:49Z after=78d5594a945e31750a3d78d7359f348b41727c27
+pull request #1742 created_at=2026-12-15T03:09:01Z head=78d5594a945e31750a3d78d7359f348b41727c27
+hint: if you need to wait for this pull request to be reviewed, merged, or closed before continuing, use this instead of polling:
+    gh event listen --resource https://github.com/williacj/rigger/pull/1742 --event com.github.pull_request.review.submitted.v1,com.github.pull_request.state.changed.v1
+  - It prints the first event as a JSON line on stdout and exits; run it again to wait for the next one.
+  - Add `--timeout` to stop waiting after a while, for example `--timeout 30m`; it then exits with status 8.
+  - Events carry no details; read the pull request to see what changed.
+  - It misses changes made before it starts, so read the pull request once it is running.
+  - See `gh event listen --help` for other event types.
+  - Event subscriptions are in preview and may not be enabled for your account.
+scratch repository: williacj/rigger-1642-scratch exists, private=true
+```
+
+### Note, recorded 2026-12-15T03:18:37Z
+
+E2's last two output lines, the answer of `which node gh`, held where two tools are installed on the laptop. Each was
+replaced by `<private: tool location>` at this time, after capture, under the owner's ruling of 2026-12-15
+(1642#issuecomment-7722094952). E2's command and the rest of its output are as captured.
+
+### E22, 2026-12-15T03:19:19Z
+
+Secrets search after cleanup and after every other edit: key headers, and secret or code fields holding anything but the exact removal marker, over the spike directory, the archive, the final text of the pull request's files apart from this entry and its quotation in the report, and the comments on #1642 and #1742
+
+```sh
+shasum -a 256 rec.sh start.sh ctl.sh stop.sh listener.mjs filtercheck.mjs
+python3 -I - <<'PY'
+import glob, hashlib, json, os, re, subprocess
+A = os.path.expanduser('~/rigger-spike-archive/1642')
+W = subprocess.check_output(['git', 'rev-parse', '--show-toplevel'], text=True).strip()
+NAMES = 'pem|client_secret|webhook_secret|client_id|token|code'
+# A field is one of those names, quoted or bare, then a colon and a literal value.
+FIELD = re.compile(r'''(?<![\w$.-])(\\?["']?)(?:''' + NAMES + r''')\1\s*:\s*(\\?"[^"\\\n]*\\?"|'[^'\n]*'|null\b|true\b|false\b|-?\d+|[{\[])''')
+KEY = re.compile(r'-----BEGIN [A-Z ]*KEY-----')
+FAKES = {'FAKEPEM', 'FAKESECRET', 'FAKEHOOK', 'FAKECID'}
+def kind(v):
+    b = v.strip('\\"\'')
+    if b == '<removed>': return 'marker'
+    if b in FAKES: return 'filtercheck.mjs fake'
+    if re.fullmatch(r'-?\d{1,3}', b): return 'number of at most three digits'
+    if re.fullmatch(r'E[A-Z]+|ERR_[A-Z_]+', b): return 'Node error name'
+    if b in ('null', 'true', 'false', '{', '['): return 'null, boolean, object or array'
+    return 'other'
+def scan(label, texts):
+    kinds = {}; keys = lit = q = dry = 0
+    for t in texts:
+        keys += len(KEY.findall(t)); lit += t.count('-----BEGIN')
+        c = re.findall(r'[?&]code=([A-Za-z0-9]+)', t); q += len(c); dry += c.count('DRYRUNFAKECODE')
+        for m in FIELD.finditer(t): kinds[kind(m[2])] = kinds.get(kind(m[2]), 0) + 1
+    bad = sum(n for k, n in kinds.items() if k != 'marker')
+    print(f'{label}: texts {len(texts)}; key headers {keys}; fields holding the marker {kinds.pop("marker", 0)}; fields holding anything else {bad} {json.dumps(kinds, sort_keys=True)}; code= query values {q}, of them DRYRUNFAKECODE {dry}; literal -----BEGIN {lit}')
+def read(p): return open(p, errors='replace').read()
+def tree(d): return [os.path.join(r, f) for r, _, fs in os.walk(d) for f in fs]
+failed = [p for p in tree(A) if 'suite-failure' in p]
+scan('spike directory', [read(p) for p in tree('.')])
+scan('archive, apart from the two failed suite runs', [read(p) for p in tree(A) if p not in failed])
+scan('archive, the two failed suite runs', [read(p) for p in failed])
+R = W + '/docs/spikes/app-owner-and-installation-read'
+report = re.sub(r'(?s)## Secrets search\n.*?(?=## Private items\n)', '', read(R + '.md'))
+files = {'report, apart from its quotation of this search': report, 'command record, apart from this entry': read(R + '/command-record.txt'),
+  'journal entry': read(W + '/docs/journal/2026-12-14-2120-1642-app-owner-installation-read.md'), 'doc-references.json': read(W + '/doc-references.json')}
+scan("pull request's files", list(files.values()))
+for n, t in files.items(): print(f'  {hashlib.sha256(t.encode()).hexdigest()}  {n}')
+def bodies(path):
+    out = subprocess.run(['gh', 'api', path, '--paginate', '--jq', '.[] | .body // "" | @json'], capture_output=True, text=True, check=True).stdout
+    return [json.loads(l) for l in out.splitlines() if l.startswith('"')]
+r = 'repos/williacj/rigger/'
+scan('#1642 comments', bodies(r + 'issues/1642/comments'))
+scan('#1742 comments, reviews and review comments', bodies(r + 'issues/1742/comments') + bodies(r + 'pulls/1742/reviews') + bodies(r + 'pulls/1742/comments'))
+PY
+```
+
+exit 0, ended 2026-12-15T03:19:21Z
+
+```text
+07a79e4097a5fc4a9aae8437abcce6d5ecb49691dca16bb869b339d6f19a2b0d  rec.sh
+04d70241a2f7bd10c12ef7f64ab7f2fc5799bee08f4bff13732e1a0cb6e48635  start.sh
+88deb333a062e886a7f9aaa0683dd9e67a93763f7f2941baffaa68abf7033460  ctl.sh
+5aaa55b6c1f689b573567e8a0e08a70e8982235d054854d58f8825ec0798134d  stop.sh
+35de1469ba0df2145263a07488bd82611c73f029b9a08c340d0550337773c79e  listener.mjs
+977f164ef690bb06f5304741743ce4614def24f660e1bdb7ed4227e21ee44500  filtercheck.mjs
+spike directory: texts 6; key headers 0; fields holding the marker 0; fields holding anything else 4 {"filtercheck.mjs fake": 4}; code= query values 0, of them DRYRUNFAKECODE 0; literal -----BEGIN 2
+archive, apart from the two failed suite runs: texts 14; key headers 0; fields holding the marker 22; fields holding anything else 4 {"filtercheck.mjs fake": 4}; code= query values 1, of them DRYRUNFAKECODE 1; literal -----BEGIN 20
+archive, the two failed suite runs: texts 2; key headers 0; fields holding the marker 0; fields holding anything else 463 {"Node error name": 63, "null, boolean, object or array": 30, "number of at most three digits": 364, "other": 6}; code= query values 0, of them DRYRUNFAKECODE 0; literal -----BEGIN 0
+pull request's files: texts 4; key headers 0; fields holding the marker 16; fields holding anything else 4 {"filtercheck.mjs fake": 4}; code= query values 1, of them DRYRUNFAKECODE 1; literal -----BEGIN 18
+  75613bc91e2b3d8b7f350c4ed061bac405bdb3baac740d4ba9b4244c4809fbfc  report, apart from its quotation of this search
+  dd5d7c17a057467436530a671ff5cc5357e02bf37e349f85f5f6f5926419d7fa  command record, apart from this entry
+  b4c0951513922601282b912a103882e4fc78e7b1c753f49b3e06c0ecc686c3e0  journal entry
+  900b18dd162e69ab87d5d3f5129d72b4da9addbc99e7f7df31198663bc348847  doc-references.json
+#1642 comments: texts 9; key headers 0; fields holding the marker 0; fields holding anything else 0 {}; code= query values 0, of them DRYRUNFAKECODE 0; literal -----BEGIN 0
+#1742 comments, reviews and review comments: texts 1; key headers 0; fields holding the marker 0; fields holding anything else 1 {"other": 1}; code= query values 0, of them DRYRUNFAKECODE 0; literal -----BEGIN 0
+```
+
+### Note, recorded 2026-12-15T15:12:01Z
+
+Two corrections to the entries above.
+
+- **E13's `code_age_seconds`, 27,** is not the code's age when the exchange started. The listener computed it after it
+  had read the response (E4). From E13's own times, the code was 25.907 s old at the start.
+- **E22's digest of the report** was taken before the report's search section got a new heading. E22's pattern does not
+  find that heading, so applying it to the report at 31dad209 gives another digest. E23 replaces E22.
+
+The last sentence of the note after E21 was removed at this time. It named where E2's captured output is kept.
+
+### E23, 2026-12-15T15:12:13Z
+
+Secrets search on the final text: secret or code fields in any key-and-value form, and the shapes of keys, tokens and codes, over the pull request's files without this entry and the report's section on it, the comments on #1642 and #1742, the spike directory and the archive
+
+```sh
+python3 -I - <<'PY'
+import collections, hashlib, json, os, re, subprocess
+A = os.path.expanduser('~/rigger-spike-archive/1642')
+W = subprocess.check_output(['git', 'rev-parse', '--show-toplevel'], text=True).strip()
+SELF = 'E23'
+NAMES = 'pem|private_key|client_secret|webhook_secret|client_id|access_token|token|code|jwt'
+# A field is one of those names, quoted or bare, then a colon and any value: JSON, JavaScript, YAML or plain text.
+FIELD = re.compile(r'''(?<![\w$.?-])(\\?["'`]?)(''' + NAMES + r''')\1[ \t]*:(?![:/])[ \t]*("(?:[^"\\\n]|\\.)*"|\\"[^"\n]*?\\"|'[^'\n]*'|[^\s,;)}\]]+)''', re.I)
+SHAPES = {'private-key header': r'-----BEGIN [A-Z ]*KEY-----', 'JWT': r'eyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]{8,}',
+  'GitHub token': r'\b(?:gh[a-z]_\w{20,}|github_pat_\w{20,})', 'App client id': r'\bIv[0-9A-Za-z]{1,3}[.\w]{12,}',
+  'base64 run of 100 or more': r'[A-Za-z0-9+/]{100,}'}
+def commit(h): return subprocess.run(['git', 'cat-file', '-e', h], capture_output=True).returncode == 0
+def value(v):
+    b = v.strip('\\"\'`')
+    return b if len(b) <= 40 and not re.search(r'[A-Za-z0-9+/_-]{24,}', b) else f'(not printed, {len(b)} characters)'
+def scan(label, texts, show=True):
+    marker, other = 0, collections.Counter()
+    for t in texts:
+        for m in FIELD.finditer(t):
+            if m[3].strip('\\"\'`') == '<removed>': marker += 1
+            else: other[f'{m[2]}: {value(m[3])}'] += 1
+    shapes = {n: sum(len(re.findall(p, t)) for t in texts) for n, p in SHAPES.items()}
+    hexes = collections.Counter(h for t in texts for h in re.findall(r'(?<![0-9a-f])[0-9a-f]{40}(?![0-9a-f])', t))
+    unknown = sum(n for h, n in hexes.items() if not commit(h))
+    q = collections.Counter(value(c) for t in texts for c in re.findall(r'[?&]code=([^&\s\'"`]+)', t))
+    print(f'{label}: texts {len(texts)}; fields holding exactly the marker {marker}; fields holding anything else {sum(other.values())}')
+    print(f'  shapes: {json.dumps(shapes)}; 40-hex strings {sum(hexes.values())}, of them not a git object here {unknown}; code= query values {dict(q)}')
+    if show:
+        for k, n in sorted(other.items()): print(f'  {n} x {k}')
+def read(p): return open(p, errors='replace').read()
+def tree(d): return sorted(os.path.join(r, f) for r, _, fs in os.walk(d) for f in fs)
+def digest(n, t): print(f'  sha256 {hashlib.sha256(t.encode()).hexdigest()}  {n}')
+R = W + '/docs/spikes/app-owner-and-installation-read'
+files = {
+  'report, without its "Secrets search" section': re.sub(r'(?s)\n## Secrets search\n.*?(?=\n## Private items\n)', '', read(R + '.md')),
+  'command record, without this entry': re.sub(r'(?s)\n### ' + SELF + r', .*?(?=\n## Other commands, by class\n)', '', read(R + '/command-record.txt')),
+  'journal entry': read(W + '/docs/journal/2026-12-14-2120-1642-app-owner-installation-read.md'),
+  'doc-references.json': read(W + '/doc-references.json')}
+scan("pull request's files", list(files.values()))
+for n, t in files.items(): digest(n, t)
+def gh(path, q):
+    out = subprocess.run(['gh', 'api', path, '--paginate', '--jq', q], capture_output=True, text=True, check=True).stdout
+    return [json.loads(l) for l in out.splitlines() if l.startswith('"')]
+r, each = 'repos/williacj/rigger/', '.[] | .body // "" | @json'
+scan('#1642 comments', gh(r + 'issues/1642/comments', each))
+scan('#1742 comments, reviews, review comments, title and body', gh(r + 'issues/1742/comments', each) + gh(r + 'pulls/1742/reviews', each) + gh(r + 'pulls/1742/comments', each) + gh(r + 'pulls/1742', '(.title, .body) | @json'))
+scan('spike directory', [read(p) for p in tree('.')])
+suite = [p for p in tree(A) if 'suite-failure' in p]
+scan('archive, without the output of two failed test-suite runs', [read(p) for p in tree(A) if p not in suite])
+scan('archive, the output of two failed test-suite runs', [read(p) for p in suite])
+PY
+```
+
+exit 0, ended 2026-12-15T15:12:17Z
+
+```text
+pull request's files: texts 4; fields holding exactly the marker 16; fields holding anything else 5
+  shapes: {"private-key header": 0, "JWT": 0, "GitHub token": 0, "App client id": 0, "base64 run of 100 or more": 0}; 40-hex strings 3, of them not a git object here 0; code= query values {'DRYRUNFAKECODE': 1}
+  1 x client_id: FAKECID
+  1 x client_secret: FAKESECRET
+  1 x pem: FAKEPEM
+  1 x token: t
+  1 x webhook_secret: FAKEHOOK
+  sha256 acfa8f0134ad0d573bfe1e04a87984a202232b7e12f73621e8d31fa1bffce8df  report, without its "Secrets search" section
+  sha256 c42ca3e02b19591b0ae23883460b0b326a7b6c8ae9a8c37b016e31f063bd785c  command record, without this entry
+  sha256 b4c0951513922601282b912a103882e4fc78e7b1c753f49b3e06c0ecc686c3e0  journal entry
+  sha256 900b18dd162e69ab87d5d3f5129d72b4da9addbc99e7f7df31198663bc348847  doc-references.json
+#1642 comments: texts 12; fields holding exactly the marker 0; fields holding anything else 0
+  shapes: {"private-key header": 0, "JWT": 0, "GitHub token": 0, "App client id": 0, "base64 run of 100 or more": 0}; 40-hex strings 3, of them not a git object here 0; code= query values {}
+#1742 comments, reviews, review comments, title and body: texts 4; fields holding exactly the marker 1; fields holding anything else 3
+  shapes: {"private-key header": 0, "JWT": 0, "GitHub token": 0, "App client id": 0, "base64 run of 100 or more": 0}; 40-hex strings 6, of them not a git object here 0; code= query values {}
+  1 x code: <still-present>
+  1 x code: <synthetic>
+  1 x code: synthetic-value`.
+spike directory: texts 6; fields holding exactly the marker 0; fields holding anything else 5
+  shapes: {"private-key header": 0, "JWT": 0, "GitHub token": 0, "App client id": 0, "base64 run of 100 or more": 0}; 40-hex strings 0, of them not a git object here 0; code= query values {}
+  1 x client_id: FAKECID
+  1 x client_secret: FAKESECRET
+  1 x pem: FAKEPEM
+  1 x token: t
+  1 x webhook_secret: FAKEHOOK
+archive, without the output of two failed test-suite runs: texts 14; fields holding exactly the marker 22; fields holding anything else 5
+  shapes: {"private-key header": 0, "JWT": 0, "GitHub token": 0, "App client id": 0, "base64 run of 100 or more": 0}; 40-hex strings 3, of them not a git object here 0; code= query values {'DRYRUNFAKECODE': 1}
+  1 x client_id: FAKECID
+  1 x client_secret: FAKESECRET
+  1 x pem: FAKEPEM
+  1 x token: t
+  1 x webhook_secret: FAKEHOOK
+archive, the output of two failed test-suite runs: texts 2; fields holding exactly the marker 0; fields holding anything else 463
+  shapes: {"private-key header": 0, "JWT": 0, "GitHub token": 0, "App client id": 0, "base64 run of 100 or more": 5779}; 40-hex strings 597, of them not a git object here 594; code= query values {}
+  306 x code: 0
+  4 x code: 0.5
+  54 x code: 1
+  28 x code: EACCES
+  2 x code: EIO
+  5 x code: ERR_ASSERTION
+  28 x code: ETIMEDOUT
+  6 x code: LATE
+  6 x code: null
+  20 x code: {"$606":"undefined
+  4 x code: {\"$606\":\"undefined
+```
+
+## Other commands, by class
+
+The spike also ran commands of these classes, outside the recorder. The report relies on none of their output. None wrote
+to GitHub, and none started or ended a process that outlived it.
+
+- **Reading:** the card, its comments, the host guide, #1582's report, record and comments, the judge's verdict, and the
+  journal and reference files whose form this work follows.
+- **Setup:** creating the worktree and the archive, installing dependencies, setting the archive's permissions, and
+  bringing the branch up to `main` before its first commit.
+- **Editing:** writing and amending the spike's files before E4, the comment texts E10 and E11 posted, the report, the
+  journal entry, this record and the pull request's draft.
+- **Checks on the spike's own files:** a run of the filter check before E5, counts of key headers in the listener's log,
+  a count over E1's output, hash comparisons, and searches for private identifiers.
+- **Reads of the forge:** comment times and lengths, the posted pull request's text, head and files, and the branch's
+  activity.
+- **Tests:** the deterministic suite, by hand and from the commit hook, and single test files. Two runs from the commit
+  hook failed, on the form of the journal and of the report.
+- **Read-only git checks, staging, local commits and one amend** of a commit that was never pushed.
+- **Waits** on those runs.

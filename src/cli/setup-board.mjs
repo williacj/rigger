@@ -75,7 +75,7 @@ async function settingUp(opened, { target = process.cwd() } = {}) {
   const { named, refusal } = await settled('setup-board', opened, { target });
   if (refusal) return refusal;
   const { sink } = opened;
-  const { config, problem } = await consumerConfig(named);
+  const { config, problem } = await consumerConfig(named, { emitter: sink.emitter({ layer: 'L0' }) });
   if (problem) return { text: `rigger setup-board: ${problem}`, code: 1 };
   const refusals = validate(config);
   if (refusals.length > 0) return { text: `rigger setup-board: \`${named}\`'s config earns refusals, so nothing was written: ${refusals.join('; ')}`, code: 1 };

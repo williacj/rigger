@@ -18,6 +18,7 @@ import { oneOpenFromEveryLine } from './loop-world.mjs';
 import { mkdirSync } from 'node:fs';
 import { installStandInAgent } from './stub-claude.mjs';
 import { readsWith } from './loop-world.mjs';
+import { holdAgentFiles } from './loop-world.mjs';
 import { judgeDirectoryHandle } from '../src/execution/workspace.mjs';
 import { worktreeTopic } from '../src/config/validate.mjs';
 
@@ -46,9 +47,9 @@ export async function engine({ directory, repository, command, ps, workspace }) 
   mkdirSync(stand, { recursive: true });
   const agent = installStandInAgent(stand, { '*': { engineer: { exec: ['/bin/sh', command] } } });
   const handle = async (number) => {
-    if (workspace !== undefined) return { path: workspace, scratch: join(directory, 'workspaces', 'scratch', `rigger-${number}`), repository };
-    const path = join(directory, 'workspaces', `rigger-${number}`);
+    const path = workspace ?? join(directory, 'workspaces', `rigger-${number}`);
     mkdirSync(path, { recursive: true });
+    holdAgentFiles(path);
     return { path, scratch: join(directory, 'workspaces', 'scratch', `rigger-${number}`), repository };
   };
   const kill = () => killRecordedGroups({ directory: state, sink });

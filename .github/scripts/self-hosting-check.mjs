@@ -3,19 +3,20 @@
 // names, passes only with the owner's sound marker at its head. It reads through L0 alone.
 
 // It is run with one argument, the number of the pull request to rule on, and exits 0 where the
-// pull request passes, 1 where it is refused, and 2 where it read no head to post on. It prints
-// the head SHA it read and every refusal, and never posts: its workflow posts on that SHA. The
-// event reaches it through `GITHUB_REPOSITORY` alone.
+// pull request passes, 1 where it is refused, and 2 where it read no covered pull request's head to
+// post on. It prints the head SHA it read and every refusal, and never posts: its workflow posts on
+// that SHA. The gate script's `coverageOf` says which pull requests are covered. The event reaches
+// it through `GITHUB_REPOSITORY` alone.
 
 import { realpathSync } from 'node:fs';
 import { extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { defaultConfig } from '../../scripts/gate-check.mjs';
+import { coverageOf, defaultConfig } from '../../scripts/gate-check.mjs';
 import { recording } from '../../src/cli/recording.mjs';
 import { worktreeTopic } from '../../src/config/validate.mjs';
 import { cardOfBranch } from '../../src/execution/workspace.mjs';
-import { repositoryReads } from '../../src/substrate/forge/read.mjs';
+import { DIFF_TOO_LARGE, repositoryReads } from '../../src/substrate/forge/read.mjs';
 import { acceptanceItems } from '../../src/workflow/form-check.mjs';
 import { OWNER, gateAnswer } from '../../src/workflow/gate.mjs';
 import { acceptanceDigest } from '../../src/workflow/marker.mjs';
@@ -26,7 +27,7 @@ export const CONTEXT = 'self-hosting';
 /** The file whose lists the check rules by. */
 const AGENTS = 'AGENTS.md';
 
-/** The exit status of a run that read no head to rule on, so the workflow posts nothing. */
+/** The exit status of a run that read no covered head to rule on, so the workflow posts nothing. */
 const UNREAD = 2;
 
 /** What a failed read says, prefixed with what was being read. */
@@ -211,19 +212,24 @@ function touches(path, listed) {
   return other.endsWith('/') ? one.startsWith(other) || one === other.slice(0, -1) : one === other;
 }
 
+/** The entries of `listed` that any of `paths` touches, in `listed`'s order. */
+const touchedBy = (paths, listed) => listed.filter((entry) => paths.some((path) => touches(path, entry)));
+
 /** The entries of `listed` that `diff` touches, in `listed`'s order, as `{ touched }`, or `{ problem }`. */
 export function touchedIn(diff, listed) {
   const { paths, problem } = pathsIn(diff);
   if (problem) return { problem };
-  return { touched: listed.filter((entry) => paths.some((path) => touches(path, entry))) };
+  return { touched: touchedBy(paths, listed) };
 }
 
 /**
  * The check's answer for pull request `number`, read after the run starts: `{ unread }` where it
- * read no head to post on, or `{ head, said, refusals }`, the head it read, the facts it read, and
- * why it refuses, none where it passes. The lists are read from `AGENTS.md` at the default-branch
- * commit the config was read at. A pull request touching nothing listed passes whatever its card
- * says; one touching a listed path or an authored document needs the owner's sound marker.
+ * read no head to post on or the pull request is not covered, asked again once its changed paths
+ * are read, from its diff or, where the forge finds that too large, from its list of changed files; or
+ * `{ head, said, refusals }`, the head it read, the facts it read, and why it refuses, none where it
+ * passes. The lists are read from `AGENTS.md` at the default-branch commit the config was read at. A
+ * pull request touching nothing listed passes whatever its card says; one touching a listed path or an
+ * authored document needs the owner's sound marker.
  */
 async function rule({ env, reads, number }) {
   let pull;
@@ -232,13 +238,11 @@ async function rule({ env, reads, number }) {
   } catch (error) {
     return { unread: failedRead(`pull request #${number}`, error) };
   }
+  const { uncovered, problem: unanswered } = await coverageOf(reads, env.GITHUB_REPOSITORY, pull);
+  if (uncovered) return { unread: uncovered };
   const said = [`base: ${pull.base}`];
   const answer = (...refusals) => ({ head: pull.head, said, refusals });
-  if (!pull.fromRepository) {
-    return answer(pull.headRepository === null
-      ? `pull request #${number}'s head repository was deleted, so its head is not ${env.GITHUB_REPOSITORY}'s`
-      : `pull request #${number} is from ${pull.headRepository}, not ${env.GITHUB_REPOSITORY}`);
-  }
+  if (unanswered) return answer(unanswered);
   const { config, at, commit, problem } = await defaultConfig(reads, env.GITHUB_REPOSITORY);
   if (problem) return answer(problem);
   said.push(`config: the default branch, ${at}`);
@@ -252,11 +256,19 @@ async function rule({ env, reads, number }) {
   const lists = listsOf(text);
   if (lists.problem) return answer(`${lists.problem}, on the default branch, ${at}`);
   said.push(`self-hosting paths: ${lists.paths.join(', ')}`, `authored documents: ${lists.documents.join(', ')}`);
-  let diff;
+  // A diff the forge finds too large is ruled on from its list of changed files. A refused read of
+  // that list is answered only once the pull request has been read again: a head that moved, or a
+  // pull request no longer covered, decides first.
+  let diff, changed, refused;
   try {
     diff = await reads.readDiff(number);
   } catch (error) {
-    return answer(failedRead(`pull request #${number}'s diff`, error));
+    if (error.code !== DIFF_TOO_LARGE) return answer(failedRead(`pull request #${number}'s diff`, error));
+    try {
+      changed = await reads.readChangedPaths(number, pull.head);
+    } catch (failure) {
+      refused = failedRead(`pull request #${number}'s changed files`, failure);
+    }
   }
   let again;
   try {
@@ -264,10 +276,15 @@ async function rule({ env, reads, number }) {
   } catch (error) {
     return { unread: failedRead(`pull request #${number}, after its diff`, error) };
   }
+  const still = await coverageOf(reads, env.GITHUB_REPOSITORY, again);
+  if (still.uncovered) return { unread: still.uncovered };
   if (again.head !== pull.head) {
     return { unread: `pull request #${number}'s head moved from ${pull.head} to ${again.head} while its diff was read, so nothing is posted for this event; the run for the new head rules on it` };
   }
-  const { touched, problem: unreadable } = touchedIn(diff, [...lists.paths, ...lists.documents]);
+  if (still.problem) return answer(still.problem);
+  if (refused) return answer(refused);
+  const listed = [...lists.paths, ...lists.documents];
+  const { touched, problem: unreadable } = changed === undefined ? touchedIn(diff, listed) : { touched: touchedBy(changed, listed) };
   if (unreadable) return answer(unreadable);
   said.push(`touches: ${touched.length === 0 ? 'nothing listed' : touched.join(', ')}`);
   if (touched.length === 0) return answer();
@@ -310,26 +327,32 @@ async function main(argv, env) {
   return recording(async ({ sink }) => {
     // The check reads the repository the event names and no board, so its reads name none.
     const reads = repositoryReads({ repo: env.GITHUB_REPOSITORY, project: 'none' }, { emitter: sink.emitter({ layer: 'L0' }) });
-    let answered;
-    try {
-      answered = await rule({ env, reads, number });
-    } catch (error) {
-      log(`self-hosting-check: ${error.message}`);
-      return UNREAD;
-    }
-    out(`# ${CONTEXT} on pull request #${number}`);
-    out('');
-    if (answered.unread !== undefined) {
-      log(answered.unread);
-      return UNREAD;
-    }
-    out(`head: ${answered.head}`);
-    for (const line of answered.said) out(line);
-    for (const reason of answered.refusals) out(`refused: ${reason}`);
-    if (answered.refusals.length > 0) return 1;
-    out('passed');
-    return 0;
+    return checkPull({ env, reads, number, log, out });
   });
+}
+
+/** Rule on a validated pull request and emit the check's answer one line at a time. */
+export async function checkPull({ env, reads, number, log, out }) {
+  let answered;
+  try {
+    answered = await rule({ env, reads, number });
+  } catch (error) {
+    log(`self-hosting-check: ${error.message}`);
+    return UNREAD;
+  }
+  out(`# ${CONTEXT} on pull request #${number}`);
+  out('');
+  if (answered.unread !== undefined) {
+    log(answered.unread);
+    return UNREAD;
+  }
+  out(`head: ${answered.head}`);
+  for (const line of answered.said) out(line);
+  // One line each: a reason can hold a name the forge answered, whose own lines are no answer of this check.
+  for (const reason of answered.refusals) out(`refused: ${reason.replace(/[\r\n]+/g, ' ')}`);
+  if (answered.refusals.length > 0) return 1;
+  out('passed');
+  return 0;
 }
 
 // Run as a script, it rules on the pull request its argument names; imported, it runs nothing. The

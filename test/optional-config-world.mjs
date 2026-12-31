@@ -6,6 +6,7 @@ import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import { after } from 'node:test';
 import { realHost } from '../src/substrate/host.mjs';
 import { gitEnvironment } from '../src/substrate/git-environment.mjs';
 import { readEvents } from '../src/observation/sink.mjs';
@@ -21,12 +22,27 @@ import { temporaryDirectory } from './temporary-directory.mjs';
 import { COLUMNS, FIELDS, PROJECT, REPO, card } from './verb-consumer.mjs';
 import { absentConfig, minimalConfig } from './optional-config.mjs';
 
-/** A condition wait uses event-loop turns, never elapsed time or a positive timer. */
+/**
+ * A condition wait uses event-loop turns, never elapsed time or a positive timer. It rejects once
+ * the test that called it has ended, so a condition that never holds does not keep its file open,
+ * whatever clock that test has put in `performance`.
+ */
 export async function optionalUntil(condition) {
-  while (!condition()) await new Promise((done) => setImmediate(done));
+  let ended = false;
+  after(() => { ended = true; });
+  while (!condition()) {
+    if (ended) throw new Error(`the test ended before the condition ${condition} held`);
+    await new Promise((done) => setImmediate(done));
+  }
 }
 
 const gone = () => { throw Object.assign(new Error('controlled group is absent'), { code: 'ESRCH' }); };
+
+export function prepareConsumer(path, files) {
+  const consumer = repositoryAt(path, files);
+  gitIn(consumer, 'branch', '-M', 'main');
+  return consumer;
+}
 
 /**
  * Fake agent effects reuse the same logicalAgent contract as the executable stand-in.
@@ -37,18 +53,17 @@ export function optionalWorld(t, key, {
   settings = key === 'minimal' ? minimalConfig() : absentConfig(key),
   items = [card(10, 'Ready', { labels: ['type:change', 'area:probe'] })],
   plan = Object.fromEntries(items.map(({ number }) => [number, { engineer: { pr: true }, reviewer: { findings: true } }])),
-  stepExit = 0, beforeAgent = async () => {}, clock = manualClock(),
+  prepare = prepareConsumer, stepExit = 0, beforeAgent = async () => {}, clock = manualClock(),
 } = {}) {
   assert.deepEqual(validate(settings), [], key + ': the verb receives an admitted config');
   const directory = realpathSync.native(temporaryDirectory('rigger-optional-config-'));
-  const consumer = repositoryAt(join(directory, 'consumer'), {
+  const consumer = prepare(join(directory, 'consumer'), {
     'rigger.config.mjs': 'export default ' + JSON.stringify(settings) + ';\n',
     '.gitignore': '.rigger/\n',
     '.claude/agents/engineer.md': '# Engineer\nMake the widget blue.\n',
     '.claude/agents/reviewer.md': '# Reviewer\nCheck the widget.\n',
     'build/.keep': '',
   });
-  gitIn(consumer, 'branch', '-M', 'main');
   const origin = join(directory, 'origin.git');
   withOrigin(consumer, origin);
   const statePath = join(directory, 'board.json');
@@ -133,8 +148,7 @@ export function optionalWorld(t, key, {
     },
   });
   const start = (verb = once, { stopAtDrain = false } = {}) => {
-    // The verbs use L0's default host for dispatch. Retain real git while substituting
-    // the same descriptor seam failed-maker.test.mjs and maker-git.test.mjs exercise.
+    // Read the installed spawn at call time so holdingStep can intercept a later provision.
     const nativeSpawn = realHost.spawn;
     const replacement = { ...host, spawn: (command, args, options) => command === 'git'
       ? nativeSpawn(command, args, options) : host.spawn(command, args, options) };
@@ -151,7 +165,7 @@ export function optionalWorld(t, key, {
         assert.equal(command, 'gh');
         return store.answer(args, { now, cwd: consumer });
       },
-      clock: host.clock, host, stop: controller.signal, push,
+      clock: host.clock, host: { ...host, spawn: (...args) => realHost.spawn(...args) }, stop: controller.signal, push,
       write: (text) => {
         written.push(text);
         if (stopAtDrain && events().some(({ event, trigger }) => event === 'trigger' && trigger === 'drain')) controller.abort();

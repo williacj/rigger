@@ -1,16 +1,18 @@
 // ABOUTME: L1 records each dispatch around L0's process adapter, sweeps its provider folder after
 // L0 settles, and kills groups a dead engine left in its record.
 
-import { existsSync, realpathSync } from 'node:fs';
+import { existsSync, realpathSync, writeSync } from 'node:fs';
 import { isAbsolute, join, sep } from 'node:path';
 
 import { addGroup, addTracked, holdsDispatch, recordPath, partialPath, readGroups, writeGroups } from './groups.mjs';
 import { failedWriteSigns, readPartial, entrySigns, signFailure, settleGroup } from './groups.mjs';
-import { listCliFolder, sweepCliFolder } from './workspace.mjs';
+import { judgeSwept, listCliFolder, listJudgeDirectory, sweepCliFolder } from './workspace.mjs';
 import { gitEnvironment } from '../substrate/git-environment.mjs';
 import { EVENT_REFUSED, NOT_STARTED, identityOf, killRecordedGroup, runCommand } from '../substrate/process.mjs';
 import { processSigns } from '../substrate/process.mjs';
 import { startFailure } from '../substrate/process.mjs';
+import { atExit } from '../substrate/process.mjs';
+import { printable } from '../substrate/printable.mjs';
 
 /**
  * The `code` of the failure a dispatch rejects with when its command ran and the record refused
@@ -20,18 +22,27 @@ import { startFailure } from '../substrate/process.mjs';
 export const RECORD_REFUSED = 'RECORD_REFUSED';
 
 /**
- * Runs dispatch `id`'s `command` with `args` in `cwd` under exactly `env`, for at most `timeout`
- * milliseconds, and settles on L0's result for it: the exit code `exit`, whether the timeout
- * ended it, and the output as bytes, `stdout` and `stderr`. `input`, where the caller gives it, is
- * written to the command's standard input. `card` is the dispatch's card, where
- * it has one. `directory` is the state directory of the repository the dispatch serves, and `sink`
- * is L5's, through which L1 records the dispatch and L0 what it kills, under this dispatch and its
- * card. `clock` reads milliseconds for the dispatch's duration, and is the process's own unless a
- * test gives one. `host` supplies L0's operating-system answers where a test gives one; `readTimeout` bounds its reads.
+ * Runs dispatch `id`'s `command` with `args` in `cwd` under exactly `env`, but `RIGGER_DISPATCH`
+ * is set to `id` over any value `env` gives it (#1793), for at most `timeout` milliseconds, and it
+ * settles on L0's result for it: the exit code `exit`, whether the timeout ended it, and the output as
+ * bytes, `stdout` and `stderr`. `input`, where given, is written to its standard input. `card` is
+ * the dispatch's card, where it has one. `directory` is the state directory of the repository the
+ * dispatch serves, and `sink` is L5's, through which L1 records the dispatch and L0 what it kills,
+ * under this dispatch and its card. `clock` reads milliseconds for the dispatch's duration, and is
+ * the process's own unless a test gives one. `host` supplies L0's operating-system answers where a test gives one; `readTimeout` bounds its reads.
+ *
+ * `attemptId`, where the caller gives one, names the attempt at `card` the dispatch is of, and the
+ * entry records it. Before anything starts, L1 ends every group the record names for an earlier
+ * attempt at the card, one with another `attemptId` or none, as `endRecordedGroups` does, and leaves
+ * those of this attempt, such as another judge's (`R-STATE-51`). Where it cannot show one ended,
+ * the dispatch starts nothing: it rejects with `SIGN_STOPPED` where a sign stands, and otherwise
+ * with `NOT_STARTED`. `stopping`, where the caller gives one, is an `AbortSignal`. Once it is
+ * aborted, L1 ends the command's group, with what works in the dispatch's directories and what it
+ * tracked, as `endRecordedGroups` ends one, and the dispatch settles once the command has exited.
  *
  * `workspace`, where the caller gives one, is the card's workspace the dispatch runs in, and `cwd`
  * is then its working directory there. `dispatch.start` names the workspace, the command's
- * environment is `env` less every variable that redirects git (`gitEnvironment`), and a `cwd`
+ * environment is that less every variable that redirects git (`gitEnvironment`), and a `cwd`
  * whose real path lies outside the workspace starts nothing, as a command that never started
  * (the architect's ruling 1, A7 and A8, on #423). Every `dispatch.start` carries the timeout.
  *
@@ -53,6 +64,16 @@ export const RECORD_REFUSED = 'RECORD_REFUSED';
  * that listing once L0 settles. `dispatch.end` names paths or a reason in `folderLeft` only where
  * a sweep left something or could not safely run.
  *
+ * For a judge's dispatch, `roleDispatch` also hands `judge`, the judge's role, and `workspace` is
+ * then the judge's directory. L1 lists it before L0 starts the command, and once L0 settles, with a
+ * command result or without one, and before `dispatch.end`, removes the dispatch's leftovers there,
+ * asking git in `cwd`, the judge's `main`, which are checkouts (`R-WORK-67`, `judgeSwept`).
+ * `dispatch.end` names each path L1 left there in `judgeLeft`, with the card, the role and why, and
+ * the result, or the failure, carries the same `judgeLeft` for the verb to print. Where Rigger exits
+ * while the judge runs, or while L1 asks git about its leftovers, L1 removes nothing, names the
+ * judge's directory as kept in the end it records, with each of `main` and `head` the judge changed,
+ * and prints that to standard error, escaped, since no caller is left to (`keptOnExit`).
+ *
  * The order is fixed (the architect's ruling 2, §4, on #332): L1 appends `dispatch.start`; shows
  * the record writable; has L0 spawn the command, and writes the entry; L0 runs the command, kills
  * what is left of its group, and settles; L1 retains any signs or removes the sign-free entry,
@@ -71,6 +92,12 @@ export const RECORD_REFUSED = 'RECORD_REFUSED';
  * refusal of that end has no caller left to reach, so L0 writes it to standard error, on a line
  * naming the event, the dispatch and its card. A process kept running past its ending has the call
  * settle as before, and records nothing more of the dispatch.
+ *
+ * A result names the role's `provider` where it was handed one. `usageLimit`, a role's provider
+ * adapter's read of its CLI's standard output, is asked about a
+ * command that exited non-zero within its time, and about no other. Where it answers that a usage
+ * limit refused the dispatch, the result carries that answer beside the `provider`, as `usageLimit`
+ * ("Failure model", "A provider's usage limit").
  *
  * A refused start starts nothing, and the call rejects with an `EVENT_REFUSED` failure naming it.
  * Before L0's synchronous spawn, L1 reads its record and failed-write memory. A standing sign
@@ -94,7 +121,7 @@ export const RECORD_REFUSED = 'RECORD_REFUSED';
  * call rejects with a `RECORD_REFUSED` failure carrying the result, and the record's failure as
  * `recordFailure`.
  */
-export async function dispatch({ id, card, directory, sink, provider, command, args, input, cwd, workspace, scratch, env, folder, timeout, facts, digest, host, readTimeout, clock = () => performance.now() }) {
+export async function dispatch({ id, card, attemptId, stopping, directory, sink, provider, command, args, input, cwd, workspace, scratch, env, folder, judge, usageLimit, timeout, facts, digest, host, readTimeout, clock = () => performance.now() }) {
   // L3 allocates the id (the architect's ruling 1, P4 on #332), and an entry without one could
   // not be told from another dispatch's. Null and the empty string are no id either.
   if (id === undefined || id === null || id === '') throw startFailure(Object.assign(new Error(`L1 was given no dispatch id, so it did not start ${command}`), { code: NOT_STARTED }), 'dispatch-identity');
@@ -112,12 +139,31 @@ export async function dispatch({ id, card, directory, sink, provider, command, a
   let recorded;
   let attemptedEntry;
   let folderListing;
+  let judgeListing;
   let result;
   let failure;
   let containmentSigns;
   // Whether L1 has recorded the dispatch's end, or is about to in the step it is taking.
   let ended = false;
+  // Once `stopping` is aborted, L1 ends the running group as it ends a recorded one, with what works
+  // in the dispatch's directories and what it tracked, while L0 still awaits the command, which then
+  // exits killed and settles as it would on its own. A group not yet recorded is ended once it is.
+  // L1 ends it from what it holds in memory, so an unreadable record cannot keep it from the end.
+  let stopped;
+  const tracked = [];
+  // What the stop's ending left: kills the sink refused, and the signs of what outlived it; and
+  // whether L0 has settled the command, and with it contained the group itself.
+  const stopEnding = { unrecorded: [], kept: undefined, settled: false };
+  const givenUp = Promise.withResolvers();
+  const groupRecorded = Promise.withResolvers();
+  const endOwnGroup = () => {
+    stopped ??= endedOrUnread({ entry: { ...attemptedEntry, tracked }, directory, sink, host, readTimeout, ending: stopEnding, givenUp, under: named(id, card) });
+  };
+  const askedToStop = () => groupRecorded.promise.then(endOwnGroup);
   try {
+    // Before the first process of an attempt at a card starts, what an earlier attempt at it left
+    // has ended, or L1 has recorded what it could not end (`R-STATE-51`).
+    if (attemptId !== undefined) await earlierAttemptsEnded({ id, card, attemptId, directory, sink, host, readTimeout });
     // The record is shown writable before anything starts, by writing it back as it stands, so a
     // dispatch whose group could not be recorded runs no command.
     const entries = startingGroups(directory, { host, readTimeout });
@@ -135,14 +181,19 @@ export async function dispatch({ id, card, directory, sink, provider, command, a
     const { unread, held } = scratch === undefined ? {} : scratchHeld(scratch);
     if (unread !== undefined) throw startFailure(Object.assign(new Error(`dispatch ${id} did not start ${command}: ${unread}`), { code: NOT_STARTED }), 'directory-unusable');
     if (folder !== undefined) folderListing = listCliFolder(folder);
-    result = await runCommand({
+    if (judge !== undefined) judgeListing = listJudgeDirectory(workspace);
+    // A dispatch stopped at any await before this starts no command, so nothing of it runs to end.
+    if (stopping?.aborted) throw Object.assign(new Error(`dispatch ${id} did not start ${command}, because it was stopped before its command started`), { code: NOT_STARTED });
+    stopping?.addEventListener('abort', askedToStop);
+    // Where L1 cannot show its group ended within `STOP_BOUND` of the stop, it waits on the command no further.
+    result = await Promise.race([givenUp.promise, runCommand({
       command,
       args,
       input,
       cwd,
       // In a card's workspace, an inherited redirecting variable would send the command's git to
       // another repository, which is #151's fault (the architect's ruling 1, A7, on #423).
-      env: workspace === undefined ? env : gitEnvironment(env),
+      env: { ...(workspace === undefined ? env : gitEnvironment(env)), [DISPATCH_VARIABLE]: id },
       timeout,
       host,
       readTimeout,
@@ -164,17 +215,22 @@ export async function dispatch({ id, card, directory, sink, provider, command, a
         // dispatch's processes, so a restart could find them without the record. #335 read the
         // marker only from binaries that are not Apple's, and every survivor the Claude CLI left
         // was one of Apple's (`docs/spikes/what-leaves-the-process-group.md`).
-        attemptedEntry = { group, started, dispatch: id, card, ...(place === undefined ? {} : { workspace: place, ...identity }), ...(held === undefined ? {} : { scratch: held }) };
+        attemptedEntry = { group, started, dispatch: id, card, ...(attemptId === undefined ? {} : { attemptId }), ...(place === undefined ? {} : { workspace: place, ...identity }), ...(held === undefined ? {} : { scratch: held }) };
         addGroup(directory, attemptedEntry);
         recorded = group;
+        groupRecorded.resolve();
       },
       // Each process L0's tracker adds is named in the entry, so a later start ends it after Rigger
       // was killed outright or its exit ran past its budget. A rewrite that fails leaves it
       // tracked in L0's memory alone ("Failure model").
-      onTracked: (group, added) => addTracked(directory, group, added, { host, readTimeout }),
+      onTracked: (group, added) => {
+        tracked.push(...added);
+        addTracked(directory, group, added, { host, readTimeout });
+      },
       onSigns: (group, signs) => {
         containmentSigns = signs;
-        if (recorded === undefined && attemptedEntry !== undefined) {
+        // A read answered since, alone, is no sign to record.
+        if (recorded === undefined && attemptedEntry !== undefined && signs.answered === undefined) {
           try { writeGroups(directory, [...readGroups(directory), { ...attemptedEntry, ...signs, settled: true }], { host, readTimeout }); }
           catch { /* The writer retains the omitted processes in its failed-write memory. */ }
         }
@@ -190,9 +246,12 @@ export async function dispatch({ id, card, directory, sink, provider, command, a
         ended = true;
         const fields = { ...ending, ms: Math.round(clock() - began) };
         if (folder !== undefined) fields.folderLeft = [unsweptFolder(folder, folderListing, 'Rigger exited before the CLI folder sweep')];
+        // Rigger is exiting and cannot wait on git, so L1 removes nothing, and no caller is left to
+        // print what stays, so L1 prints it to standard error.
+        if (judge !== undefined) fields.judgeLeft = keptOnExit(workspace, card, judge, judgeListing, 'Rigger exited while the judge ran');
         try {
           // A group L0 killed bare has directories nothing swept, so the next start's kill needs its entry.
-          if (unswept === undefined) settleGroup(directory, group, containmentSigns);
+          if (unswept === undefined) settleGroup(directory, group, exitSigns(containmentSigns));
           else fields.kept = keptEntry(directory, group, { message: unswept });
         } catch (cause) {
           fields.kept = keptEntry(directory, group, cause);
@@ -203,7 +262,7 @@ export async function dispatch({ id, card, directory, sink, provider, command, a
           throw refused(id, card, [{ event: 'dispatch.end', ...fields, cause }]);
         }
       },
-    });
+    })]);
   } catch (thrown) {
     failure = thrown;
     if (failure.startCause?.command !== undefined) {
@@ -212,6 +271,11 @@ export async function dispatch({ id, card, directory, sink, provider, command, a
     }
     result = thrown.result;
   }
+  // Set on L0's own result, so a refused record's failure carries it as the result does.
+  if (result !== undefined) Object.assign(result, limitedBy(result, provider, usageLimit));
+  stopping?.removeEventListener('abort', askedToStop);
+  stopEnding.settled = true;
+  await stopped;
   // The exit cleanup has ended the dispatch, and a process kept running past its ending records
   // nothing more of it.
   if (ended) {
@@ -224,7 +288,7 @@ export async function dispatch({ id, card, directory, sink, provider, command, a
   // original event refusal, or carries the result where the command ran.
   if (recorded !== undefined && (failure === undefined || failure.code === EVENT_REFUSED)) {
     try {
-      settleGroup(directory, recorded, containmentSigns);
+      settleGroup(directory, recorded, joinedSigns(containmentSigns, stopEnding.kept));
     } catch (recordFailure) {
       const kept = keptEntry(directory, recorded, recordFailure);
       if (failure === undefined) {
@@ -255,8 +319,24 @@ export async function dispatch({ id, card, directory, sink, provider, command, a
     ? [unsweptFolder(folder, folderListing, `the command did not start or settle, so its CLI folder was not swept: ${failure.message}`)]
     : sweepCliFolder(folderListing);
   const folderFields = folderLeft.length === 0 ? {} : { folderLeft };
-  record('dispatch.end', result === undefined ? { reason: failure.message, ms, ...folderFields } : { exit: result.exit, ms, ...folderFields });
+  const ending = result === undefined ? { reason: failure.message, ms, ...folderFields } : { exit: result.exit, ms, ...folderFields };
+  // A judge's leftovers go once the dispatch has settled, with a result or without one, since L0
+  // contains a group it started before it rejects, and the end names what stays (`R-WORK-67`).
+  // Should Rigger exit while git is asked, its exit records the end, keeping the directory.
+  const exiting = () => {
+    record('dispatch.end', { ...ending, judgeLeft: keptOnExit(workspace, card, judge, judgeListing, 'Rigger exited while L1 asked git about its leftovers') });
+  };
+  if (judgeListing !== undefined) sorting.add(exiting);
+  const judgeLeft = judgeListing === undefined ? [] : await judgeSwept(judgeListing, { card, role: judge }, cwd, sink.emitter({ layer: 'L0', card, dispatch: id }));
+  sorting.delete(exiting);
+  const judgeFields = judgeLeft.length === 0 ? {} : { judgeLeft };
+  record('dispatch.end', { ...ending, ...judgeFields });
   if (unrecorded.length > 0) failure = alongside(failure, refused(id, card, unrecorded, result));
+  if (stopEnding.unrecorded.length > 0) failure = alongside(failure, Object.assign(new Error(`the sink refused ${stopEnding.unrecorded.length} kill(s) of ${named(id, card)}'s group as its stop ended it, so they went unrecorded:\n${stopEnding.unrecorded.join('\n')}`), { code: EVENT_REFUSED, unrecorded: [], result }));
+  if (judgeLeft.length > 0) {
+    if (failure !== undefined) failure.judgeLeft = judgeLeft;
+    else result = { ...result, judgeLeft };
+  }
   const signs = failure?.signs ?? signsStanding(directory, { host, readTimeout });
   if (signs.length > 0) {
     if (failure !== undefined) failure.signs = signs;
@@ -264,6 +344,73 @@ export async function dispatch({ id, card, directory, sink, provider, command, a
   }
   if (failure !== undefined) throw failure;
   return result;
+}
+
+/**
+ * The fields `result` gains, as `dispatch` says: the role's `provider` where it was handed one, and
+ * `usageLimit` where the adapter's read answers that a usage limit of `provider` refused the
+ * dispatch. An output it cannot read is one it answers nothing for, so a read that throws fails no
+ * dispatch.
+ */
+function limitedBy({ exit, timedOut, stdout }, provider, usageLimit) {
+  const named = provider === undefined ? {} : { provider };
+  if (usageLimit === undefined || timedOut || exit === 0) return named;
+  try {
+    const limit = usageLimit(stdout);
+    return limit === undefined ? named : { ...named, usageLimit: { provider, ...limit } };
+  } catch {
+    return named;
+  }
+}
+
+/**
+ * The ending each judge's dispatch records should Rigger exit while L1 asks git about its leftovers,
+ * by dispatch, until that dispatch records its own end. L0's exit cleanup takes each last, so Rigger
+ * names the judge's directory as kept before it exits (`R-WORK-67`).
+ */
+const sorting = new Set();
+atExit(() => {
+  for (const exiting of [...sorting]) {
+    sorting.delete(exiting);
+    exiting();
+  }
+});
+
+/** The judge's directory `path` of card `card`'s judge `role`, named as kept, with `why` Rigger kept it all. */
+export const retained = (path, card, role, why) => ({ path, card, role, reason: `${why}, so L1 removed nothing from the judge's directory and keeps it as it is` });
+
+/** One line for each path L1 left in a judge's directory, with its card, role and why, each text from outside escaped (`R-WORK-67`). */
+export const leftLines = (left) => left.map(({ path, card, role, reason }) => `rigger: card #${card}'s judge \`${role}\` left ${printable(path)} in its directory: ${printable(reason)}\n`).join('');
+
+// Imported below `dispatch`, whose statement position test/network-boundary.test.mjs pins.
+import { changedTreesKept } from './workspace.mjs';
+import { realHost } from '../substrate/host.mjs';
+
+/**
+ * What card `card`'s judge `role` left in its directory `workspace`, named on Rigger's exit, with
+ * `why` it exited then: the directory, kept as it is, since the exit cannot wait on git, and each of
+ * `main` and `head` the judge changed since `listing`, that dispatch's own listing, read them, with
+ * its device and inode (`changedTreesKept`). The next make refuses such a tree from the event
+ * record of the directory's make, not from these entries (`R-WORK-20`, `judgeChecked`). The same
+ * entries go to standard error (`printLeft`) and back to the caller for the event record.
+ */
+export function keptOnExit(workspace, card, role, listing, why) {
+  const left = [retained(workspace, card, role, why), ...changedTreesKept(listing, { card, role })];
+  printLeft(left);
+  return left;
+}
+
+/**
+ * Writes to standard error `leftLines` for the paths L1 left in a judge's directory, for an ending
+ * no caller is left to print (`R-WORK-67`). A write that fails is let go, since the event record
+ * still holds each one.
+ */
+function printLeft(left) {
+  try {
+    writeSync(2, leftLines(left));
+  } catch {
+    // Standard error is gone, and the dispatch's end names each path.
+  }
 }
 
 /** The safe folder path, where one can be named, and why L1 left it without a sweep. */
@@ -386,6 +533,126 @@ function refused(id, card, unrecorded, result) {
 }
 
 /**
+ * How long after a dispatch's stop L1 tries again to end its group where L0 cannot confirm it the
+ * one recorded, in milliseconds, and how long it waits between tries. A judgment: half the 60
+ * seconds `R-STATE-50` gives a cancelled claim's groups, leaving the rest to L0's containment of the
+ * killed command, which `KILL_BOUND` bounds, and a try each second.
+ */
+export const STOP_BOUND = 30_000;
+const STOP_RETRY = 1_000;
+
+/**
+ * Ends a stopped dispatch's running group from `entry`, what L1 holds of it in memory, trying again
+ * while L0 cannot confirm it the one recorded, until `STOP_BOUND` has passed. It keeps in `ending`
+ * the kills the sink refused and the entry's signs of what outlived the kill. Where the bound passes
+ * first, it records the group in `directory`'s record as unread (`R-STATE-19`), leaving the entry
+ * unsettled, so the next start still ends its group, its tracked processes and its directories as
+ * a dead engine's (`R-STATE-10`), and it rejects
+ * `givenUp`, so the dispatch waits on the command no further. It stops trying once L0 has settled
+ * the command, whose containment then ends the group. It never rejects.
+ */
+async function endedOrUnread({ entry, directory, sink, host, readTimeout, ending, givenUp, under }) {
+  const { now, pause } = (host ?? realHost).clock;
+  const deadline = now() + STOP_BOUND;
+  for (;;) {
+    let unconfirmed;
+    try {
+      const ended = await endEntries([entry], { sink, host, readTimeout });
+      ending.unrecorded.push(...ended.unrecorded);
+      [ending.kept] = ended.kept;
+      unconfirmed = ended.unconfirmed;
+    } catch (cause) {
+      unconfirmed = [cause.message];
+    }
+    if (unconfirmed.length === 0 || ending.settled) return;
+    if (now() >= deadline) {
+      const reason = `L1 could not show it ended within ${STOP_BOUND} ms of the dispatch's stop: ${unconfirmed.join('; ')}`;
+      let unkept = '';
+      try { markUnread(directory, entry.group, { kind: 'group', group: entry.group, reason }); }
+      catch (cause) { unkept = `, and the record of process groups in ${directory} did not take it as unread: ${cause.message}`; }
+      givenUp.reject(new Error(`${under} was stopped, and its group ${entry.group} was not shown ended: ${reason}${unkept}`));
+      return;
+    }
+    await pause(STOP_RETRY);
+  }
+}
+
+/** Adds `sign` to the unread signs of the entry for `group` in `directory`'s record, leaving the entry as unsettled as it was. */
+const markUnread = (directory, group, sign) => writeGroups(directory, readGroups(directory).map((entry) => (entry.group === group ? { ...entry, unread: [...(entry.unread ?? []), sign] } : entry)));
+
+/** The signs of L0's `one` and `other`'s sweep beside it, either of which may be absent, as `settleGroup` keeps them. */
+const joinedSigns = (one, other) => ({ unended: [...(one?.unended ?? []), ...(other?.unended ?? [])], unread: [...(one?.unread ?? []), ...(other?.unread ?? [])], answered: one?.answered });
+
+/** L0's `signs`, which may be absent, as Rigger's exit keeps them: an exit settles no failed read, so one answered stands. */
+const exitSigns = (signs) => ({ unended: signs?.unended, unread: [...(signs?.unread ?? []), ...(signs?.answered ?? [])] });
+
+/**
+ * The stop of dispatch `id`'s role preparation, which L0's `runUntilStopped` hands each command the
+ * preparation starts: `signal`, the dispatch's `stopping`, and `recorded`, which starts one command
+ * through `start`, handing it the hooks that record its group. While the command runs, its group
+ * has an entry in L1's record of process groups in `directory` under the dispatch, its card and its
+ * `attemptId`, as a dispatch's own group does, so the card's group ending (`endRecordedGroups`) and
+ * a later start end it too. Once `stopping` aborts, L1 ends the group as it ends a stopped
+ * dispatch's (`endedOrUnread`): census first, each kill recorded through `sink` under the dispatch
+ * and card, the whole group killed where its members cannot be read, and the group recorded as
+ * unread where it is not shown ended within `STOP_BOUND`, after which L1 waits on the command no
+ * further. Once the command has settled and the stop's ending with it, the entry goes, keeping any
+ * signs; a failure other than a refused event leaves it for a later start. Kills the sink refused
+ * reject as `EVENT_REFUSED`, alongside any failure the command had.
+ */
+export function preparationStop({ id, card, attemptId, stopping, directory, sink, host, readTimeout }) {
+  const under = named(id, card);
+  const recorded = async (start) => {
+    let entry;
+    let group;
+    let signs;
+    let stopped;
+    const ending = { unrecorded: [], kept: undefined, settled: false };
+    const givenUp = Promise.withResolvers();
+    const groupRecorded = Promise.withResolvers();
+    const askedToStop = () => groupRecorded.promise.then(() => {
+      stopped ??= endedOrUnread({ entry, directory, sink, host, readTimeout, ending, givenUp, under });
+    });
+    stopping.addEventListener('abort', askedToStop, { once: true });
+    let result;
+    let failure;
+    try {
+      result = await Promise.race([givenUp.promise, start({
+        onGroup: (leader, started) => {
+          entry = { group: leader, started, dispatch: id, card, ...(attemptId === undefined ? {} : { attemptId }) };
+          addGroup(directory, entry);
+          group = leader;
+          groupRecorded.resolve();
+        },
+        onSigns: (_group, held) => { signs = held; },
+      })]);
+    } catch (thrown) {
+      failure = thrown;
+      result = thrown.result;
+    }
+    stopping.removeEventListener('abort', askedToStop);
+    ending.settled = true;
+    await stopped;
+    if (group !== undefined && (failure === undefined || failure.code === EVENT_REFUSED)) {
+      try {
+        settleGroup(directory, group, joinedSigns(signs, ending.kept));
+      } catch (recordFailure) {
+        const kept = keptEntry(directory, group, recordFailure);
+        if (failure === undefined) failure = Object.assign(new Error(`${under}'s preparation ran a command, and ${kept}`), { code: RECORD_REFUSED, result, recordFailure });
+        else {
+          failure.message += `\nand ${kept}`;
+          failure.recordFailure = recordFailure;
+        }
+      }
+    }
+    if (ending.unrecorded.length > 0) failure = alongside(failure, Object.assign(new Error(`the sink refused ${ending.unrecorded.length} kill(s) of ${under}'s preparation group as its stop ended it, so they went unrecorded:\n${ending.unrecorded.join('\n')}`), { code: EVENT_REFUSED, unrecorded: [], result }));
+    if (failure !== undefined) throw failure;
+    return result;
+  };
+  return { signal: stopping, recorded };
+}
+
+/**
  * Ends what a dead engine left: each process group the record in `directory` names, where L0
  * confirms the group is the one recorded, recording each kill through `sink` under the entry's
  * dispatch and card (`ARCHITECTURE.md`, "Failure model"), and where the entry names the dispatch's
@@ -437,9 +704,11 @@ export async function killRecordedGroups({ directory, sink, host, readTimeout })
   }
 }
 
-/** Acts on each of the record's `entries`, as `killRecordedGroups` says. */
-async function killEntries({ directory, sink, host, readTimeout, entries, partial }) {
-  if (entries.length === 0 && partial === undefined) return;
+/**
+ * Ends what each of the record's `entries` names, as `killRecordedGroups` says, and answers the
+ * entries to keep, each entry L0 could not confirm as the one recorded, and each kill the sink refused.
+ */
+async function endEntries(entries, { sink, host, readTimeout }) {
   const kept = [];
   const unconfirmed = [];
   const unrecorded = [];
@@ -462,6 +731,13 @@ async function killEntries({ directory, sink, host, readTimeout, entries, partia
     const unread = observed.unread ?? [];
     if (unended.length + unread.length > 0) kept.push({ ...entry, settled: true, unended, unread });
   }
+  return { kept, unconfirmed, unrecorded };
+}
+
+/** Acts on each of the record's `entries`, as `killRecordedGroups` says. */
+async function killEntries({ directory, sink, host, readTimeout, entries, partial }) {
+  if (entries.length === 0 && partial === undefined) return;
+  const { kept, unconfirmed, unrecorded } = await endEntries(entries, { sink, host, readTimeout });
   const failures = [];
   if (unconfirmed.length > 0) failures.push(`L1 could not confirm ${unconfirmed.length} recorded group(s) as the one recorded, so it killed nothing in them and kept their entries:`, ...unconfirmed);
   if (unrecorded.length > 0) failures.push(`the sink refused ${unrecorded.length} kill(s) of recorded groups, so they went unrecorded:`, ...unrecorded);
@@ -480,6 +756,44 @@ async function killEntries({ directory, sink, host, readTimeout, entries, partia
   if (failures.length > 0) throw Object.assign(new Error(failures.join('\n')), { recordFailure, ...(signs.length > 0 ? { signs } : {}) });
 }
 
+/**
+ * Ends every group the record in `directory` names for which `ends(entry)` holds, with what works in
+ * its directories and what descended from it, as `killRecordedGroups` ends a dead engine's, while
+ * dispatches still run beside them. It settles once each has ended, or the record keeps what L1
+ * could not show ended as a sign (`R-STATE-19`). The record keeps every other entry as it is then,
+ * so a dispatch beside these, such as another judge of the same attempt, runs on untouched. Where
+ * L1 could not confirm an entry as the one recorded, kept it with a sign, or the sink refused a
+ * kill, it rejects naming each, carrying the signs as `signs`.
+ */
+export async function endRecordedGroups({ directory, sink, host, readTimeout, ends }) {
+  let chosen;
+  try { chosen = readGroups(directory).filter(ends); }
+  catch (cause) { throw signFailure([{ kind: 'record', path: recordPath(directory), reason: cause.message }]); }
+  if (chosen.length === 0) return;
+  const { kept, unconfirmed, unrecorded } = await endEntries(chosen, { sink, host, readTimeout });
+  const ended = new Set(chosen.map(({ group }) => group));
+  writeGroups(directory, [...readGroups(directory).filter(({ group }) => !ended.has(group)), ...kept]);
+  const failures = [];
+  if (unconfirmed.length > 0) failures.push(`L1 could not confirm ${unconfirmed.length} recorded group(s) as the one recorded, so it killed nothing in them and kept their entries:`, ...unconfirmed);
+  if (unrecorded.length > 0) failures.push(`the sink refused ${unrecorded.length} kill(s) of recorded groups, so they went unrecorded:`, ...unrecorded);
+  const signs = entrySigns(kept);
+  if (signs.length > 0) failures.push(signFailure(signs).message);
+  if (failures.length > 0) throw Object.assign(new Error(failures.join('\n')), signs.length > 0 ? { signs } : {});
+}
+
+/**
+ * Has what an earlier attempt at `card` than `attemptId` left ended, as `dispatch` says, or rejects
+ * naming `what`, which starts nothing until it has: dispatch `id`, or what L3 prepares for one.
+ */
+export async function earlierAttemptsEnded({ id, what = `dispatch ${id}`, card, attemptId, directory, sink, host, readTimeout }) {
+  try {
+    await endRecordedGroups({ directory, sink, host, readTimeout, ends: (entry) => entry.card === card && entry.attemptId !== attemptId });
+  } catch (failure) {
+    if (failure.signs !== undefined) throw signFailure(failure.signs);
+    throw startFailure(Object.assign(new Error(`${what} started nothing, because what an earlier attempt at card #${card} left was not shown ended: ${failure.message}`, { cause: failure }), { code: NOT_STARTED }), 'earlier-attempt');
+  }
+}
+
 /** L1's synchronous read at a claim or after a dispatch, including an unreadable record itself. */
 export function signsStanding(directory, options = {}) {
   try {
@@ -487,4 +801,86 @@ export function signsStanding(directory, options = {}) {
   } catch (cause) {
     return [{ kind: 'record', path: recordPath(directory), reason: cause.message }];
   }
+}
+
+/** The variable `dispatch` sets in the environment of every dispatch's command, holding the dispatch's id. */
+export const DISPATCH_VARIABLE = 'RIGGER_DISPATCH';
+
+/** The form L3 gives every dispatch's id: the literal `d-` and a UUID, its hex digits in either case. */
+const DISPATCH_ID = /^d-[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/;
+
+/**
+ * Whether the environment `env` holds a dispatch's mark: `RIGGER_DISPATCH` holding a value of the
+ * dispatch-id form, whichever dispatch it names. Read from the environment alone, it cannot tell
+ * an id Rigger gave from a made-up one, and counts both (#1793).
+ */
+export const holdsMark = (env) => typeof env[DISPATCH_VARIABLE] === 'string' && DISPATCH_ID.test(env[DISPATCH_VARIABLE]);
+
+// Imported below the sites test/network-boundary.test.mjs pins by line.
+import { processTable } from '../substrate/process.mjs';
+import { workspaces } from '../substrate/worktrees.mjs';
+
+/**
+ * Whether the process `pid`, whose environment is `env`, descends from a dispatch, from the two
+ * tests `ARCHITECTURE.md` places ("Whether the CLI's own process descends from a dispatch").
+ *
+ * A mark answers `descends` by `mark`, with nothing else read. Otherwise L1 asks git, through L0,
+ * for every working tree of the repository at `repository`, with its call recorded through `sink`,
+ * and makes one whole-table read through L0's process adapter, under `host` and `readTimeout`. It
+ * walks from `pid` to each parent the table lists, until a process the table does not list, one
+ * that has exited, or process 1. Where the record of process groups in the state directory `state`
+ * of any working tree places a process of that walk, in an entry marked `settled` or not, it
+ * answers `descends` by `record`, naming the working tree and the dispatch's `id`. An entry places a
+ * process in its group, or names it as its group's leader, a tracked process or an unended one, by
+ * pid and start time. Where git's list, the table or a record that exists cannot be read, and no
+ * record read places the process, it answers `unread`, naming that input and why, and never that
+ * the process does not descend. Otherwise it answers `unplaced`.
+ */
+export async function descent({ env, pid, repository, state, sink, host, readTimeout }) {
+  if (holdsMark(env)) return { outcome: 'descends', by: 'mark' };
+  let trees;
+  try {
+    trees = await workspaces({ repository, emitter: sink.emitter({ layer: 'L0' }) }).registered();
+  } catch (cause) {
+    return { outcome: 'unread', input: 'worktree list', repository, reason: cause.message };
+  }
+  let table;
+  try {
+    table = processTable({ host, readTimeout });
+  } catch (cause) {
+    return { outcome: 'unread', input: 'process table', reason: cause.message };
+  }
+  const walk = liveAncestry(table, pid);
+  let unread;
+  for (const worktree of trees) {
+    let entries;
+    try {
+      entries = readGroups(join(worktree, state));
+    } catch (cause) {
+      unread ??= { outcome: 'unread', input: 'record', worktree, reason: cause.message };
+      continue;
+    }
+    const entry = entries.find((each) => walk.some((member) => places(each, member, table)));
+    if (entry !== undefined) return { outcome: 'descends', by: 'record', worktree, id: entry.dispatch };
+  }
+  return unread ?? { outcome: 'unplaced' };
+}
+
+/** The process `pid` and each live ancestor `table` lists, nearest first. */
+function liveAncestry(table, pid) {
+  const walk = [];
+  for (let at = pid; at > 1 && table.has(at) && !table.get(at).exited && walk.length < table.size; at = table.get(at).parent) {
+    walk.push({ pid: at, ...table.get(at) });
+  }
+  return walk;
+}
+
+/**
+ * Whether the record's `entry` places `member`: in the entry's group, while the table lists no
+ * other process at the group leader's pid, or as a process the entry names, by pid and start time.
+ */
+function places(entry, member, table) {
+  const leader = table.get(entry.group);
+  if (member.group === entry.group && (leader === undefined || leader.started === entry.started)) return true;
+  return [...(entry.tracked ?? []), ...(entry.unended ?? [])].some(({ pid, started }) => pid === member.pid && (started === undefined || started === member.started));
 }

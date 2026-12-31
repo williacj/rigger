@@ -19,7 +19,7 @@ import { STATE, recording } from './recording.mjs';
  * What `rigger resume` prints, and the status it exits with, in `ARCHITECTURE.md`'s order: it
  * resolves the repository and its state directory as `once` does, removes the closers it read,
  * and only then reads `rigger.config.mjs`, so a missing config or the forge never keeps admission
- * closed (`R-SCHED-23`). It reaches L2's notice function through L2's own entry point, built from
+ * closed (`R-SCHED-175`). It reaches L2's notice function through L2's own entry point, built from
  * the config, as `once` reaches L2, to close each issue a removed closer's name gave and every other
  * open issue carrying the status label (`R-SCHED-24`). Where it removed nothing, it reads no config
  * and closes no issue. `now` is the module's clock, `fs` the `node:fs` calls the module makes and
@@ -65,7 +65,7 @@ async function resuming(opened, {
   if (removed.length === 0) return { text: lines.join('\n'), code: 0 };
   /** The answer where nothing after the removal reached L2: the removals made, and why no issue was closed. */
   const unclosed = (why) => ({ text: [...lines, `rigger resume: no status issue was closed, because ${outsideText(why)}`].join('\n'), code: 1 });
-  const { config, problem } = await consumerConfig(named);
+  const { config, problem } = await consumerConfig(named, { ask, emitter: opened.sink.emitter({ layer: 'L0' }) });
   if (problem !== undefined) return unclosed(problem);
   const invalid = validate(config);
   if (invalid.length > 0) return unclosed(`\`${CONFIG}\`: ${invalid.join('; ')}`);

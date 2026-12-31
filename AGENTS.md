@@ -30,12 +30,12 @@ permission first.
   additions here, work your change orphaned, or test edits `D33` rule 3 permits.
 - **Finished means finished.** Every piece of work states what done means before it starts, and
   you finish against that. A follow-up issue may only cover what falls outside it. Anything
-  inside it that you left undone means the work is not done, and a defect you introduced is
-  never a follow-up. Finishing includes deleting what is obsolete and updating the references
-  and the docs. If you cannot finish, say what is left and leave the card open. Where you make
-  the thing, escalate it in one of the three categories `R-ESCALATE-19` defines, spelled in its
-  order as the engine routes them: `recorded-decision`, `critical` or `ambiguous`. Judging it,
-  you return a verdict and never an escalation (`R-ESCALATE-4`).
+  inside it left undone means the work is not done, and a defect you introduced is never a
+  follow-up unless a judge lists it as non-blocking. Finishing includes deleting what is obsolete
+  and updating references and docs. If you cannot finish, say what is left and leave the card
+  open. Where you make the thing, escalate it in one of the three categories `R-ESCALATE-19`
+  defines, spelled in its order as the engine routes them: `recorded-decision`, `critical` or
+  `ambiguous`. Judging it, you return a verdict and never an escalation (`R-ESCALATE-4`).
 - **Write the acceptance before the work.** The filer loads the acceptance skill first and
   states what done means. Only the author revises it. Judges apply it to makers. Outside work
   gets its own card and acceptance unless `R-CARD-42` makes a test fault the card's own.
@@ -60,10 +60,11 @@ it established.
 | Document | Authority | Cite as |
 |---|---|---|
 | `README.md` | The CLI contract — the verb list is the spec | verb |
-| `docs/spec/requirements.md` | What must be true, grouped by subject | `R-GROUP-#` |
+| `docs/spec/requirements/` | What must be true, one requirement to a file | `R-GROUP-#` |
 | `ARCHITECTURE.md` | The structure that satisfies them — everything in it | `L#`, extension point, section |
 | `docs/spec/decisions/` | What was chosen, and what would reverse it, one decision to a file | `D#` |
 | `docs/spec/decisions.md` | How a decision is allocated, ratified and retired | preamble |
+| `docs/spec/requirements.md` | How a requirement is allocated, amended and withdrawn | preamble |
 | `docs/v0-build-plan.md` | Order and exit tests, until v0 ships | `M#` |
 | `docs/spec/requirements-retired.md` | Withdrawn requirements. Binds nothing; keeps their ids allocated | `R-GROUP-#` |
 | `docs/spec/decisions-retired.md` | Superseded decisions. Binds nothing; kept for the reasoning | `D#` |
@@ -72,8 +73,8 @@ it established.
 
 Where a requirement and the architecture disagree, the requirement is right. Changing an
 authored document in the table above needs the owner's ratification under "Review and merge".
-The generated one regenerates, and a hand edit there is a lint failure (`D8`). Two documents in
-conflict, or a gap neither resolves, goes to the owner — never to whoever noticed it.
+Two documents in conflict, or a gap neither resolves, goes to the owner — never to whoever
+noticed it.
 
 ## Documents own their facts
 
@@ -101,7 +102,8 @@ third treatment.
 ## Before you start
 
 `npm test` is deterministic verification; `npm run test:host` is host verification. Refer to
-`package.json` and `test/suite.sh` for execution. Hooks verify the deterministic tier only.
+`package.json` and `test/suite.sh` for execution. Hooks verify only the
+deterministic tests `D46` names.
 
 Before unrelated work establish a green deterministic baseline, and before external boundary
 changes a green affected host baseline too. An admitted baseline repair covers only its
@@ -109,7 +111,7 @@ recorded red failure and test faults `R-CARD-42` makes its own. Stop unrelated m
 That failure grounds repair and permits no new failure. Commit the repair separately. Both
 full baselines must pass before broader work resumes.
 
-Before commit or push, deterministic verification must pass. Never use `--no-verify` without
+Before push, deterministic verification must pass. Never use `--no-verify` without
 the owner's approval. Before handoff or PR review, deterministic and affected host checks must
 pass at the reviewed head. Supported-host checks unavailable locally remain explicitly unproved
 until CI supplies evidence. These checks do not replace the review and merge gates.
@@ -174,7 +176,7 @@ Ask before any of these.
   your card's.
 - Any time you do not understand the task.
 
-Otherwise act autonomously and finish, including the obvious follow-ups.
+Otherwise act autonomously and finish, obvious follow-ups included.
 
 ## Review and merge
 
@@ -187,7 +189,7 @@ Every agent judge, whatever its role, loads `.claude/skills/code-review/` and ru
 
 Once "rigger/gate" and "self-hosting" are green, anyone may merge: the engine's lane or a
 person. A pull request changing an authored document in "What binds", or a path "Self-hosting"
-lists as needing the owner's marker, also needs a sound owner marker at its head (`D37` rules 5
+lists as needing the owner's marker, also needs a sound owner marker at its head (`D48` rules 5
 and 7). Every other path merges on its judges alone. The owner's merge is no verdict; the owner's
 marker is.
 
@@ -197,26 +199,26 @@ marker is.
 outside the source tree, because an agent it dispatches can delete the runtime it runs under.
 `npm link` does not satisfy this, and the worktree root belongs outside the checkout and the
 package. **No maker is dispatched for a card that changes a path needing the owner's marker**
-(`D37` rule 5), whoever dispatches it. Each path below takes effect on merge, except the
+(`D48` rule 5), whoever dispatches it. Each path below takes effect on merge, except the
 release workflow, which needs the owner's marker but takes effect at a release whose tagged commit
-carries it (`D36`). "Review and merge" says how one merges.
+carries it (`D47`). "Review and merge" says how one merges.
 
 The source of the next version is not listed: `src/`, `templates/`, `scripts/gate-check.mjs`,
-and `.github/scripts/` other than `.github/scripts/check-test-list-growth.mjs` and
-`.github/scripts/self-hosted-job-guard.cjs`.
+`rigger.config.mjs`, and `.github/scripts/` other than
+`.github/scripts/check-test-list-growth.mjs` and `.github/scripts/self-hosted-job-guard.cjs`.
 It takes effect only when the installed tarball is reinstalled (`R-SAFE-5`) or a pin moves
-(`D37` rule 6). After v0, a published release opens the pull request moving each pin behind its
-tagged commit (`D36`). A maker may be dispatched for it, and it merges on its judges alone.
+(`D48` rule 6). After v0, a published release opens the pull request moving each pin behind its
+tagged commit (`D47`). A maker may be dispatched for it, and it merges on its judges alone.
 
 ### Paths needing the owner's marker
 
-A merge here can change the enforcer at once (`D37` rules 6 and 7; `ARCHITECTURE.md`, "The
-gate"). Moving the gate's pin or the check's is such a merge:
+A merge here can change the enforcer at once (`D48` rules 6 and 7; `ARCHITECTURE.md`, "The
+gate"). Moving a pin is such a merge:
 
 - The workflows: `.github/workflows/`. Any of them can reach the App's key that posts
   `self-hosting`, and the enforcer's own, `.github/workflows/self-hosting.yml`, pins the check's
   code.
-- The live config, which the check imports and runs: `rigger.config.mjs`.
+- The config pin, naming the config the check runs: `rigger.pin.json`.
 
 ### Paths that merge on their judges alone
 
@@ -235,7 +237,7 @@ gate"). Moving the gate's pin or the check's is such a merge:
 Working by hand, create your own worktree; a dispatched session is already in one. The main
 checkout is not a workspace. Branch for every piece of work. Nothing reaches `main` except
 through the gate, the forge's required checks, "rigger/gate" and "self-hosting" among them
-(`D37` rule 7). Every pull request into `main` comes from its card's branch, named by the topic
+(`D48` rule 7). Every pull request into `main` comes from its card's branch, named by the topic
 rule in `rigger.config.mjs`. Commit atomically and often, with messages that say why.
 `git status` before `git add -A`. Commit a journal entry with the work that produced it, as its
 own file in `docs/journal/` named `<date>-<time>-<card>-<slug>.md`.

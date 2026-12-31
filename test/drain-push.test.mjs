@@ -33,7 +33,7 @@ const realGit = async ({ command, args, cwd, env, input }) => {
 };
 
 /** Real L2/L3 over forge doubles, with a recorded stream and the L5 step injected as by the verb. */
-function drainWorld(t, { side = pushStream, telemetry = true, triggers = true, refuse = () => false, drained, cards = [], forge = {}, kinds = KINDS } = {}) {
+function drainWorld(t, { side = pushStream, telemetry = true, triggers = true, refuse = () => false, drained, cards = [], forge = {}, kinds = KINDS, issue = async () => ({ state: 'closed' }), closedCards } = {}) {
   const directory = temporaryDirectory('rigger-drain-push-', { context: t });
   const repository = withOrigin(repositoryAt(join(directory, 'consumer'), { README: 'consumer\n' }), join(directory, 'origin.git'));
   const state = join(repository, '.rigger');
@@ -64,7 +64,7 @@ function drainWorld(t, { side = pushStream, telemetry = true, triggers = true, r
     return side(given);
   }, spawn: realGit, now: clock.now, write: (line) => written.push(line) });
   const context = { sink, run, config: settings, repository, directory: state };
-  const built = loop({ config: settings, board: { ...fake.operations, ...handleOn(fake) }, decide, facts, l2,
+  const built = loop({ config: settings, board: { ...fake.operations, ...handleOn(fake), readIssueState: issue }, closedCards, decide, facts, counting: facts, l2,
     sink, state, run, clock, environment: {}, kill: async () => {},
     workspace: async () => assert.fail('an empty board makes no workspace'),
     judgeDirectory: async () => assert.fail('an empty board makes no judge directory'), removeDirectories: async () => {},
@@ -321,6 +321,34 @@ function heldSide() {
     side: ({ stream }) => new Promise((release) => held.push({ stream, release: (answer = { outcome: 'pushed', commit: 'a'.repeat(40), bytes: stream.length }) => release(answer) })),
   };
 }
+
+/** What a look for closed cards' directories meets, both cards' issues closed, and what follows: the cards L1 is asked to remove and the pushes the drain starts. */
+const LOOKS = {
+  'every event is recorded': { removed: [1, 2], pushes: 1 },
+  'the sink refuses the event of the first card\'s issue read': { issue: async (number) => {
+    if (number === 1) throw Object.assign(new Error('the sink refused L0\'s call.end, so it went unrecorded: ENOSPC'), { code: EVENT_REFUSED, unrecorded: [{ event: 'call.end' }] });
+    return { state: 'closed' };
+  }, removed: [], pushes: 0 },
+  'the sink refuses an event of the first card\'s removal': { unrecorded: 'the sink refused L1\'s workspace.removed', removed: [1], pushes: 0 },
+};
+
+// proves R-RECORD-9
+test('a refused event ends the look at a drain, and that drain starts no push, as a refused drain trigger starts none', async (t) => {
+  for (const [name, { issue, unrecorded, removed, pushes }] of Object.entries(LOOKS)) await t.test(name, async (t) => {
+    const asked = [];
+    const drains = [];
+    const w = drainWorld(t, { issue, drained: async () => { drains.push('push'); }, closedCards: {
+      list: () => [1, 2],
+      remove: async (card) => { asked.push(card); return { left: [], unrecorded: card === 1 ? unrecorded : undefined }; },
+    } });
+    const run = keptUp(w);
+    t.after(() => run.stop());
+    await waitFor(() => run.handed.some(({ settled }) => settled !== undefined));
+    assert.equal(w.events().filter(({ event, trigger }) => event === 'trigger' && trigger === 'drain').length, 1, 'the premise: the run drained once');
+    assert.deepEqual(asked, removed);
+    assert.equal(drains.length, pushes);
+  });
+});
 
 // Another drain must queue one fresh copy, rather than starting a concurrent push or losing it.
 // proves R-RECORD-13

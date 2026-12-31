@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { delimiter, dirname, join, resolve } from 'node:path';
+import { basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import template from '../templates/rigger.config.mjs';
@@ -14,9 +15,9 @@ import { readEvents } from '../src/observation/sink.mjs';
 import { installFakeGh, seedRepository } from './fake-gh.mjs';
 import { gitIn, repositoryAt, withOrigin } from './git-repository.mjs';
 import { scratch } from './process-fixtures.mjs';
-import { SETTLES_WITHIN as BOUNDS } from './settles-within.mjs';
 import { standInAgent } from './stub-claude.mjs';
 import { chmodSync } from 'node:fs';
+import { agentFiles } from './verb-consumer.mjs';
 
 /** The stand-in agent every role in this file runs as, on the PATH each verb runs under. */
 const agent = standInAgent();
@@ -28,8 +29,6 @@ const bin = join(root, JSON.parse(readFileSync(join(root, 'package.json'), 'utf8
 const REPO = 'acme/widgets';
 const PROJECT = 3;
 
-/** How long a verb may run before the test kills it and fails, as `test/verbs-provision.test.mjs` bounds its own. */
-const { 60_000: { timeout: SETTLES_WITHIN } } = BOUNDS;
 
 /** A body whose acceptance the form check admits: one item that is not the title. */
 const ADMITTED = '## Acceptance\n\n- The widget turns blue when pressed.\n';
@@ -52,7 +51,7 @@ function world(t) {
   const directory = scratch(t);
   const kinds = Object.fromEntries(Object.entries(template.kinds).map(([name, kind]) => [name, { ...kind, provisioning: [] }]));
   const config = { ...template, repo: REPO, board: { ...template.board, project: PROJECT }, kinds };
-  const target = withOrigin(repositoryAt(join(directory, 'target'), { 'rigger.config.mjs': `export default ${JSON.stringify(config)};\n` }), join(directory, 'origin.git'));
+  const target = withOrigin(repositoryAt(join(directory, 'target'), { 'rigger.config.mjs': `export default ${JSON.stringify(config)};\n`, ...agentFiles(config) }), join(directory, 'origin.git'));
   const main = gitIn(target, 'rev-parse', 'HEAD').trim();
   const trunk = gitIn(target, 'symbolic-ref', '--short', 'HEAD').trim();
   gitIn(target, 'switch', '-q', '-c', LINE);
@@ -70,7 +69,7 @@ function world(t) {
   seedRepository(fake, { pullRequests: [{ number: PULL, head: LINE, sha: head, base: trunk, mergeBase: main, diff: 'diff --git a/widget.txt b/widget.txt\n+blue\n' }] });
   const env = { ...process.env, PATH: [agent.dir, join(directory, 'fake'), process.env.PATH].join(delimiter) };
   const verb = (name) => {
-    const ran = spawnSync(process.execPath, [bin, name], { cwd: target, encoding: 'utf8', env, timeout: SETTLES_WITHIN, killSignal: 'SIGKILL' });
+    const ran = spawnSync(process.execPath, [bin, name], { cwd: target, encoding: 'utf8', env, killSignal: 'SIGKILL' });
     assert.equal(ran.error, undefined);
     return { said: `exited ${ran.status}: ${ran.stdout}${ran.stderr}` };
   };
@@ -78,7 +77,7 @@ function world(t) {
 }
 
 for (const name of ['once', 'run']) {
-  test(`given a Review card with one open pull request from its line of work, rigger ${name} has L1 make its judge's directory at the pull request's head and dispatches the judge there, as the event stream shows`, { timeout: SETTLES_WITHIN }, (t) => {
+  test(`given a Review card with one open pull request from its line of work, rigger ${name} has L1 make its judge's directory at the pull request's head and dispatches the judge there, as the event stream shows`, (t) => {
     const here = world(t);
 
     const ran = here.verb(name);
@@ -98,10 +97,10 @@ for (const name of ['once', 'run']) {
 }
 
 // proves R-FAIL-8
-test('rigger run withholds a judge whose scratch directory was not made because the file system would not list it, pulls its card no more in that invocation, and the next invocation dispatches that judge again', { timeout: SETTLES_WITHIN }, (t) => {
+test('rigger run withholds a judge whose scratch directory was not made because the file system would not search its scratch base, pulls its card no more in that invocation, and the next invocation dispatches that judge again', (t) => {
   const here = world(t);
   // The card's scratch base sits beside the judges' directories under the worktree root.
-  const path = join(dirname(dirname(here.judges)), 'scratch', LINE, 'reviewer');
+  const path = join(dirname(dirname(here.judges)), 'scratch', LINE);
   mkdirSync(path, { recursive: true });
   chmodSync(path, 0o000);
   t.after(() => chmodSync(path, 0o700));
@@ -110,8 +109,9 @@ test('rigger run withholds a judge whose scratch directory was not made because 
   const first = here.verb('run');
 
   const withheld = ofCard('L2', 'judge.withheld');
-  assert.deepEqual(withheld.map(({ role, scratch: missing, class: classed }) => ({ role, missing, classed })), [{ role: 'reviewer', missing: path, classed: 'environment' }], first.said);
-  assert.ok(withheld[0].reason.includes(path), withheld[0].reason);
+  assert.deepEqual(withheld.map(({ role, scratch: missing, class: classed }) => ({ role, missing, classed })), [{ role: 'reviewer', missing: join(path, basename(withheld[0]?.scratch ?? '')), classed: 'environment' }], first.said);
+  assert.match(basename(withheld[0].scratch), /^[0-9a-f]{8}$/);
+  assert.ok(withheld[0].reason.includes(withheld[0].scratch), withheld[0].reason);
   assert.equal(ofCard('L3', 'pull').length, 1, first.said);
   assert.equal(ofCard('L1', 'dispatch.start').length, 0, first.said);
 

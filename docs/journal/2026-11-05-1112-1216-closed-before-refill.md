@@ -14,7 +14,7 @@ The [original receipt](https://github.com/williacj/rigger/issues/1216#issuecomme
 identifies fast job 127344822669, CI run 42056050732, PR head
 589bc8eda4b8a2775bd8e86bde42b8edc9beaf6d and merge checkout
 1c9ff6f076f4bcebd04f7b3779431d2fe1242642. The original log remains owner-only at
-`/Users/cjwilliams/GitHub/rigger-worktrees/coordinator-evidence/1214-ci-flake/fast-127344822669.log`.
+`~/GitHub/rigger-worktrees/coordinator-evidence/1214-ci-flake/fast-127344822669.log`.
 The pre-repair `wc -c` and `shasum -a 256` measurements are 1018717 bytes and
 `e5f3da1ed282b867ef9e43e3582ec5e370ca933a9fc9ca0b888564a25c171294`.
 
@@ -32,7 +32,7 @@ names the exact commands, selected title, host, executable and custody. The full
 reported tests=4818, pass=4818, fail=0. All twenty targets reported tests=1, pass=1, fail=0.
 These measurements are from Node 26.13.0 on the owner's 12-CPU Darwin arm64 laptop.
 
-Owner-only originals live at `/Users/cjwilliams/GitHub/rigger-worktrees/coordinator-evidence/1216/`,
+Owner-only originals live at `~/GitHub/rigger-worktrees/coordinator-evidence/1216/`,
 outside disposable suite roots, through the final independent ruling. Each phase retains raw
 stdout/stderr, an unfiltered combined log, actual PID/exit, before/after source status and load,
 source bytes/diff and traces. `diagnostic-trace-index.json` indexes the baseline plus the twenty

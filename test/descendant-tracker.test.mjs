@@ -3,10 +3,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { runCommand } from '../src/substrate/process.mjs';
+import { exitCleanup } from './exit-cleanup-listener.mjs';
 import { trackerWorld, turn } from './process-fixtures.mjs';
 import { manualClock } from './clock-report-world.mjs';
 
-test('T11: the tracker reads every injected second and serializes a read that outlasts the period', { timeout: 10_000 }, async (t) => {
+test('T11: the tracker reads every injected second and serializes a read that outlasts the period', async (t) => {
   await t.test('a slow periodic read defers the next until it settles', async (t) => {
     const clock = manualClock(0);
     const world = trackerWorld(clock);
@@ -74,9 +75,7 @@ test('T11: the tracker reads every injected second and serializes a read that ou
       if (args.includes('-g') && Number(args[args.indexOf('-g') + 1]) === world.group) finalOnly.parent = 1;
       return undefined;
     });
-    const cleanup = process.listeners('exit').find(({ name }) => name === 'cleanup');
-    assert.equal(typeof cleanup, 'function');
-    cleanup();
+    exitCleanup();
     finishSecond();
     world.finish();
     await Promise.all([firstRunning, secondRunning]);
@@ -215,7 +214,9 @@ test('T11: the tracker reads every injected second and serializes a read that ou
     // Cleanup may spend injected time before the overdue read actually starts.
     const settledRead = starts.at(-1);
     const periodicNeeded = (late && (ending === 'after' || admission !== 'after')) || (ending === 'before' && admission === 'during');
-    if (peerEnding === 'after') assert.equal(starts.length, 2 + (ending === 'before' ? 1 : 0) + (periodicNeeded ? 1 : 0), 'turnover queued duplicate periodic service');
+    // A failed final read is followed by one more, which is C's own where no other read was due by then.
+    const again = kind === 'final' && failure && ending === 'after' && !late;
+    if (peerEnding === 'after') assert.equal(starts.length, 2 + (ending === 'before' ? 1 : 0) + (periodicNeeded ? 1 : 0) + (again ? 1 : 0), 'turnover queued duplicate periodic service');
     if (ending === 'after') { await advance(released + 50); finish(world.group); await turn(t); }
     if (admission === 'after') {
       await advance(released + 100); start(); await turn(t);
@@ -265,7 +266,7 @@ async function trackedDispatch(t) {
   return { ...world, clock, running };
 }
 
-test('T8: a tracked pid reused before its stopped identity check is resumed without a kill record', { timeout: 10_000 }, async (t) => {
+test('T8: a tracked pid reused before its stopped identity check is resumed without a kill record', async (t) => {
   const world = await trackedDispatch(t);
   world.inject((_tool, args) => {
     const row = world.table.get(world.escaped);

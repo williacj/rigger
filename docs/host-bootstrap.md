@@ -1,5 +1,5 @@
-<!-- ABOUTME: Sets up a supported macOS host for both Rigger test tiers and agent dispatch, and
-     states what a spike may collect and publish from a host it uses, on any operating system. -->
+<!-- ABOUTME: Sets up and keeps a supported macOS host for both Rigger test tiers and agent dispatch,
+     and states what a spike may collect and publish from a host it uses, on any operating system. -->
 
 # Bootstrap a Rigger macOS host, and use any host for a spike
 
@@ -16,6 +16,7 @@ The [README prerequisites](../README.md#prerequisites) own the Node floor and su
 | `gh` | Forge and board operations; authentication and Git's HTTPS credential helper. | 2.102.0. |
 | Claude Code | Claude makers and judges. | 2.1.303. |
 | Codex CLI | Codex makers and judges through the repository launchers. | 0.162.1. |
+| `temporal` (the Temporal CLI) | `npm run test:host` starts a Temporal dev server through `test/temporal-dev-server.mjs` and needs `temporal` on PATH. | No version recorded. |
 | Homebrew | Install tools such as `gh` and `vhs` where chosen. | No version recorded. |
 | `vhs` | Demo cards labelled `area:demo`, through `rigger.config.mjs`. | Installed; no version recorded. |
 | `/bin/bash` | Run `tools/coordinator/suite-slot.sh`. | No version recorded. |
@@ -46,6 +47,55 @@ The Mini's `pmset -g log`, read on 2026-11-05 by the coordinator and PM and
 [recorded on #1207](https://github.com/williacj/rigger/issues/1207), shows only the cycle ending
 at a `Wake` line. A full wake shows in that log as a `Wake` line, not a `DarkWake` line.
 
+## Restart a grown file-event service
+
+macOS delivers file-change notifications through its file-event service, `fseventsd`. Over a long
+uptime the service can grow in memory and processor use, and a grown service delivers file-change
+notifications late. A consumer's tests that wait on those notifications then fail on the host
+while the consumer's CI passes ([M8-U177](https://github.com/williacj/rigger/issues/1293#issuecomment-7206890760),
+[M8-U187](https://github.com/williacj/rigger/issues/1293#issuecomment-7218991252)).
+
+Read the service's memory and processor use as the owner's user. Both commands only read:
+
+~~~sh
+top -l 1 -stats pid,command,mem | grep '[f]seventsd'
+ps -axo pid=,rss=,%cpu=,etime=,comm= | grep '[f]seventsd'
+~~~
+
+Judge the service's memory by the last column `top` prints, its physical memory footprint. In the
+`ps` line, `rss` is resident memory in KiB, `%cpu` is processor use, and `etime` is the time since
+the service started. `rss` counts only resident memory, so it leaves out memory macOS has compressed
+or swapped out, and a grown service can read smaller there than in `top`.
+
+This guide gives no figure at which the service counts as grown, because it holds no published
+measurement of one. A service that has run since the host's last boot and holds far
+more memory than a newly started one is a candidate, where a consumer's tests also fail on file
+notifications locally and pass in CI.
+
+Nearly full swap, read with `sysctl vm.swapusage`, is also a reason to check the service, because a
+grown footprint can fill it. Other things fill swap too, so the service's own `mem` reading decides.
+
+For a host without the delay, card #1513's fixture gives a reference: it wrote 200 files one at a
+time in a directory it made, on macOS 27.2.1, arm64, and timed the file-change notification of
+each. Median latency was 32.590 ms, maximum 136.132 ms, and every write was notified. These are the
+fixture's figures, measured on 2026-11-30, and they say nothing about a grown service.
+
+A restart cleared the delay in the evidence: after the owner restarted the service, notifications
+arrived without the delay, none was missing, and the consumer's full test suite passed
+([M8-K107](https://github.com/williacj/rigger/issues/1293#issuecomment-7220969650)). The service ran
+again under a new pid afterwards ([M8-U189](https://github.com/williacj/rigger/issues/1293#issuecomment-7220554974)).
+
+**Owner step, run by hand in the owner's own terminal.** The restart ends a process no session
+started and needs `sudo`, so a session never runs it (`AGENTS.md`, "Any role": end only recorded
+processes). The owner runs:
+
+~~~sh
+sudo killall fseventsd
+~~~
+
+That is the command the owner ran in the evidence ([M8-U187](https://github.com/williacj/rigger/issues/1293#issuecomment-7218991252)).
+Read the service back with the two commands above. `ps` shows a new pid and a short `etime`.
+
 ## Lay out the checkout and local state
 
 The main checkout belongs at `~/GitHub/rigger` and is never a workspace (AGENTS.md, “Version control”). With that checkout, the engine's default worktrees.root is `../rigger-worktrees`, relative to the checkout, as [ARCHITECTURE.md, “Engine settings”](../ARCHITECTURE.md#extension-points) defines. The engine's worktree root must stay outside both the checkout and the installed package.
@@ -72,6 +122,7 @@ Set up only these host-local entries; the repository does not carry them:
 | User-level Codex configuration under `~/.codex/`, including project trust | Owner |
 | Suite slot directory beneath `$HOME/GitHub/rigger-worktrees` | `tools/coordinator/suite-slot.sh` on first use |
 | `gh` Git credential helper for HTTPS pushes | Host setup operator, by `gh auth setup-git` after owner sign-in |
+| The private list, `$HOME/.config/rigger/private-list`, on a host that pushes or posts through the checks | Owner |
 | Git user.name and user.email | Owner supplies their values |
 | `gh` sign-in as the owner's account with the scopes above | Owner |
 | Claude Code sign-in as the owner's account | Owner |
@@ -95,6 +146,45 @@ cd "$HOME/GitHub/rigger-worktrees/bootstrap-check"
 git config core.hooksPath .githooks
 git remote set-head origin -a
 ~~~
+
+### Try a different Node build for verification
+
+On macOS, two builds of the same Node version can have different startup costs.
+This matters when a suite launches many short-lived processes. Measure both tiers
+on the same checkout before choosing a build for this host.
+
+This comparison is optional. Start from a working Node and npm installation.
+Use the [Node.js release archive](https://nodejs.org/dist/) to locate the official
+macOS distribution matching `node --version` and `node -p process.arch`. Verify
+the archive against the release's authenticated checksums before extracting it.
+Put just the verified `node` executable in a dedicated directory outside the
+checkout. Keep the existing npm on PATH.
+
+In the test clone, run `sh` to open a disposable shell. In that shell, replace
+the example directory with its absolute path and run this block.
+
+~~~sh
+node_dir='/absolute/path/to/verified Node'
+original_npm=$(command -v npm) || exit 1
+npm_version=$(npm --version) || exit 1
+build=$(node -p 'process.version + " " + process.arch') || exit 1
+node -p 'process.execPath' || exit 1
+test -x "$node_dir/node" || exit 1
+export PATH="$node_dir:$PATH"
+test "$(command -v node)" = "$node_dir/node" || exit 1
+test "$(command -v npm)" = "$original_npm" || exit 1
+test "$(npm --version)" = "$npm_version" || exit 1
+test "$(node -p 'process.version + " " + process.arch')" = "$build" || exit 1
+node -p '[process.execPath, process.version, process.arch]' || exit 1
+npm --version || exit 1
+~~~
+
+Check that the second executable path is the one you selected. A failed check
+exits the disposable shell. On success, follow the verification procedure below
+in that shell, including dependency installation, `npm test` and
+`npm run test:host`. Keep separate receipts for each build. Run `exit` when
+finished and check `node -p 'process.execPath'` in the parent shell. The parent
+keeps its original PATH. Leave startup files, the installed engine and CI alone.
 
 ### Retained verification receipts
 
@@ -202,13 +292,26 @@ ps -axo pid=,command= | grep -E '([c]odex-(maker|judge|resume|retry)[.]sh|[s]uit
 
 No matching script may be running when you pull. From `~/GitHub/rigger`, run `git pull --ff-only` only after that check shows no matches. A process the session did not start belongs to the owner; do not stop it to make a pull possible.
 
+## Give a host two suite slots
+
+`tools/coordinator/suite-slot.sh` runs one command at a time unless the file `slots` in the suite slot directory holds `2`. Its header gives the values and the load limits. Set a host to two slots with:
+
+~~~sh
+dir="${RIGGER_WORKTREE_ROOT:-$HOME/GitHub/rigger-worktrees}/suite-slot"
+mkdir -p "$dir" && echo 2 > "$dir/slots.tmp" && mv -f "$dir/slots.tmp" "$dir/slots"
+~~~
+
+The rename puts a finished file in place, so no call reads it half-written. To return to one slot, run the same command with `echo 1`. Calls already running or waiting keep the count they started with.
+
 ## The pre-push content check
 
 `.githooks/pre-push` runs `.githooks/refuse-private-content.mjs`, which refuses a push that would publish content of four shapes or an entry of the private list. Its header names what it reads.
 
-The list is one UTF-8 file, private-list in the .config/rigger directory under `HOME`, outside every checkout, on the owner's laptop, held by the owner. Each line is an entry; blank lines and lines that open with `#` are skipped, and an entry has at least four characters. It holds no name or handle the owner lets a commit carry. Only the owner edits it.
+The list is one UTF-8 file, private-list in the .config/rigger directory under `HOME`, outside every checkout, on each host that pushes or posts through the checks, held by the owner. Each line is an entry; blank lines and lines that open with `#` are skipped, and an entry has at least four characters. It holds no name or handle the owner lets a commit carry. Only the owner edits it.
 
-**Hosts.** The list is on the laptop only, so only the laptop can push through the hook. Any other host that runs the hook refuses every push with an update that is no deletion. A worktree of the laptop's checkout has that checkout's absolute path as `core.hooksPath`, so it runs that checkout's copy: a branch's edit has no effect there, and merging is not enough until that checkout holds the change. A clone whose `core.hooksPath` is relative, as the Codex launchers set it, runs its own branch's copy.
+When the owner edits the list, the owner copies the edited list to every host that holds it, because a host holding an out-of-date copy passes entries it lacks.
+
+**Hosts.** The list is on each host that pushes through the hook. A host without the list that runs the hook refuses every push with an update that is no deletion. A worktree of the checkout on the owner's laptop has that checkout's absolute path as `core.hooksPath`, so it runs that checkout's copy: a branch's edit has no effect there, and merging is not enough until that checkout holds the change. A clone whose `core.hooksPath` is relative, as the Codex launchers set it, runs its own branch's copy.
 
 **Limits.** The check does not see past any of these:
 
@@ -234,7 +337,7 @@ A clean result is no privacy check under the next section.
 | T4: an MCP connector, a browser, `curl`, a program other than `gh`, the web editor, or a session in a clone elsewhere | no |
 | T5: the engine's own forge calls, and `gh` run by a session the engine dispatches | no |
 
-**Hosts.** The list is on the laptop only, so only a session on the laptop can post through the function. A Codex session that a launcher starts on any other host can post nothing, because every post outside the reads is refused for want of the list.
+**Hosts.** The list is on each host that posts through the function, so a session on any host that holds the list can post through it. A Codex session that a launcher starts on a host without the list can post nothing, because every post outside the reads is refused for want of the list.
 
 **Limits.** The check does not see past any of these:
 
@@ -267,11 +370,11 @@ acceptance, and its judges rule on it. This guide binds nobody by itself.
    - facts the card predeclares;
    - this repository's owner and name, the logins that work on it, and the commit identity the
      owner configured;
-   - the owner's laptop login name, and paths under its home directory, in citations and evidence;
+   - the owner's laptop login name, written alone;
    - public product and vendor names.
 
-   The entry for the owner's laptop login name and home paths makes no other account, device or
-   name publishable, in such a path or elsewhere. Work may link a comment of this repository that
+   That entry makes no other account, device or name publishable. A path under the laptop's home
+   directory is written with `~` for that directory. Work may link a comment of this repository that
    was public before #1485's rules, as linking it is not publishing. Copying private content out of
    such a comment stays barred.
 2. **Collection.** This rule binds the output of a command run to make evidence or to look at the

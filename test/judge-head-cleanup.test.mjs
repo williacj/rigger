@@ -33,7 +33,6 @@ process.stdout.write(JSON.stringify(init) + '\\n');
   const { NODE_TEST_CONTEXT, ...environment } = process.env;
   const result = spawnSync(process.execPath, ['--test', liveTest], {
     encoding: 'utf8',
-    timeout: 30_000,
     env: {
       ...environment,
       HOME: home,

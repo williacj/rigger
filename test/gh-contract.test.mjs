@@ -122,13 +122,18 @@ const FAKE_REPOSITORY = {
   issues: [
     { number: FACTS.issue.number, title: 'A closed card', labels: [FACTS.label, 'maker:codex'], comments: [comment('First.', 'williacj', '2026-11-01T00:00:00Z'), comment('Second.', 'williacj', '2026-11-02T00:00:00Z')] },
     { number: 1315, title: 'An open card', body: 'Its body.', labels: [FACTS.label] },
+    { number: FACTS.blocked.number, title: 'A blocked card', labels: [], blockedBy: [1540, 1539, 1532].map((number) => ({ number, state: 'CLOSED', stateReason: 'COMPLETED', closedAt: '2026-11-30T22:00:00Z' })) },
     { number: FACTS.history.number, title: 'An edited card', body: HISTORY.body, labels: [], history: { createdAt: HISTORY.createdAt, author: HISTORY.author, userContentEdits: { nodes: HISTORY.userContentEdits.nodes } } },
   ],
   issueStates: { [FACTS.issue.number]: 'closed' },
   pullRequests: [{
     number: FACTS.pull.number, head: FACTS.pull.branch, sha: FACTS.pull.head, base: FACTS.pull.base, merged: true, mergeBase: FACTS.pull.head,
     title: 'A merged pull request', body: 'Its body.', diff: DIFF,
+    files: FACTS.pull.numstat.map(({ path, deleted }) => ({ filename: path, status: deleted === 0 ? 'added' : 'modified' })),
     comments: [comment('A ruling.', 'williacj', '2026-11-04T00:00:00Z'), comment('Another.', 'williacj', '2026-11-05T00:00:00Z')],
+  }, {
+    // Holds the diff the comparison of #1202's own merge base and head serves, on a branch and base no other case reads.
+    number: FACTS.issue.number - 1, head: 'compared', sha: FACTS.pull.head, base: 'compared-base', merged: true, mergeBase: FACTS.pull.mergeBase, diff: DIFF,
   }],
   branches: ['main', FACTS.pull.branch],
   mergeable: { [FACTS.pull.number]: null },
@@ -137,6 +142,13 @@ const FAKE_REPOSITORY = {
   checks: { [FACTS.pull.head]: [{ id: 1, name: 'check (26)', status: 'completed', conclusion: 'success', app: { id: 15368 } }] },
   statuses: { [FACTS.pull.head]: [{ context: 'rigger/gate', state: 'success', creator: { login: 'rigger-gate[bot]', id: 341662075 } }] },
   rules: { main: [{ type: 'deletion' }] },
+  // The live ruleset's form, as gh 2.105.0 printed `rulesets/<id>` on 2026-12-18, with its id, node
+  // id and rules other than one deletion left out, so no pin is held here.
+  rulesets: [{
+    id: 1, name: 'Main', target: 'branch', source_type: 'Repository', source: BOARD.repo, enforcement: 'active',
+    conditions: { ref_name: { exclude: [], include: ['~DEFAULT_BRANCH', 'refs/heads/main'] } }, rules: [{ type: 'deletion' }],
+    created_at: '2026-09-24T19:18:26.505-04:00', updated_at: '2026-12-07T15:04:38.173-05:00', bypass_actors: [], current_user_can_bypass: 'never',
+  }],
   environments: {
     [FACTS.environment.name]: {
       can_admins_bypass: false,

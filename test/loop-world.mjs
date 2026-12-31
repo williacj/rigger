@@ -6,8 +6,10 @@
 import { existsSync } from 'node:fs';
 import { watch } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
+import { loopAgent } from './loop-agent.mjs';
+import { manualClock } from './loop-clock.mjs';
 import config from '../rigger.config.mjs';
 import { createFakeBoard } from './fake-board.mjs';
 import { openSink, readEvents, streamPath } from '../src/observation/sink.mjs';
@@ -21,10 +23,16 @@ import { createFakeRepository } from './fake-repository.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 import { repositoryAt } from './git-repository.mjs';
 import { mkdirSync, realpathSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import { installStandInAgent, standInAgent } from './stub-claude.mjs';
 import { sweep } from './process-fixtures.mjs';
+import { BACKSTOP, realNow, untilBackstop } from './process-fixtures.mjs';
 import { after } from 'node:test';
+import { agentFiles } from './verb-consumer.mjs';
 import { spawnSync } from 'node:child_process';
+
+/** The clock this repository's config declares, which no world here takes. */
+const liveClock = config.clock;
 
 /** One kind, selected by one label, in the shape a config's `kinds` takes. */
 export const KINDS = { change: { select: { labels: ['type:change'] }, maker: 'engineer', judges: ['owner'] } };
@@ -51,23 +59,107 @@ export const readyCard = (number, columns = COLUMNS) => cardIn(number, columns.r
 
 /** One turn of the event loop: every step already queued runs before it ends. */
 const oneTurn = () => new Promise((resolve) => setImmediate(resolve));
+export { oneTurn };
 
 /**
- * How long a wait in a test that takes no bound waits before it rejects: half of 10,000 ms, the
- * smallest bound `test/settles-within.mjs` holds, so a wait's message prints before any test's
- * own timeout. A wait in a test that takes a bound is handed half that bound instead.
+ * A clock a test steps, standing in for `owner.now` (`performance.now` unless given) while test
+ * `t` runs: it reads `at` until the test moves it to `at + ms` with `step(ms)`, and counts its
+ * reads, so a test can tell a wait polling it has looked at a reading.
  */
+export function steppedClock(t, owner = performance, at = 1_000_000) {
+  let now = at;
+  let reads = 0;
+  t.mock.method(owner, 'now', () => { reads += 1; return now; });
+  return { step: (ms) => { now = at + ms; }, reads: () => reads };
+}
+
+/**
+ * Settles once `clock` has been read twice more than when this was called, so a wait that polls
+ * it has looked at its current reading and gone round again, or once `settled()` holds, whichever
+ * comes first.
+ */
+export async function lookedAgain(clock, settled) {
+  const from = clock.reads();
+  await untilBackstop(() => clock.reads() >= from + 2 || settled());
+}
+
+/**
+ * Steps `clock`, which a wait that has begun polls, to each of `steps` ms on in turn, and answers
+ * whether `settled()` held once the wait had looked at each reading.
+ */
+export async function settledAfterSteps(clock, settled, steps) {
+  const seen = [];
+  for (const ms of steps) {
+    clock.step(ms);
+    await lookedAgain(clock, settled);
+    seen.push(settled());
+  }
+  return seen;
+}
+
+/**
+ * Builds, in a subtest of `t`, the world `build()` answers, as `{ attempts, emitter }`, has its
+ * `emitter` record an L1 `dispatch.start` that gets no end, and lets the subtest end, so the world's
+ * teardown waits on that dispatch. Answers whether the teardown had settled once `clock` was
+ * stepped to each of `steps` ms on, and how many L1 `dispatch.end` events were tried by then. The
+ * subtest is `todo`: a teardown that gives up fails it, which the caller asserts on, not the run.
+ * A setup that fails rejects naming its failure. Either way the held dispatch is then given its
+ * end, so a teardown still waiting on it ends whatever its bound.
+ */
+export async function teardownOverHeldStart(t, clock, build, steps) {
+  let built;
+  let setup;
+  let bodyEnded = false;
+  let settled = false;
+  const held = { layer: 'L1', card: 1, dispatch: 'd-held' };
+  const subtest = t.test('a world holding an accepted L1 dispatch.start with no end', { todo: 'its teardown gives up at the backstop, as the enclosing test asserts' }, () => {
+    try {
+      built = build();
+      built.emitter(held).emit('dispatch.start', { command: 'claude', timeout: 1_000 });
+    } catch (failure) {
+      setup = failure;
+      throw failure;
+    }
+    bodyEnded = true;
+  }).finally(() => { settled = true; });
+  try {
+    // A setup that failed after the world's teardown had something to wait on leaves the subtest
+    // unsettled, so its failure, and not the subtest, ends this wait.
+    await untilBackstop(() => bodyEnded || settled || setup !== undefined);
+    if (setup !== undefined || !bodyEnded) throw new Error(`the world's setup failed: ${setup?.message}`, { cause: setup });
+    // Once the teardown has read its wait's first clock reading and looked again.
+    await lookedAgain(clock, () => settled);
+    const seen = await settledAfterSteps(clock, () => settled, steps);
+    return { seen, ends: built.attempts.filter((each) => each.layer === 'L1' && each.event === 'dispatch.end').length };
+  } finally {
+    // Ends a teardown still waiting, so a failing run still ends.
+    try { built?.emitter(held).emit('dispatch.end', { exit: 0 }); } catch {}
+    await subtest;
+  }
+}
+
+/** How far a clock its caller supplied may move on before a wait given no bound rejects. */
 export const WAIT_WITHIN = 5_000;
 
 /**
  * Settles once `condition` holds, checked at once and then once per turn of the event loop, and
  * rejects naming the condition and its bound once `within` milliseconds have passed without it.
- * The clock bounds the wait and is never what it waits on, and it sleeps for no time.
+ * The clock bounds the wait and is never what it waits on, and it sleeps for no time. Given no
+ * bound, a wait on the host's clock has the backstop, which ends a hang and asks no speed of the
+ * host, and a wait on a clock `now` its caller supplies has `WAIT_WITHIN`. Whatever bound and clock
+ * it was given, it also rejects once the backstop has passed on `performance.now`, as the running
+ * test has it, or on the real clock, so no wait goes on for ever.
  */
-export async function waitFor(condition, within = WAIT_WITHIN, now = () => performance.now()) {
-  const began = now();
+export async function waitFor(condition, within, now) {
+  const bound = within ?? (now === undefined ? BACKSTOP : WAIT_WITHIN);
+  const began = performance.now();
+  const beganReal = realNow();
+  const beganGiven = now === undefined ? began : now();
   while (!condition()) {
-    if (now() - began >= within) throw new Error(`the condition ${condition} did not hold within ${within} ms`);
+    // One reading of the host's clock a turn, which a test that steps it counts.
+    const host = performance.now();
+    if ((now === undefined ? host : now()) - beganGiven >= bound) throw new Error(`the condition ${condition} did not hold within ${bound} ms`);
+    if (host - began >= BACKSTOP || realNow() - beganReal >= BACKSTOP) throw new Error(`the condition ${condition} did not hold within ${BACKSTOP} ms`);
     await oneTurn();
   }
 }
@@ -130,7 +222,7 @@ function warmedAgent(agent) {
  * so no maker's start pays the system's assessment of a file just written.
  */
 export function heldStandIns(agent, role, attempts) {
-  warmedAgent(agent);
+  if (agent.dir !== undefined) warmedAgent(agent);
   const started = [];
   // The pids of the stand-ins the test has released, whose markers may outlive the release a moment.
   const released = new Set();
@@ -308,6 +400,21 @@ export function readingLater(fake) {
  * would leave it. Both answer from memory,
  * with no process or file read.
  *
+ * `claims`, where given, is the claims dependency L3 is handed, such as the double
+ * `claimsDouble` in `test/claims-double.mjs` makes, and where none is given L3 takes v0's inline path.
+ * `memory`, where given, is the no-clock run's memory L3 is handed, the one a claims double
+ * records the judges its claims start into, as the card workflow's activities do.
+ * `poll`, where given, declares a clock trigger that never comes due, so a run is held up and reads
+ * the board each `poll` ms of `clock`, which must then be given.
+ *
+ * `eventRecord`, where given, is called with the reader of the events recorded so far and answers the
+ * reader the verb would hand L2 and L3, and where none is given neither reads the event record.
+ *
+ * `closedCards`, where given, stands in for L1's look at closed cards' directories, as `loop()` takes it.
+ *
+ * `appended` is handed each append the sink accepted, as `attempts` records it, as the sink
+ * accepts it and before the layer that made it goes on.
+ *
  * `sequence` records, in the one order they happened, each board move once the board has made
  * it, as `{ move, column }` with the item's id and the column's display name, each maker's start,
  * as `{ start }` with the item's id at its L3 `dispatch` event, and each append the sink accepted,
@@ -324,11 +431,17 @@ export function readingLater(fake) {
  * append reaches it.
  */
 /** A supplied host reaches L3 unchanged; makerHold defaults to the held-maker fixture route. */
-export function world({
+export function controlledWorld({ clock = manualClock(), codex, ...options } = {}) {
+  const agent = loopAgent(clock, codex);
+  return world({ clock, host: agent.host, ...options, controlled: agent });
+}
+
+export function world({ controlled,
   cards = [1, 2, 3, 4], columns = COLUMNS, priority, fake = boardOf(cards, columns), concurrency, fresh = true, answer = () => ({ exit: 0, output: '' }), run = 'r-test',
   items = fake.operations, board = handleOn(fake, { columns, priority }), directory = temporaryDirectory('rigger-loop-'),
   kill = async () => {}, kinds = KINDS, provisioning = {}, forge = {}, scratch,
-  workspace, workspaceTip, judgeDirectory, removeDirectories = async () => {}, clock, host, makerHold = true,
+  workspace, workspaceTip, judgeDirectory, removeDirectories = async () => {}, clock, host, makerHold = true, appended = () => {}, claims, poll,
+  memory, eventRecord, closedCards,
 } = {}) {
   const phaseTrace = [{ phase: 'warm.start', at: performance.now() }];
   if (process.env.RIGGER_596_PHASE_ACTIVE) {
@@ -347,18 +460,31 @@ export function world({
   if (scratch === undefined) {
     after(async () => {
       stopped = true;
-      sweep(agent.dir);
-      await waitFor(() => inFlight() === 0);
+      if (controlled) controlled.finish();
+      else sweep(agent.dir);
+      // A dispatch a slow host keeps in flight is waited out up to the backstop (PV-U31, PV-K26).
+      await waitFor(() => inFlight() === 0, BACKSTOP);
     });
   }
   const under = scratch ?? temporaryDirectory('rigger-loop-scratch-');
   const own = scratch === undefined ? undefined : join(scratch, `stand-in-${unowned.length}`);
   if (own !== undefined) mkdirSync(own, { recursive: true });
-  const agent = own === undefined ? standInAgent() : installStandInAgent(own);
-  if (own !== undefined) unowned.push(agent);
+  const agent = controlled ?? (own === undefined ? standInAgent() : installStandInAgent(own));
+  if (own !== undefined && !controlled) unowned.push(agent);
   const makers = [...new Set(Object.values(kinds).map((kind) => kind.maker))];
   if (makers.length !== 1) throw new Error(`a world's kinds name one maker role, and these name ${makers.join(', ')}`);
   const [role] = makers;
+  // Each failure of a supplied workspace, as it happens. L3 hands such a failure to L2 and the run
+  // goes on, so a test whose own workspace never fails reads it here.
+  const workspaceFailures = [];
+  if (workspace !== undefined && workspace !== null) {
+    const supplied = workspace;
+    workspace = (...args) => {
+      const answer = new Promise((resolve) => resolve(supplied(...args)));
+      answer.catch((failure) => { workspaceFailures.push(failure); });
+      return answer;
+    };
+  }
   const making = workspace ?? (async (card) => {
     const path = join(under, 'workspaces', `rigger-${card}`);
     try {
@@ -366,6 +492,7 @@ export function world({
     } catch (cause) {
       throw failedWorkspace(path, cause);
     }
+    holdAgentFiles(path);
     const repository = join(under, 'workspaces', 'repository');
     if (!existsSync(repository)) repositoryAt(repository);
     return { path, branch: topicFor(worktreeTopic(settings), card), scratch: join(under, 'workspaces', 'scratch', `rigger-${card}`), repository };
@@ -374,6 +501,10 @@ export function world({
   const settings = { ...config, board: { ...config.board, columns } };
   delete settings.concurrency;
   if (concurrency !== undefined) settings.concurrency = concurrency;
+  // A world has a clock only where its test asks for one, by `poll` or by setting its own in the config.
+  if (settings.clock === liveClock) delete settings.clock;
+  // A trigger that never comes due within a test holds the run up, so its polls alone read the board.
+  if (poll !== undefined) settings.clock = { poll, triggers: { later: { interval: 3_600_000, anchor: new Date(clock.now()).toISOString(), catchUp: 'skip', job: 'report' } } };
   const sequence = [];
   // No stream is a stream holding no event: the sink writes the file at its first accepted append.
   const recorded = () => (existsSync(streamPath(directory)) ? readEvents(directory) : []);
@@ -407,6 +538,7 @@ export function world({
           attempt.accepted = true;
           sequence.push({ append: event, layer: context.layer, card: context.card });
           accepted(attempt);
+          appended(attempt);
         },
       };
     },
@@ -419,8 +551,9 @@ export function world({
     },
   };
   const repository = createFakeRepository({ repo: settings.repo, issues: fake.issues(), ...forge });
-  const l2 = columnChanges({ config: settings, sink, items: moving, reads: repository.operations, repositoryWrites: {
-    postComment: repository.postComment, mergePullRequest: repository.mergePullRequest,
+  const record = eventRecord?.(recorded);
+  const l2 = columnChanges({ config: settings, sink, items: moving, reads: repository.operations, answers: record, repositoryWrites: {
+    postComment: (...args) => repository.postComment(...args), mergePullRequest: repository.mergePullRequest,
     postIssueComment: (...args) => repository.postIssueComment(...args),
     addIssueLabel: async (number, label) => {
       const labels = await repository.addIssueLabel(number, label);
@@ -444,7 +577,10 @@ export function world({
     decisions.push({ card: card.number, action, pull: pulls() });
     return action;
   };
-  const facts = factsCall({ config: settings, reads: repository.operations, decide });
+  const facts = factsCall({ config: settings, reads: repository.operations, decide, readsBlockers: true, ...(record === undefined ? {} : { answers: { record, sink } }) });
+  // What an idle poll counts a set-aside card through, which, as the verb's, records and decides nothing (`R-SCHED-158`).
+  const counting = factsCall({ config: settings, reads: repository.operations, readsBlockers: true, ...(record === undefined ? {} : { answers: { record } }),
+    decide: (card) => nextAction(card, kinds, undefined, { roles: settings.roles, provisioning, sink: { emitter: () => ({ emit: () => {} }) } }) });
   /** Opens a pull request from card `number`'s line of work, where none is open from it yet. */
   const openFrom = (number) => {
     const head = topicFor(worktreeTopic(settings), number);
@@ -476,7 +612,7 @@ export function world({
       phaseTrace.push({ phase: 'held.marker.observed', at: performance.now(), card, pid });
     }
   };
-  const traceWatcher = process.env.RIGGER_596_PHASE_ACTIVE ? watch(agent.dir, sampleTrace) : null;
+  const traceWatcher = !controlled && process.env.RIGGER_596_PHASE_ACTIVE ? watch(agent.dir, sampleTrace) : null;
   if (traceWatcher) after(() => traceWatcher.close());
   const handed = [];
   // The dispatch ids of the makers L3 started, by card.
@@ -548,6 +684,8 @@ export function world({
       }
     },
   };
+  // L3's read of the state of an issue a hold's closer names, where the handle given has one.
+  if (watched.readIssueState !== undefined) board.readIssueState = (...args) => watched.readIssueState(...args);
   /** How many dispatches L1 has recorded the start of and not yet tried to record the end of. */
   const inFlight = () => attempts.filter((each) => each.layer === 'L1' && each.event === 'dispatch.start' && each.accepted).length
     - attempts.filter((each) => each.layer === 'L1' && each.event === 'dispatch.end').length;
@@ -573,6 +711,8 @@ export function world({
     attempts,
     agent,
     sink: l3Sink,
+    /** Each failure of a supplied workspace so far, in the order they happened. */
+    workspaceFailures,
     /**
      * Whether the world has settled: every claim L3 holds is held at a stand-in that has started
      * and is unreleased, and no pull trigger is between its trigger event and its claims.
@@ -589,7 +729,7 @@ export function world({
     events: recorded,
     /** The events L3 recorded so far, in order. */
     l3Events: () => recorded().filter((event) => event.layer === 'L3'),
-    loop: loop({ config: settings, board, decide, facts, l2, sink: l3Sink, kill, workspace, workspaceTip: workspaceTip ?? (async ({ card }) => repository.held().pullRequests.find((pull) => pull.head === topicFor(worktreeTopic(settings), card) && !pull.merged)?.sha), judgeDirectory: judgeDirectory ?? makingJudgeDirectories(join(under, 'workspaces')), removeDirectories, state: directory, environment: { ...process.env, PATH: agent.first() }, run, clock, host }),
+    loop: loop({ config: settings, board, decide, facts, l2, sink: l3Sink, kill, workspace, workspaceTip: workspaceTip ?? (async ({ card }) => repository.held().pullRequests.find((pull) => pull.head === topicFor(worktreeTopic(settings), card) && !pull.merged)?.sha), judgeDirectory: judgeDirectory ?? makingJudgeDirectories(join(under, 'workspaces')), removeDirectories, state: directory, readRecord: record, environment: { ...process.env, PATH: agent.first() }, run, clock, host, claims, memory, counting, closedCards }),
   };
 }
 
@@ -623,8 +763,16 @@ const OPEN_HEAD = '0'.repeat(40);
  */
 export const oneOpenFromEveryLine = async () => ({ open: [{ number: 1, head: OPEN_HEAD, base: 'main' }], merged: [], closed: [] });
 
+/** Writes into `directory` the agent file each role of this repository's config names, as the main line it stands for holds them. */
+export function holdAgentFiles(directory) {
+  for (const [agent, content] of Object.entries(agentFiles(config))) {
+    mkdirSync(dirname(join(directory, agent)), { recursive: true });
+    writeFileSync(join(directory, agent), content);
+  }
+}
+
 /**
- * A workspace stand-in that makes the directory it answers, `rigger-<card>` under `under`, and
+ * A workspace stand-in that makes the directory it answers, holding the roles' agent files, `rigger-<card>` under `under`, and
  * answers it as L1's workspace handle does, with the card's scratch base `scratch/rigger-<card>`
  * under `under` as `scratch`, which it does not make, and as `repository` an empty git repository,
  * `repository/` under `under`, which it makes once, recording in its `made` each card and path it
@@ -638,6 +786,7 @@ export function makingWorkspaces(under) {
     await mkdir(path, { recursive: true }).catch((cause) => {
       throw failedWorkspace(path, cause);
     });
+    holdAgentFiles(path);
     if (!existsSync(repository)) repositoryAt(repository);
     made.push({ card, path });
     return { path, scratch: join(under, 'scratch', `rigger-${card}`), repository };
@@ -647,7 +796,7 @@ export function makingWorkspaces(under) {
 
 /**
  * A stand-in for L1's make of a judge's directory, `judgeDirectory(card, role, head)`, that makes
- * `judges/rigger-<card>/<role>` under `under` and `main` and `head` in it as plain directories, and
+ * `judges/rigger-<card>/<role>` under `under` and `main`, holding the roles' agent files, and `head` in it as plain directories, and
  * answers them as L1's make does: the judge's directory as `path`, `main` and `head`, the card's
  * scratch base `scratch/rigger-<card>` under `under` as `scratch`, which it does not make, and as
  * `repository` an empty git repository, `repository/` under `under`, which it makes once. It records
@@ -660,6 +809,7 @@ export function makingJudgeDirectories(under) {
   const handle = async (card, role, head) => {
     const path = join(under, 'judges', `rigger-${card}`, role);
     await mkdir(join(path, 'main'), { recursive: true });
+    holdAgentFiles(join(path, 'main'));
     await mkdir(join(path, 'head'), { recursive: true });
     if (!existsSync(repository)) repositoryAt(repository);
     made.push({ card, role, head, path });
@@ -685,6 +835,8 @@ export const DRIVEN_ROUNDS = 100;
  * every start it can, as a settling wait says, until the run ends. Answers the run's own settling,
  * so a run that fails rejects here with its failure unchanged. A run still going after
  * `DRIVEN_ROUNDS` rounds rejects here, naming the dispatches it started.
+ * A caller that sets `built.released` has the drive reject at its next round, so it starts no wait
+ * after that.
  */
 export async function drive(built, now) {
   let ended = false;
@@ -693,8 +845,11 @@ export async function drive(built, now) {
   });
   run.catch(() => {});
   for (let round = 0; !ended; round += 1) {
+    // A caller that has set `built.released` ends the drive here, before another wait reads a clock.
+    if (built.released) throw new Error(`the drive was released before the run ended, having started dispatches ${built.dispatches.started}`);
     if (round === DRIVEN_ROUNDS) throw new Error(`the run had not ended after ${DRIVEN_ROUNDS} rounds, having started dispatches ${built.dispatches.started}`);
-    await settling(built, () => ended, undefined, now);
+    // A caller passing no clock waits up to the backstop; one passing `now` keeps `waitFor`'s.
+    await settling(built, () => ended, now === undefined ? BACKSTOP : undefined, now);
     built.dispatches.releaseAll();
   }
   return run;
@@ -708,13 +863,24 @@ export async function drive(built, now) {
  * world makes its stand-ins in `scratch`, as `world` says. The test's teardown ends them, or, where
  * `scratch` is given, `endStandIns`. Answers the board, the only thing a second engine is to share
  * with the first.
+ * A caller passing `failing` has it called with the first run's failure as it happens, so it can
+ * tell its fixture's setup failing without waiting for the wait to give up.
  */
-export async function stoppedRun({ directory, scratch, now } = {}) {
+export async function stoppedRun({ directory, scratch, now, build = world } = {}) {
   const fake = boardOf([1, 2, 3]);
-  const first = world({ fake, concurrency: 2, directory, run: 'r-first', scratch });
-  first.loop.run().catch(() => {});
+  const first = build({ fake, concurrency: 2, directory, run: 'r-first', scratch });
+  // The first run's failure, where it has one: a wait for makers that never held carries it as its
+  // failure's cause, so a caller can tell why they never held.
+  let failed;
+  const { failing } = arguments[0] ?? {};
+  first.loop.run().catch((failure) => { failed = failure; failing?.(failure); });
   // Positive: until cards 1 and 2 are held.
-  await positive(() => first.dispatches.held() === 2, undefined, now);
+  // A caller passing no clock waits up to the backstop; one passing `now` keeps `waitFor`'s.
+  try {
+    await positive(() => first.dispatches.held() === 2, now === undefined ? BACKSTOP : undefined, now);
+  } catch (expired) {
+    throw failed === undefined ? expired : Object.assign(expired, { cause: failed });
+  }
   if (first.dispatches.holding().join() !== '1,2') throw new Error(`the first run was not stopped mid-dispatch of cards 1 and 2: ${first.dispatches.holding()}`);
   return fake;
 }

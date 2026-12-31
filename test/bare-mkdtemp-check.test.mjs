@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { tokenizer } from 'acorn';
 
 import { temporaryDirectory } from './temporary-directory.mjs';
+import { namesPath } from './judge-record.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -19,7 +20,7 @@ const HELPER = 'temporary-directory.mjs';
 /** The two observer collections, by file and complete token context; neither makes a directory. */
 const EXCEPTIONS = new Map([
   ['dispatch.test.mjs', "const WRITES = ['appendFileSync', 'copyFileSync', 'cpSync', 'linkSync', 'mkdirSync', 'mkdtempSync', 'openSync', 'renameSync', 'rmSync', 'rmdirSync', 'symlinkSync', 'truncateSync', 'unlinkSync', 'writeFileSync'];"],
-  ['loop.test.mjs', "for (const name of ['mkdtempSync', 'mkdirSync', 'writeFileSync', 'renameSync', 'chmodSync', 'readFileSync', 'readdirSync'])"],
+  ['loop-pull-host.test.mjs', "for (const name of ['mkdtempSync', 'mkdirSync', 'writeFileSync', 'renameSync', 'chmodSync', 'readFileSync', 'readdirSync'])"],
 ]);
 
 /** The name the check looks for, built in two parts so that this file holds no token it names. */
@@ -149,14 +150,14 @@ test('a file under the directory the tokenizer cannot read fails the check, nami
   const root = temporaryDirectory('rigger-bare-mkdtemp-');
   writeFileSync(join(root, 'unreadable.mjs'), 'const open = `never closed;\n');
 
-  assert.throws(() => bareMkdtemps(root), (error) => error.message.includes(join(root, 'unreadable.mjs')));
+  assert.throws(() => bareMkdtemps(root), (error) => namesPath(error.message, join(root, 'unreadable.mjs')));
 });
 
 // A harmless prefix moves both real observer collections without changing their operations.
 test('the observer exceptions survive unrelated source line shifts', () => {
   const root = temporaryDirectory('rigger-observer-line-shift-');
   const prefix = "import 'node:assert';\n// Unrelated observer preface.\n\n";
-  for (const file of ['dispatch.test.mjs', 'loop.test.mjs']) {
+  for (const file of ['dispatch.test.mjs', 'loop-pull-host.test.mjs']) {
     writeFileSync(join(root, file), prefix + readFileSync(join(HERE, file), 'utf8'));
   }
 
@@ -166,7 +167,7 @@ test('the observer exceptions survive unrelated source line shifts', () => {
 test('both observer exceptions refuse identifiers, other literals, other files, changed context and duplicate collections at their actual lines', () => {
   const observers = [
     ['dispatch.test.mjs', "const WRITES = ['appendFileSync', 'copyFileSync', 'cpSync', 'linkSync', 'mkdirSync', 'mkdtempSync', 'openSync', 'renameSync', 'rmSync', 'rmdirSync', 'symlinkSync', 'truncateSync', 'unlinkSync', 'writeFileSync'];", 'WRITES', 'OPERATIONS'],
-    ['loop.test.mjs', "for (const name of ['mkdtempSync', 'mkdirSync', 'writeFileSync', 'renameSync', 'chmodSync', 'readFileSync', 'readdirSync']) {}", 'name', 'operation'],
+    ['loop-pull-host.test.mjs', "for (const name of ['mkdtempSync', 'mkdirSync', 'writeFileSync', 'renameSync', 'chmodSync', 'readFileSync', 'readdirSync']) {}", 'name', 'operation'],
   ];
   for (const [file, context, binding, changed] of observers) {
     const root = temporaryDirectory('rigger-observer-context-');

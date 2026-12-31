@@ -3,7 +3,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { PassThrough } from 'node:stream';
 import { once } from 'node:events';
-import { ci, hostInvocationCommand, hostRecordInput, observeHostRecord, observeIssueTransport, publicationInvocation, reportInvocation, captureHostScenario, observeHostStep, observeWorkerTransport, observeRuntimeRecordInput, hostIssueStore, hostOutputFields } from './ci-host-fixtures.mjs';
+import { readFileSync } from 'node:fs';
+import { githubExpression, githubTruthy, declaredSchedules } from './ci-policy-fixtures.mjs';
+import { ci, hostInvocationCommand, hostRecordInput, observeHostRecord, mainRunIssueStore, ACTIONS_BOT, MAIN_RUN_COMMIT, mainRunNeeds, declaredJobStarts, runDeclaredRecordStep, observeIssueTransport, publicationInvocation, reportInvocation, captureHostScenario, observeHostStep, observeWorkerTransport, observeRuntimeRecordInput, hostIssueStore, hostOutputFields } from './ci-host-fixtures.mjs';
 
 // Break: no matching open labelled issue must create exactly one issue carrying the complete record.
 test('no matching open issue creates a body record once', async () => {
@@ -42,7 +44,7 @@ test('recording ignores non-scheduled non-current and successful or unstarted ho
     assert.equal(requests.length, 0, JSON.stringify(change));
     assert.equal(result.state, 'skipped');
   }
-  assert.equal(ci.jobs['host-record'].if, "${{ always() && github.event_name == 'schedule' && needs.nightly.result == 'failure' }}");
+  assert.equal(ci.jobs['host-record'].if, "${{ always() && github.event_name == 'schedule' && (needs.nightly.result == 'failure' || needs.plan.outputs.mode == 'MAIN_RUN' && (needs.full_ordinary.result == 'failure' || needs.full_host.result == 'failure' || needs.demo.result == 'failure')) }}");
 });
 
 // REST issue list/read/comments doubles retain raw body fields; titles and labels are literal independent premises.
@@ -242,7 +244,11 @@ test('identity lookup refuses malformed or incomplete originals before replay or
 test('both admitted writer orders fresh-read one store and preserve two distinct invocation records', async () => {
   assert.deepEqual(ci.jobs['host-record'].concurrency, { group: 'ci-host-record', 'cancel-in-progress': 'false', queue: 'max' });
   assert.deepEqual(ci.jobs['host-record'].permissions, { issues: 'write' });
-  assert.equal(ci.concurrency, undefined);
+  assert.equal(ci.concurrency['cancel-in-progress'], 'false');
+  // The workflow-level group serializes main runs alone: a pull request run's or the daily run's group is its own run id.
+  for (const github of [{ event_name: 'pull_request', run_id: 7, event: {} }, { event_name: 'schedule', run_id: 7, event: { schedule: declaredSchedules(readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8')).daily[0] } }]) {
+    assert.equal(String(githubExpression(ci.concurrency.group, { github })), '7', github.event_name);
+  }
   for (const [name, job] of Object.entries(ci.jobs)) if (name !== 'host-record') assert.equal(job.concurrency, undefined);
   assert.equal(ci.jobs['host-record'].steps.some(step => /checkout|download-artifact/.test(step.uses ?? '')), false);
   for (const order of [[123, 124], [124, 123]]) for (const existing of [false, true]) {
@@ -507,10 +513,9 @@ test('issues-only runtime consumes verified transport and authentic workflow con
   assert.equal(actual.event, 'schedule'); assert.equal(actual.runId, 123); assert.equal(actual.runAttempt, 1); assert.equal(actual.job, 'nightly');
   assert.equal(actual.source, input.source, 'later context SHA must not replace the source already verified by the host worker');
   const job = ci.jobs['host-record'];
-  assert.deepEqual(job.needs, ['nightly']);
-  assert.equal(job.if, "${{ always() && github.event_name == 'schedule' && needs.nightly.result == 'failure' }}");
+  assert.deepEqual([...job.needs].sort(), ['demo', 'full_host', 'full_ordinary', 'nightly', 'plan']);
+  assert.equal(job.if, "${{ always() && github.event_name == 'schedule' && (needs.nightly.result == 'failure' || needs.plan.outputs.mode == 'MAIN_RUN' && (needs.full_ordinary.result == 'failure' || needs.full_host.result == 'failure' || needs.demo.result == 'failure')) }}");
   assert.deepEqual(job.permissions, { issues: 'write' });
-  assert.equal(job.steps.at(-1).run, 'node --input-type=module -e "$CI_RECORD"');
   assert.equal(job.steps.at(-1).env.CI_RECORD_INPUT, '${{ toJSON(needs.nightly.outputs) }}');
   assert.equal(job.steps.at(-1).env.CI_RECORD_ACTION, 'run');
   const manual = await observeRuntimeRecordInput({ ...env, GITHUB_EVENT_NAME: 'workflow_dispatch' });
@@ -596,4 +601,223 @@ test('a new real run attempt contributes a distinct record to the existing issue
   assert.ok(store.comments[0].body.includes('"runAttempt":2'));
   assert.equal((await observeHostRecord(second, store.request)).state, 'already-recorded');
   assert.equal(store.comments.length, 1);
+});
+
+// D42 rule 3: a main run's failed slow job is recorded on an open `main-run` issue (card #1676, rows
+// F1 to F8). Each test runs the recording step as ci.yml declares it, against a fake forge.
+const issuesPath = '/repos/williacj/rigger/issues';
+const mainRunList = issuesPath + '?state=open&labels=main-run&per_page=100&page=1';
+const record = (results, store, options) => runDeclaredRecordStep('host-record', mainRunNeeds(results), store, options);
+const recordedOn = (issue) => [issue.body, ...issue.comments.map(comment => comment.body)].some(text => text.includes('/actions/runs/4321'));
+
+test('D42 main run F1: a main run whose three slow jobs all succeeded records nothing, and the step exits 0 with no forge call', async () => {
+  for (const issues of [[], [{ number: 71 }]]) {
+    const store = mainRunIssueStore(issues);
+    const step = await record({}, store);
+    assert.equal(step.exitCode ?? 0, 0, JSON.stringify(issues));
+    assert.deepEqual(store.requests, [], JSON.stringify(issues));
+  }
+});
+
+test('D42 main run F2: a failed slow job with no open main-run issue opens one labelled main-run', async () => {
+  const store = mainRunIssueStore([{ number: 70, state: 'closed' }, { number: 72, pull_request: true }]);
+  const step = await record({ full_host: 'failure' }, store);
+  assert.deepEqual(store.writes.map(([path]) => path), [issuesPath]);
+  assert.deepEqual(store.writes[0][1].labels, ['main-run']);
+  assert.deepEqual([step.exitCode ?? 0, step.results.at(-1).state, step.results.at(-1).issue], [0, 'created', 102]);
+});
+
+test('D42 main run F3: a failed slow job with one open main-run issue comments on it and opens none', async () => {
+  const store = mainRunIssueStore([{ number: 71 }]);
+  const step = await record({ demo: 'failure' }, store);
+  assert.deepEqual(store.writes.map(([path]) => path), [issuesPath + '/71/comments']);
+  assert.deepEqual([step.results.at(-1).state, step.results.at(-1).issue], ['commented', 71]);
+});
+
+test('D42 main run F4: with two or more open main-run issues the record comments on the lowest-numbered, naming the others', async () => {
+  for (const more of [0, 97, 98]) {
+    const extra = Array.from({ length: more }, (_, at) => ({ number: 200 + at }));
+    const store = mainRunIssueStore([{ number: 75 }, ...extra, { number: 71 }, { number: 73 }]);
+    await record({ full_ordinary: 'failure' }, store);
+    assert.deepEqual(store.writes.map(([path]) => path), [issuesPath + '/71/comments'], more + ' more');
+    for (const other of [73, 75, ...extra.map(issue => issue.number)]) assert.match(store.writes[0][1].body, new RegExp('#' + other + '\\b'), more + ' more: #' + other);
+  }
+});
+
+test('D42 main run F5: a main run with no failed slow job but one cancelled or skipped records nothing', async () => {
+  for (const results of [{ full_host: 'cancelled' }, { demo: 'skipped' }, { full_ordinary: 'cancelled', full_host: 'skipped' }]) {
+    const store = mainRunIssueStore([{ number: 71 }]);
+    assert.equal(declaredJobStarts('host-record', mainRunNeeds(results)), false, JSON.stringify(results));
+    await record(results, store);
+    assert.deepEqual(store.requests, [], JSON.stringify(results));
+  }
+});
+
+test('D42 main run F6: a refused or failed lookup or write fails the recording step, naming the refused call, and writes nothing', async () => {
+  const refuse = (method, path, answer) => ({ before: (asked, options) => (options.method ?? 'GET') === method && asked === path ? answer() : undefined });
+  for (const [issues, method, path] of [
+    [[], 'GET', mainRunList], [[], 'POST', issuesPath],
+    [[{ number: 71 }], 'GET', issuesPath + '/71'], [[{ number: 71, comments: [{ id: 1, body: 'An earlier record' }] }], 'GET', issuesPath + '/71/comments?per_page=100&page=1'],
+    [[{ number: 71 }], 'POST', issuesPath + '/71/comments'],
+  ]) {
+    for (const answer of [() => ({ status: 403, body: { message: 'Resource not accessible by integration' }, link: null }), () => { throw new TypeError('fetch failed'); }]) {
+      const store = mainRunIssueStore(issues, refuse(method, path, answer));
+      const step = await record({ full_host: 'failure' }, store);
+      assert.equal(step.exitCode, 1, method + ' ' + path);
+      assert.ok(step.errors.some(line => line.includes(method + ' ' + path)), method + ' ' + path + ': ' + JSON.stringify(step.errors));
+      assert.deepEqual(store.writes, [], 'a refused lookup or write lands no record: ' + method + ' ' + path);
+    }
+  }
+});
+
+test('D42 main run F7: the recording step rerun after a write whose response was lost writes no second record', async () => {
+  const older = Array.from({ length: 100 }, (_, at) => ({ id: at + 1, body: 'An earlier comment ' + at }));
+  for (const [issues, lostPath] of [[[], issuesPath], [[{ number: 71 }], issuesPath + '/71/comments'], [[{ number: 71, comments: older }], issuesPath + '/71/comments']]) {
+    const store = mainRunIssueStore(issues);
+    const lose = (path, init) => init.method === 'POST' && path === lostPath && store.writes.length === 1;
+    assert.equal((await record({ full_host: 'failure' }, store, { lose })).exitCode, 1, 'the lost response fails the first step');
+    assert.equal(store.writes.length, 1, 'the first write landed');
+    const rerun = await record({ full_host: 'failure' }, store, { lose });
+    assert.deepEqual([rerun.exitCode ?? 0, rerun.results.at(-1).state], [0, 'already-recorded'], lostPath);
+    assert.equal(store.writes.length, 1, 'no second issue and no second comment: ' + lostPath);
+  }
+});
+
+test('D42 main run F8: an open issue that closes between the lookup and the write leaves the record on an open main-run issue', async () => {
+  const store = mainRunIssueStore([{ number: 71 }], { before: (path, options, held) => {
+    if (options.method === 'POST' && path === issuesPath + '/71/comments') held.issues[0].state = 'closed';
+  } });
+  const step = await record({ full_host: 'failure' }, store);
+  const landed = store.issues.find(issue => issue.number === step.results.at(-1).issue);
+  assert.equal(landed.state, 'open');
+  assert.ok(landed.labels.some(label => label.name === 'main-run'));
+  assert.ok(recordedOn(landed), 'the record is on it');
+});
+
+test('D42 main run F7 and F8: a replay whose earlier record\'s issue closes as it reads it lands the record on an open main-run issue', async () => {
+  for (const closing of [issuesPath + '/71', issuesPath + '/71/comments?per_page=100&page=1']) {
+    let replaying = false;
+    const store = mainRunIssueStore([{ number: 71 }], { before: (path, options, held) => {
+      if (replaying && !options.method && path === closing) held.issues[0].state = 'closed';
+    } });
+    const lose = (path, init) => init.method === 'POST' && store.writes.length === 1;
+    await record({ full_host: 'failure' }, store, { lose });
+    replaying = true;
+    const step = await record({ full_host: 'failure' }, store, { lose });
+    const landed = store.issues.find(issue => issue.number === step.results.at(-1).issue);
+    assert.deepEqual([landed.state, landed.labels.some(label => label.name === 'main-run')], ['open', true], closing);
+    assert.ok(recordedOn(landed), 'the record is on it: ' + closing);
+  }
+});
+
+test('D42 main run F7: a marker in a record the workflow did not write never stands for the record', async () => {
+  const marker = '<!-- main-run-record {"repository":"williacj/rigger","runId":4321} -->';
+  for (const issue of [{ number: 71, comments: [{ id: 1, body: 'Quoting the run:\n' + marker }] }, { number: 71, body: marker + '\n' }]) {
+    const store = mainRunIssueStore([issue]);
+    const step = await record({ full_host: 'failure' }, store);
+    assert.equal(step.results.at(-1).state, 'commented', JSON.stringify(issue));
+    assert.deepEqual(store.writes.map(([path]) => path), [issuesPath + '/71/comments']);
+  }
+  const written = mainRunIssueStore([{ number: 71, comments: [{ id: 1, body: 'Earlier record\n' + marker, user: ACTIONS_BOT }] }]);
+  assert.equal((await record({ full_host: 'failure' }, written)).results.at(-1).state, 'already-recorded', 'the workflow\'s own record');
+});
+
+test('D42 main run F2 and F3: the record names the run\'s URL, the commit it selected and exactly the slow jobs that failed', async () => {
+  const conclusions = ['success', 'failure', 'cancelled', 'skipped'];
+  for (const issues of [[], [{ number: 71 }]]) {
+    for (const full_ordinary of conclusions) for (const full_host of conclusions) for (const demo of conclusions) {
+      const results = { full_ordinary, full_host, demo };
+      const failed = Object.keys(results).filter(job => results[job] === 'failure');
+      if (failed.length === 0) continue;
+      const store = mainRunIssueStore(issues);
+      await record(results, store);
+      const lines = store.writes[0][1].body.split('\n');
+      const field = name => lines.filter(line => line.startsWith(name + ': ')).map(line => line.slice(name.length + 2));
+      const where = JSON.stringify([issues.length, results]);
+      assert.deepEqual(field('Run'), ['https://github.com/williacj/rigger/actions/runs/4321'], where);
+      assert.deepEqual(field('Commit'), [MAIN_RUN_COMMIT], where);
+      assert.deepEqual(field('Failed'), [failed.map(job => '`' + job + '`').join(', ')], where);
+    }
+  }
+});
+
+test('D42 main run: a later main run\'s failure at a later commit comments on the issue the first one opened and opens none', async () => {
+  const store = mainRunIssueStore();
+  const first = (await record({ full_host: 'failure' }, store)).results.at(-1);
+  assert.equal(first.state, 'created');
+  const later = await runDeclaredRecordStep('host-record', mainRunNeeds({ demo: 'failure' }, { selected: 'b'.repeat(40) }), store, { runId: 4322 });
+  assert.deepEqual([later.results.at(-1).state, later.results.at(-1).issue], ['commented', first.issue]);
+  assert.deepEqual(store.writes.map(([path]) => path), [issuesPath, issuesPath + '/' + first.issue + '/comments']);
+  assert.ok(store.writes[1][1].body.includes('b'.repeat(40)));
+});
+
+test('D42 main run: the recording job needs the plan and the three slow jobs, and starts for a scheduled run whose nightly failed or whose main run had a slow job fail', () => {
+  assert.deepEqual([...ci.jobs['host-record'].needs].sort(), ['demo', 'full_host', 'full_ordinary', 'nightly', 'plan']);
+  assert.deepEqual(ci.jobs['host-record'].permissions, { issues: 'write' });
+  const starts = (results, options, github) => declaredJobStarts('host-record', mainRunNeeds(results, options), github);
+  assert.equal(starts({ full_ordinary: 'skipped', full_host: 'skipped' }, { nightly: 'failure', selected: '' }), true, 'a failed nightly');
+  for (const job of ['full_ordinary', 'full_host', 'demo']) assert.equal(starts({ [job]: 'failure' }), true, job);
+  for (const result of ['success', 'cancelled', 'skipped']) assert.equal(starts({ full_host: result }), false, result);
+  for (const event_name of ['workflow_dispatch', 'push', 'pull_request']) assert.equal(starts({ full_host: 'failure' }, { nightly: 'failure' }, { event_name }), false, event_name);
+});
+
+// D42 rule 2's marker, posted by the `main-run-mark` job (card #1676, rows K1 to K5).
+const statusPath = '/repos/williacj/rigger/statuses/' + MAIN_RUN_COMMIT;
+const mark = (results, store, options) => runDeclaredRecordStep('main-run-mark', mainRunNeeds(results, options), store);
+
+test('D42 main run K1: three successful slow jobs post one ci/main-run success on the event commit, pointing at the run', async () => {
+  const store = mainRunIssueStore();
+  assert.equal(declaredJobStarts('main-run-mark', mainRunNeeds({})), true);
+  const step = await mark({}, store);
+  assert.equal(step.exitCode ?? 0, 0);
+  assert.deepEqual(store.writes.map(([path]) => path), [statusPath]);
+  assert.deepEqual([store.statuses[0].state, store.statuses[0].context, store.statuses[0].target_url], ['success', 'ci/main-run', 'https://github.com/williacj/rigger/actions/runs/4321']);
+});
+
+test('D42 main run K2: slow jobs that each succeeded or failed, at least one failing, post one ci/main-run failure on the event commit, pointing at the run', async () => {
+  for (const results of [{ full_ordinary: 'failure' }, { full_host: 'failure' }, { demo: 'failure' }, { full_ordinary: 'failure', demo: 'failure' }, { full_ordinary: 'failure', full_host: 'failure', demo: 'failure' }]) {
+    const store = mainRunIssueStore();
+    assert.equal(declaredJobStarts('main-run-mark', mainRunNeeds(results)), true, JSON.stringify(results));
+    await mark(results, store);
+    assert.deepEqual(store.writes.map(([path]) => path), [statusPath], JSON.stringify(results));
+    assert.deepEqual([store.statuses[0].state, store.statuses[0].context, store.statuses[0].target_url], ['failure', 'ci/main-run', 'https://github.com/williacj/rigger/actions/runs/4321'], JSON.stringify(results));
+  }
+});
+
+// GitHub cancels a job that exceeds its `timeout-minutes` ("The maximum number of minutes to let a
+// job run before GitHub automatically cancels it",
+// https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idtimeout-minutes),
+// so a timed-out job's `needs.<job>.result` is taken as `cancelled`.
+test('D42 main run K3: any slow job cancelled, a timed-out one among them, or skipped posts no marker', async () => {
+  for (const results of [{ full_ordinary: 'cancelled' }, { full_host: 'cancelled' }, { demo: 'cancelled' }, { full_ordinary: 'skipped' }, { full_host: 'skipped' }, { demo: 'skipped' }, { full_ordinary: 'failure', full_host: 'cancelled' }]) {
+    const store = mainRunIssueStore();
+    assert.equal(declaredJobStarts('main-run-mark', mainRunNeeds(results)), false, JSON.stringify(results));
+    await mark(results, store);
+    assert.deepEqual(store.requests, [], JSON.stringify(results));
+  }
+});
+
+test('D42 main run K4: a refused or failed marker write fails the marking step, naming the call', async () => {
+  for (const answer of [() => ({ status: 403, body: { message: 'Resource not accessible by integration' }, link: null }), () => { throw new TypeError('fetch failed'); }]) {
+    const store = mainRunIssueStore([], { before: (path, options) => options.method === 'POST' ? answer() : undefined });
+    const step = await mark({}, store);
+    assert.equal(step.exitCode, 1);
+    assert.ok(step.errors.some(line => line.includes('POST ' + statusPath)), JSON.stringify(step.errors));
+  }
+});
+
+test('D42 main run K5: a run that selected nothing, or whose plan failed, posts no marker', async () => {
+  for (const options of [{ selected: '' }, { plan: 'failure' }]) {
+    const store = mainRunIssueStore();
+    assert.equal(declaredJobStarts('main-run-mark', mainRunNeeds({}, options)), false, JSON.stringify(options));
+    await mark({}, store, options);
+    assert.deepEqual(store.requests, [], JSON.stringify(options));
+  }
+});
+
+test('D42 main run: main-run-mark is a job of the run it marks, needing the plan and the three slow jobs, granted statuses write alone', () => {
+  const job = ci.jobs['main-run-mark'];
+  assert.deepEqual([...job.needs].sort(), ['demo', 'full_host', 'full_ordinary', 'plan']);
+  assert.deepEqual(job.permissions, { statuses: 'write' });
+  for (const event_name of ['workflow_dispatch', 'push', 'pull_request']) assert.equal(declaredJobStarts('main-run-mark', mainRunNeeds({}), { event_name }), false, event_name);
 });

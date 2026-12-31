@@ -23,12 +23,15 @@ const AGENT = { view: 'read', diff: 'read', create: 'write', comment: 'write' };
 /** The `gh issue` subcommands the fake gh answers, each a read or a write. */
 const ISSUE_COMMANDS = { comment: 'write' };
 
+/** The `gh secret` subcommands the fake gh answers, each a read or a write. */
+const SECRET_COMMANDS = { set: 'write' };
+
 /**
  * The class of `command`, a command as the fake gh's `commandOf` writes it: `read` where it changes
  * nothing on the forge, `write` where it does, and null where it is neither or cannot be read. A
  * GraphQL request is its operations' type; a REST request under `repos/` its one named method, as
  * the read runner admits only a named GET; an agent command its `gh pr` subcommand; `gh --version`
- * a read, as the read runner admits it; a `gh issue` command its subcommand.
+ * a read, as the read runner admits it; a `gh issue` or `gh secret` command its subcommand.
  */
 export function classify(command) {
   if (command.startsWith(GRAPHQL)) {
@@ -53,6 +56,7 @@ export function classify(command) {
   if (words[1] === 'pr') return Object.hasOwn(AGENT, words[2]) ? AGENT[words[2]] : null;
   if (words.length === 2 && words[1] === '--version') return 'read';
   if (words[1] === 'issue') return Object.hasOwn(ISSUE_COMMANDS, words[2]) ? ISSUE_COMMANDS[words[2]] : null;
+  if (words[1] === 'secret') return Object.hasOwn(SECRET_COMMANDS, words[2]) ? SECRET_COMMANDS[words[2]] : null;
   return null;
 }
 
@@ -79,6 +83,8 @@ const LABEL = config.kinds.change.select.labels[0];
 export const FACTS = {
   pull: {
     number: 1202, branch: 'rigger-1194', head: 'd902e65cecf9ff58de29e48bb55d714704c885ae', base: 'main', mergeCommit: 'f3769f2482ef8cbffb573ee427fd112e68d2515f',
+    // `git merge-base` of the merge commit's first parent and the head: the commit #1202's diff is taken from.
+    mergeBase: '233bb948bd16597e12f002e836dc0c3277367b74',
     numstat: [
       { added: 49, deleted: 0, path: 'docs/journal/2026-11-02-1823-1194-nested-ownership.md' },
       { added: 618, deleted: 0, path: 'test/never-stop-nested-ownership-decisions.test.mjs' },
@@ -89,6 +95,9 @@ export const FACTS = {
   // Issue #1302's body was edited: measurement A in `readIssueHistory`'s note in
   // src/substrate/forge/read.mjs read four revisions of it on 2026-11-10, and an edit stays in its history.
   history: { number: 1302 },
+  // Issue #1533 is blocked by #1540, #1539 and #1532, each closed as completed: measured with
+  // `gh api graphql` on 2026-12-22, read-only, selecting its `blockedBy` (card #1815).
+  blocked: { number: 1533 },
   missing: 999999,
   file: {
     commit: '52fb8a3d15a7f6842436a7295edb52c4b7a4ad35',
@@ -422,9 +431,32 @@ export const GH_CASES = [
     },
   },
   {
+    name: 'an issue\'s blockers, a page and the page after it',
+    run: (ask, target) => paged(ask, (args) => repositoryQuery(target, `issue(number: ${FACTS.blocked.number}) { blockedBy(${args}) { pageInfo { hasNextPage endCursor } nodes { number state stateReason closedAt repository { nameWithOwner } } } }`),
+      (blockedBy) => onRepository({ issue: obj({ blockedBy }) }), (held) => held.repository.issue.blockedBy,
+      obj({ number: num, state: either(exactly('OPEN'), exactly('CLOSED')), stateReason: either(nul, str), closedAt: either(nul, str), repository: obj({ nameWithOwner: str }) })),
+  },
+  {
     name: 'an issue\'s timeline, a page and the page after it',
     run: (ask, target) => paged(ask, (args) => repositoryQuery(target, `issue(number: ${FACTS.issue.number}) { timelineItems(itemTypes: [ISSUE_COMMENT, LABELED_EVENT, UNLABELED_EVENT, CLOSED_EVENT, REOPENED_EVENT], ${args}) { pageInfo { hasNextPage endCursor } nodes { ${TIMELINE} } } }`),
       (timelineItems) => onRepository({ issue: obj({ timelineItems }) }), (held) => held.repository.issue.timelineItems, TIMELINE_NODE),
+  },
+  {
+    // GitHub answers every kind of issue event; the read takes the label changes, so the case ties their form.
+    name: 'an issue\'s label changes, read from its events over REST',
+    run: async (ask, target) => {
+      // A label event must carry what the read takes; any other kind of event only its kind.
+      const change = rest({ event: either(exactly('labeled'), exactly('unlabeled')), actor: either(nul, rest({ login: str })), created_at: str, label: rest({ name: str }) });
+      const other = rest({ event: (value, path) => (typeof value === 'string' && !['labeled', 'unlabeled'].includes(value)) || unlike(path, `${JSON.stringify(value)} is a label event or no kind`) });
+      const events = printed(await ask(restGet(target, `issues/${FACTS.issue.number}/events?per_page=100&page=1`)), list(either(change, other)));
+      assert.ok(events.some((event) => event.event === 'labeled' && event.label?.name === FACTS.label), `issue #${FACTS.issue.number}'s events hold no addition of ${FACTS.label}`);
+    },
+  },
+  {
+    name: 'a branch\'s head',
+    run: async (ask, target) => {
+      data(await ask(graphql(repositoryQuery(target, `ref(qualifiedName: ${quoted('refs/heads/main')}) { target { oid } }`))), onRepository({ ref: obj({ target: obj({ oid: sha }) }) }));
+    },
   },
   {
     name: 'the open issues carrying a label, a page and the page after it',
@@ -460,6 +492,12 @@ export const GH_CASES = [
     },
   },
   {
+    name: 'a pull request\'s description',
+    run: async (ask, target) => {
+      data(await ask(graphql(repositoryQuery(target, `pullRequest(number: ${FACTS.pull.number}) { body }`))), onRepository({ pullRequest: obj({ body: str }) }));
+    },
+  },
+  {
     name: 'a pull request\'s diff over REST',
     run: async (ask, target) => {
       const answer = await ask(restGet(target, `pulls/${FACTS.pull.number}`, '-H', DIFF));
@@ -473,6 +511,25 @@ export const GH_CASES = [
       const answer = await ask(restGet(target, `pulls/${FACTS.pull.number}`, '-H', DIFF, '--allow-escape-sequences'));
       assert.equal(answer.status, 0, answer.stderr);
       assert.deepEqual(numstatOf(answer.stdout), FACTS.pull.numstat);
+    },
+  },
+  {
+    name: 'the diff of the comparison of a pull request\'s merge base and head, with escape sequences allowed',
+    run: async (ask, target) => {
+      const answer = await ask(restGet(target, `compare/${FACTS.pull.mergeBase}...${FACTS.pull.head}`, '-H', DIFF, '--allow-escape-sequences'));
+      assert.equal(answer.status, 0, answer.stderr);
+      assert.deepEqual(numstatOf(answer.stdout), FACTS.pull.numstat);
+    },
+  },
+  {
+    name: 'a pull request\'s changed files over REST, its count of them, and the page past the last',
+    run: async (ask, target) => {
+      const entry = rest({ filename: str, status: str, contents_url: str });
+      const files = printed(await ask(restGet(target, `pulls/${FACTS.pull.number}/files?per_page=100&page=1`)), list(entry, { min: 1 }));
+      assert.deepEqual(files.map((file) => file.filename), FACTS.pull.numstat.map((file) => file.path));
+      for (const file of files) assert.equal(new URL(file.contents_url).searchParams.get('ref'), FACTS.pull.head, file.filename);
+      assert.deepEqual(printed(await ask(restGet(target, `pulls/${FACTS.pull.number}/files?per_page=100&page=2`)), list(entry)), []);
+      assert.equal(printed(await ask(restGet(target, `pulls/${FACTS.pull.number}`)), rest({ changed_files: num })).changed_files, files.length);
     },
   },
   {
@@ -527,6 +584,19 @@ export const GH_CASES = [
     name: 'the rules in force on a branch',
     run: async (ask, target) => {
       printed(await ask(restGet(target, 'rules/branches/main?per_page=100&page=1')), list(rest({ type: str }), { min: 1 }));
+    },
+  },
+  {
+    name: "the repository's own rulesets, listed without their rules",
+    run: async (ask, target) => {
+      printed(await ask(restGet(target, 'rulesets?includes_parents=false&per_page=100&page=1')), list(rest({ id: num, name: str, enforcement: str, source_type: exactly('Repository') })));
+    },
+  },
+  {
+    name: 'a ruleset in detail, with its rules, by the ID its list answers',
+    run: async (ask, target) => {
+      const [listed] = printed(await ask(restGet(target, 'rulesets?includes_parents=false&per_page=100&page=1')), list(rest({ id: num }), { min: 1 }));
+      printed(await ask(restGet(target, `rulesets/${listed.id}`)), rest({ id: exactly(listed.id), name: str, enforcement: str, rules: list(rest({ type: str }), { min: 1 }) }));
     },
   },
   {

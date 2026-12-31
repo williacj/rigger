@@ -1,8 +1,8 @@
 // ABOUTME: Reports which words a clause gained or lost when it moved between documents, and which clauses moved nowhere at all.
 
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { dirname } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { gitEnvironment } from '../src/substrate/git-environment.mjs';
@@ -52,7 +52,8 @@ const INVOCATIONS = `absorption-check accepts two invocations, and no other:
 
 <source.md> may be a git <ref>:<path>, which is how the section this compares
 from is reached at all: 755c809 dissolved it from the working tree.
-  absorption-check '755c809^:ARCHITECTURE.md' docs/spec/requirements.md`;
+<destination.md> may be a directory, whose documents are read together.
+  absorption-check '755c809^:ARCHITECTURE.md' docs/spec/requirements/`;
 
 // The section the two-document form compares from. It lives at a ref rather than in the working
 // tree: 755c809 dissolved it, and the same commit added this script.
@@ -153,8 +154,14 @@ export function bullets(path, heading) {
     .filter(Boolean);
 }
 
-/** Pull the requirement rows out of the requirements table. */
+/**
+ * Pull the requirement rows out of the requirements tables: one document's, or those of every
+ * document in a directory, as `docs/spec/requirements/` holds them, in name order.
+ */
 export function rows(path) {
+  if (statSync(path).isDirectory()) {
+    return readdirSync(path).sort().flatMap((name) => rows(join(path, name)));
+  }
   const found = [];
   let requirements = false;
   for (const line of readFileSync(path, 'utf8').split('\n')) {
@@ -191,9 +198,11 @@ export function report(sources, destRows, { min = 0.2, show = 4 } = {}) {
     // Asymmetric on purpose. A word is only LOST if no row that absorbed the clause
     // carries it, so dropped is judged against every match. A word is only WIDER if
     // the row closest to the clause added it; judged against all matches, the union
-    // is the whole vocabulary and says nothing.
+    // is the whole vocabulary and says nothing. The closest rows are the first two and every row
+    // tied with the second, so which of the tied rows is read first cannot hide a widening.
     const isMech = (w) => MECHANISM.has(w) || MECHANISM.has(stem(w));
-    const wide = compare(source, ranked.slice(0, 2).map((r) => r.text));
+    const closest = ranked.filter((r, at) => at < 2 || r.s === ranked[1].s);
+    const wide = compare(source, closest.map((r) => r.text));
     const lost = compare(source, ranked.map((r) => r.text));
     return {
       source,

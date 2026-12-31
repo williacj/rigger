@@ -17,7 +17,7 @@ import template from '../templates/rigger.config.mjs';
 import { once as onceVerb } from '../src/cli/once.mjs';
 import { readGroups, recordPath, writeGroups } from '../src/execution/groups.mjs';
 import { readEvents } from '../src/observation/sink.mjs';
-import { installFakeGh } from './fake-gh.mjs';
+import { installFakeGh, seedRepository } from './fake-gh.mjs';
 import { repositoryAt, withOrigin } from './git-repository.mjs';
 import { TAIL, alive, ended, fixture, shellQuote, holding, leave, read, running, startGroup, turn, until, withoutLeader } from './process-fixtures.mjs';
 import { leaveWorking } from './process-fixtures.mjs';
@@ -26,6 +26,7 @@ import { chmodSync, rmSync, statSync } from 'node:fs';
 import { SETTLES_WITHIN as BOUNDS } from './settles-within.mjs';
 import { standInAgent } from './stub-claude.mjs';
 import { descendantCommand, descendantsReady } from './process-fixtures.mjs';
+import { agentFiles } from './verb-consumer.mjs';
 
 /** The stand-in agent every maker in this file runs as, on the PATH each verb runs under. */
 const agent = standInAgent();
@@ -68,7 +69,7 @@ function consumerIn(t, items, { hangs = false } = {}) {
   const directory = holding(t);
   const kinds = Object.fromEntries(Object.entries(template.kinds).map(([name, kind]) => [name, { ...kind, provisioning: [] }]));
   const config = { ...template, repo: REPO, board: { ...template.board, project: PROJECT }, concurrency: 3, kinds };
-  const repository = withOrigin(repositoryAt(join(directory, 'consumer'), { 'rigger.config.mjs': `export default ${JSON.stringify(config)};\n` }), join(directory, 'origin.git'));
+  const repository = withOrigin(repositoryAt(join(directory, 'consumer'), { 'rigger.config.mjs': `export default ${JSON.stringify(config)};\n`, ...agentFiles(config) }), join(directory, 'origin.git'));
   mkdirSync(join(directory, 'fake'));
   const fake = installFakeGh(join(directory, 'fake'), {
     repo: REPO, project: PROJECT, board: { columns: Object.values(template.board.columns), fields: [{ name: template.board.priority.field, options: template.board.priority.options }], items },
@@ -207,14 +208,27 @@ function assertKillsFirst(world, pids) {
 }
 
 /**
+ * What the end of a maker's scratch directory records before L2 acts on the outcome: L2's read of
+ * the card's labels, then git's listing and the removal.
+ */
+const SCRATCH_ENDED = ['L0 call.end', 'L0 call.end', 'L1 workspace.removed'];
+
+/** The same where the forge answers the read of the labels with no issue. */
+const SCRATCH_ENDED_UNREAD = ['L0 call.end', 'L3 labels.unread', 'L0 call.end', 'L1 workspace.removed'];
+
+/**
  * Asserts that the restart through `verb` dispatched exactly one maker of its own, and printed for
  * the card it claimed exactly its maker's outcome and its workspace. The world's kinds list no step,
- * so the maker's is the restart's one dispatch.
+ * so the maker's is the restart's one dispatch, whose scratch directory's end recorded `scratchEnded`.
  */
-function assertOneMakerOfItsOwn(world, verb, ran) {
+function assertOneMakerOfItsOwn(world, verb, ran, scratchEnded = SCRATCH_ENDED) {
   const { restarted } = restartRecord(world);
   const own = restarted.filter((event) => event.dispatch !== undefined && event.event !== 'recorded.killed');
-  assert.deepEqual(own.map(({ layer, event }) => `${layer} ${event}`), ['L3 dispatch', 'L0 call.end', 'L1 workspace.made', 'L1 dispatch.start', 'L1 dispatch.end', 'L0 call.end', 'L0 call.end', 'L0 call.end', 'L0 call.end', 'L0 call.end', 'L0 call.end', 'L2 review.escalate', 'L0 call.end'], JSON.stringify(own));
+  assert.deepEqual(own.map(({ layer, event }) => `${layer} ${event}`), ['L0 call.end', 'L3 dispatch', 'L0 call.end', 'L1 workspace.made', 'L1 dispatch.start', 'L1 dispatch.end', ...scratchEnded, 'L0 call.end', 'L0 call.end', 'L0 call.end', 'L0 call.end', 'L0 call.end', 'L0 call.end', 'L2 review.escalate', 'L0 call.end'], JSON.stringify(own));
+  // The first event is L2's composition read of the card's issue timeline, made under the maker's
+  // dispatch id before L3 dispatches it (#1656; ARCHITECTURE.md, "An answered escalation").
+  const [composition, dispatched] = own;
+  assert.deepEqual({ system: composition.system, side: composition.side, dispatch: composition.dispatch }, { system: 'forge', side: 'read', dispatch: dispatched.dispatch }, JSON.stringify(own));
   // The escalation's comment write, the last event, is L0's outside any dispatch; every other event keeps the maker's one identity.
   const written = own.at(-1);
   assert.deepEqual({ layer: written.layer, event: written.event, system: written.system, side: written.side, dispatch: written.dispatch }, { layer: 'L0', event: 'call.end', system: 'forge', side: 'repository-write', dispatch: null }, JSON.stringify(own));
@@ -245,16 +259,18 @@ async function neitherAliveAtFirstRead(t, verb) {
 /**
  * The same restart through `verb`: asserts that the stream holds each kill under the killed
  * dispatch's id and card, every one before the restart's first L3 event, and that `verb`
- * dispatched exactly one maker of its own and printed its outcome.
+ * dispatched exactly one maker of its own and printed its outcome. Where `unread` is set, the forge
+ * answers each read of the card's labels with no issue, and the restart goes on alike past it.
  */
-async function killsRecordedFirst(t, verb) {
+async function killsRecordedFirst(t, verb, { unread = false } = {}) {
   const world = consumerIn(t, [card(10)]);
+  if (unread) seedRepository(world.fake, { issues: [] });
   const pids = await killedMidDispatch(t, world, dispatchedCommand(world.directory));
 
   const ran = await restart(world, verb);
 
   assertKillsFirst(world, [pids.command, pids.child]);
-  assertOneMakerOfItsOwn(world, verb, ran);
+  assertOneMakerOfItsOwn(world, verb, ran, unread ? SCRATCH_ENDED_UNREAD : SCRATCH_ENDED);
 }
 
 // proves R-STATE-10
@@ -267,7 +283,7 @@ test('given the engine SIGKILLed after a dispatched command and its child have s
 test('after that restart through rigger once, the stream holds each kill under the killed dispatch\'s id and card, every one before the restart\'s first L3 event, and once dispatched one maker of its own, and printed its outcome', SETTLES_WITHIN, (t) => killsRecordedFirst(t, 'once'));
 
 // proves R-STATE-10, R-STATE-12
-test('after that restart through rigger run, the stream holds each kill under the killed dispatch\'s id and card, every one before the restart\'s first L3 event, and run dispatched one maker of its own, and printed its outcome', SETTLES_WITHIN, (t) => killsRecordedFirst(t, 'run'));
+test('after that restart through rigger run, the stream holds each kill under the killed dispatch\'s id and card, every one before the restart\'s first L3 event, and run dispatched one maker of its own, and printed its outcome', SETTLES_WITHIN, (t) => killsRecordedFirst(t, 'run', { unread: true }));
 
 // proves R-STATE-17, R-STATE-10
 test('given the engine SIGKILLed while a dispatch runs with a process that left its group, working under the dispatch\'s directory, rigger once started afterwards leaves that process not alive when its first board read reaches the forge stand-in, and records its kill first', SETTLES_WITHIN, async (t) => {

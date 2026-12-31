@@ -10,6 +10,7 @@ import { PS, runCommand } from '../src/substrate/process.mjs';
 import { realHost } from '../src/substrate/host.mjs';
 import { TAIL, alive, fixture, shellQuote, heldOutput, holding, leave, read, until } from './process-fixtures.mjs';
 import { SETTLES_WITHIN as BOUNDS } from './settles-within.mjs';
+import { BACKSTOP } from './process-fixtures.mjs';
 
 const { 20_000: SETTLES_WITHIN } = BOUNDS;
 
@@ -31,6 +32,8 @@ function cutCensus(t) {
   return { directory, cut, settled, events };
 }
 
+// Host reason: real deadline.
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: a stalled census loses partial and complete answers at the read deadline
 // proves R-STATE-12, R-STATE-19
 test('a census read cut mid-row at its deadline is recorded as timed out', SETTLES_WITHIN, async (t) => {
   const { cut, settled, events } = cutCensus(t);
@@ -42,6 +45,8 @@ test('a census read cut mid-row at its deadline is recorded as timed out', SETTL
   assert.match(unread.census, /process-table read timed out after 300 ms/);
 });
 
+// Host reason: real deadline.
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: a stalled census loses partial and complete answers at the read deadline
 // proves R-STATE-12, R-STATE-19
 test('a timed-out read settles while the descendant still holds its output open', SETTLES_WITHIN, async (t) => {
   const { directory, settled, events } = cutCensus(t);
@@ -55,6 +60,8 @@ test('a timed-out read settles while the descendant still holds its output open'
   assert.match(unread.census, /process-table read timed out after 300 ms/);
 });
 
+// Host reason: real deadline.
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: a completed census failure keeps its cause and cancels the deadline
 // proves R-STATE-12, R-STATE-19
 test('run keeps before-deadline failures and a fired nonzero read distinct from a held-output exit-0 timeout', SETTLES_WITHIN, async (t) => {
   for (const [failure, body, remove] of [
@@ -97,6 +104,8 @@ test('run keeps before-deadline failures and a fired nonzero read distinct from 
   assert.match(unread.census, /process-table read timed out after 300 ms/);
 });
 
+// Host reason: real deadline.
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: a stalled last state read makes the kill unread despite a complete census
 // proves R-STATE-12, R-STATE-19
 test('a read just before the group kill cut at its deadline records the kill as unread', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
@@ -123,6 +132,8 @@ test('a read just before the group kill cut at its deadline records the kill as 
   assert.match(unread.census, /read of the group just before its kill failed[^]*process-table read timed out after 300 ms/);
 });
 
+// Host reason: real deadline.
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: a stalled census loses partial and complete answers at the read deadline
 // proves R-STATE-12, R-STATE-19
 test('a read that writes standard error before its deadline is still timed out once the deadline fires', SETTLES_WITHIN, async (t) => {
   const directory = holding(t);
@@ -147,6 +158,8 @@ test('a read that writes standard error before its deadline is still timed out o
   assert.match(unread.census, /process-table read timed out after 300 ms/);
 });
 
+// Host reason: real deadline.
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: a stalled census loses partial and complete answers at the read deadline
 // proves R-STATE-12, R-STATE-19
 test('whole rows and the whole answer are timed out when their output closes after the deadline', SETTLES_WITHIN, async (t) => {
   for (const [shape, output] of [
@@ -177,7 +190,9 @@ test('whole rows and the whole answer are timed out when their output closes aft
   }
 });
 
-test('startOf refuses an exit-0 read whose output stays open past the synchronous deadline', SETTLES_WITHIN, async (t) => {
+// Host reason: real deadline.
+// Ordinary decision counterpart: test/process-deadlines.test.mjs :: a leader start read must succeed before its deadline to hand off the group
+test('startOf refuses an exit-0 read whose output stays open past the synchronous deadline', { timeout: BACKSTOP }, async (t) => {
   const directory = holding(t);
   const readTimeout = 300;
   const cut = heldOutput(t, directory, '');
@@ -199,10 +214,12 @@ test('startOf refuses an exit-0 read whose output stays open past the synchronou
     `catch (error) { writeFileSync(${JSON.stringify(join(directory, 'result'))}, error.message); }`,
   ].join('\n'));
   const child = spawn(process.execPath, [caller], { cwd: directory, stdio: 'ignore' });
+  // Observed from the spawn, so an exit before the fixture's readiness is seen is not missed.
+  const exited = once(child, 'exit');
   t.after(() => { if (child.exitCode === null) child.kill('SIGKILL'); });
 
   await cut.started();
-  const [status] = await once(child, 'exit');
+  const [status] = await exited;
 
   assert.equal(status, 0, 'the caller failed before it recorded the start-time result');
   assert.match(readFileSync(join(directory, 'result'), 'utf8'), /timed out|ETIMEDOUT/i);

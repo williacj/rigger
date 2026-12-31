@@ -1,6 +1,7 @@
 // ABOUTME: Tests which board the forge adapter addresses: the one the config's board owner holds,
 // or the repository's owner's where the config names none, for every operation that finds a board.
 
+import './gh-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 

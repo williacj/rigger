@@ -11,13 +11,15 @@ import { inspect } from 'node:util';
 
 import { realHost } from './host.mjs';
 import { writeWhole } from './standard-error.mjs';
+import { withoutUserinfo } from './userinfo.mjs';
 
-/** Refuses an incomplete L0 clock before an adapter entry point performs host operations. */
-function requireClock(clock) {
+/** Refuses an incomplete L0 clock or missing ending source before an adapter entry point performs host operations. */
+function requireHost({ clock, ending }) {
   if (clock === undefined || clock === null) throw new TypeError('the process adapter requires a host clock');
   for (const method of ['now', 'pause', 'schedule', 'cancel']) {
     if (typeof clock[method] !== 'function') throw new TypeError(`the host clock requires callable ${method}`);
   }
+  if (ending == null) throw new TypeError('the process adapter requires a host ending source');
 }
 
 /**
@@ -167,7 +169,7 @@ export const LEFT_OUT = {
 };
 
 /**
- * Every call L0 has in flight, by its group, from the step that creates the group until a turn
+ * Every call L0 has in flight, from the step that creates the group until a turn
  * after the call settles, with what the exit cleanup needs to end and record it: the call's `L0`
  * emitter, its `ps` and read timeout, the step its caller handed it for the exit, the command's
  * child process, which says how the command ended where Node has reaped it, the kills the call has
@@ -179,7 +181,7 @@ const calls = new Map();
 const trackers = new WeakMap();
 const active = (host) => [...calls.values()].filter((call) => call.host === host && call.tracking);
 function trackerOf(host) {
-  if (!trackers.has(host)) trackers.set(host, { queue: [] });
+  if (!trackers.has(host)) trackers.set(host, { queue: [], waiting: [] });
   return trackers.get(host);
 }
 
@@ -195,6 +197,18 @@ function scan(host, dispatches) {
 }
 
 /**
+ * Waits out the next whole-table read to end, for an ending whose own final read has just failed.
+ * Reads run one at a time, so the next began after that ending did, and serves it whichever
+ * dispatch it was taken for. An ending that queued its own would wait on every one queued before it.
+ */
+function nextScan(call) {
+  return new Promise((resolve) => {
+    trackerOf(call.host).waiting.push({ ending: call, resolve });
+    serviceTracker(call.host);
+  });
+}
+
+/**
  * One owner advances the tracker: at most one read is in flight and one timer pending.
  * Only a settling read arms the next period, with the last periodic start's remaining time
  * (zero when overdue). Queued first/final reads run before arming. A final read never moves
@@ -205,15 +219,19 @@ function scan(host, dispatches) {
 function serviceTracker(host) {
   const tracker = trackerOf(host);
   if (tracker.reading) return;
-  const request = tracker.queue.shift();
+  // An ending that waits on the next read has one taken for it alone only where none is queued.
+  const request = tracker.queue.shift() ?? (tracker.waiting.length > 0 ? { dispatches: [], resolve() {} } : undefined);
   if (request !== undefined) {
     tracker.reading = true;
     Promise.resolve().then(async () => {
       if (request.dispatches === undefined) tracker.began = host.clock.now();
-      const serving = [...new Set([...(request.dispatches ?? []), ...active(host)])];
+      const running = active(host);
+      // A periodic read left no dispatch to serve reads nothing, so those waiting wait on.
+      const waited = request.dispatches === undefined && running.length === 0 ? [] : tracker.waiting.splice(0);
+      const serving = [...new Set([...(request.dispatches ?? []), ...waited.map(({ ending }) => ending), ...running])];
       await reading(tracking(serving, host), host.ps, serving[0]?.readTimeout ?? READ_TIMEOUT, undefined, serving[0]?.trace, host);
       tracker.reading = false;
-      request.resolve();
+      for (const { resolve } of [request, ...waited]) resolve();
       serviceTracker(host);
     });
   } else if (tracker.timer === undefined && active(host).length > 0) {
@@ -235,7 +253,15 @@ function stopTracking(call) {
   }
 }
 
-/** One whole-table observation closes each dispatch's descendant set, retaining its first identity. */
+/**
+ * One whole-table observation closes each dispatch's descendant set, retaining its first identity.
+ *
+ * It keeps in each dispatch's `readFailure` whether a failed read of the whole table stands
+ * (`ARCHITECTURE.md`, "Failure model"): `failed`; or `answered`, where a later read succeeded once
+ * the command had returned, which settles the failure only where the ending leaves no other sign
+ * (`handSigns`); or nothing, where none failed or a later read succeeded as the command ran. A
+ * dispatch the exit cleanup has taken keeps what it had, since its reads settle nothing.
+ */
 function* tracking(dispatches, host) {
   if (dispatches.length === 0) return;
   const recipients = () => [...new Set([...dispatches, ...(host === undefined ? [] : [...calls.values()].filter((call) => call.host === host && call.tracked !== undefined && !call.trackerEnded))])];
@@ -245,7 +271,10 @@ function* tracking(dispatches, host) {
       if (!fields) throw new Error(`the tracker cannot read process ${pid}: ${row}`);
       return { pid, parent: Number(fields[1]), group: Number(fields[2]), started: secondsOf(fields[3]) };
     });
+    // The whole table always holds `ps` itself, so a read that lists nothing shows nothing, and settles nothing.
+    if (table.length === 0) return;
     for (const call of recipients()) {
+      if (call.readFailure !== undefined && !call.exiting) call.readFailure = call.child.exitCode === null && call.child.signalCode === null ? undefined : 'answered';
       // A retained pid establishes ancestry only while this read shows its original identity.
       // Its replacement cannot add children or overwrite that identity; earlier descendants stay.
       const matching = table.filter(({ pid, started }) => !call.tracked.has(pid) || call.tracked.get(pid) === started);
@@ -272,7 +301,7 @@ function* tracking(dispatches, host) {
       }
     }
   } catch (error) {
-    for (const call of recipients()) call.trackerUnread = error.message;
+    for (const call of recipients()) Object.assign(call, { trackerUnread: error.message, readFailure: 'failed' });
   }
 }
 
@@ -344,30 +373,33 @@ export function atExit(step) {
  * one that landed between the spawn and the install would leave the new group running, unkilled
  * and unrecorded.
  */
-let installed = false;
+const installed = new WeakMap();
 
 /**
  * Installs the exit cleanup, once: on `exit`, and ahead of every other listener on every signal in
  * `HANDLED`. It stays ahead: a listener put ahead of it later has it put back in front before
  * anything else runs, because a signal is only ever emitted from the event loop.
  */
-function install() {
-  if (installed) return;
-  installed = true;
-  process.on('exit', cleanup);
-  for (const name of HANDLED) process.prependListener(name, onSignal);
-  process.on('newListener', (name) => {
+function installCleanup(host) {
+  const { ending } = host;
+  if (installed.has(ending)) return;
+  const onSignal = receiveSignal.bind(null, host);
+  installed.set(ending, onSignal);
+  if (ending === realHost.ending) process.on('exit', cleanup.bind(null, ending));
+  else ending.on('exit', cleanup.bind(null, ending));
+  for (const name of HANDLED) ending.prependListener(name, onSignal);
+  ending.on('newListener', (name) => {
     if (HANDLED.includes(name)) queueMicrotask(() => ahead(name));
   });
-}
 
-/** Puts `onSignal` first among `name`'s listeners, where it is there at all. */
-function ahead(name) {
-  const listeners = process.listeners(name);
-  if (!listeners.includes(onSignal) || listeners[0] === onSignal) return;
-  // Node removes the last instance of a listener added twice, which is the one behind.
-  process.prependListener(name, onSignal);
-  process.removeListener(name, onSignal);
+  /** Puts `onSignal` first among `name`'s listeners, where it is there at all. */
+  function ahead(name) {
+    const listeners = ending.listeners(name);
+    if (!listeners.includes(onSignal) || listeners[0] === onSignal) return;
+    // Node removes the last instance of a listener added twice, which is the one behind.
+    ending.prependListener(name, onSignal);
+    ending.removeListener(name, onSignal);
+  }
 }
 
 /**
@@ -380,11 +412,13 @@ function ahead(name) {
  * It runs ahead of every other listener, so a `once` listener that has not yet run is still
  * counted, and no listener can end the process before the cleanup has run.
  */
-function onSignal(name) {
-  cleanup();
-  process.removeListener(name, onSignal);
-  if (process.listenerCount(name) === 0) realHost.signal(process.pid, name);
-  else setImmediate(() => process.listeners(name).includes(onSignal) || process.prependListener(name, onSignal));
+function receiveSignal(host, name) {
+  const { ending } = host;
+  const onSignal = installed.get(ending);
+  cleanup(ending);
+  ending.removeListener(name, onSignal);
+  if (ending.listenerCount(name) === 0) host.signal(host.pid(), name);
+  else setImmediate(() => ending.listeners(name).includes(onSignal) || ending.prependListener(name, onSignal));
 }
 
 /**
@@ -405,14 +439,20 @@ function onSignal(name) {
  * the sink's end does. Each time it runs, it reads again a process table it gave up on before
  * (`unanswered`).
  */
-function cleanup() {
-  for (const [read, host] of reads) host.killChild(read, 'SIGKILL');
+function cleanup(ending) {
+  for (const [read, host] of reads) {
+    if (host.ending === ending) host.killChild(read, 'SIGKILL');
+  }
   unanswered.clear();
   unreadSince = undefined;
   const ended = [];
   let began;
-  for (const [group, call] of calls) {
-    calls.delete(group);
+  // Marked before the first read, which serves every call still held.
+  for (const call of calls.values()) if (call.host.ending === ending) call.exiting = true;
+  for (const [key, call] of calls) {
+    if (call.host.ending !== ending) continue;
+    calls.delete(key);
+    const group = call.child.pid;
     if (call.tracked !== undefined) stopTracking(call);
     attempt(() => {
       const now = call.host.clock.now();
@@ -427,7 +467,7 @@ function cleanup() {
   });
   if (unrecorded.length > 0) attempt(() => writeWhole(`${refused(unrecorded).message}\n`));
   for (const [group, { onExit, child }, look] of ended) attempt(() => onExit?.(group, { ...endingOf(child, look), ...(look.unswept === undefined ? {} : { unswept: look.unswept }) }));
-  for (const step of steps) attempt(step);
+  if (ending === realHost.ending) for (const step of steps) attempt(step);
 }
 
 /**
@@ -757,7 +797,7 @@ function* beforeKill(group, members, sightings, kill, timeout, deadline, now = r
 function* namedNow(pids) {
   try {
     const names = yield* namesOf(pids, function* (args) { return yield args; });
-    const commands = rowsOf(yield ['-ww', '-p', pids.join(','), '-o', 'pid=,command=']);
+    const commands = recordable(rowsOf(yield ['-ww', '-p', pids.join(','), '-o', 'pid=,command='], true));
     return pids.filter((pid) => names.has(pid) && commands.has(pid)).map((pid) => ({ pid, name: names.get(pid), cmd: commands.get(pid) }));
   } catch {
     return [];
@@ -902,7 +942,7 @@ export function* census(group, kill, deadline, now = realHost.clock.now, trace) 
     }
   };
   const column = function* (name) {
-    const rows = rowsOf(yield* read(['-ww', '-g', String(group), '-o', `pid=,${name}=`]));
+    const rows = rowsOf(yield* read(['-ww', '-g', String(group), '-o', `pid=,${name}=`]), name !== 'stat');
     for (const pid of rows.keys()) if (!sightings.has(pid)) sightings.set(pid, undefined);
     return rows;
   };
@@ -945,8 +985,9 @@ export function* census(group, kill, deadline, now = realHost.clock.now, trace) 
     const { before, lines, names, commands, after } = round;
     for (const pid of new Set([...before.keys(), ...lines.keys(), ...commands.keys(), ...after.keys()])) {
       if (!sightings.has(pid)) sightings.set(pid, undefined);
-      // The first command read tests consistency; the second supplies the recorded command line.
-      if (names.has(pid) && commands.has(pid)) sightings.set(pid, { pid, name: names.get(pid), cmd: commands.get(pid) });
+      // The first command read tests consistency, on the text as read; the second supplies the
+      // recorded command line.
+      if (names.has(pid) && commands.has(pid)) sightings.set(pid, { pid, name: names.get(pid), cmd: withoutUserinfo(commands.get(pid)) });
     }
     unseen = after.size === 0 && occupied(group, kill) ? 'named no process of the group while it still had one'
       : !after.has(group) && answers(group, kill) ? `left out the group's leader, ${group}, while signal 0 still reached its pid`
@@ -956,7 +997,7 @@ export function* census(group, kill, deadline, now = realHost.clock.now, trace) 
       continue;
     }
     const living = [...after].filter(([, state]) => live(state)).map(([pid]) => pid);
-    last = living.filter((pid) => names.has(pid) && commands.has(pid)).map((pid) => ({ pid, name: names.get(pid), cmd: commands.get(pid) }));
+    last = living.filter((pid) => names.has(pid) && commands.has(pid)).map((pid) => ({ pid, name: names.get(pid), cmd: withoutUserinfo(commands.get(pid)) }));
     const settled = [before, after].every((states) => [...states.values()].every((state) => !state.startsWith('?')));
     const agreed = settled && samePids(before, after) && living.every((pid) => names.has(pid) && commands.has(pid) && lines.get(pid) === commands.get(pid));
     trace?.({ phase: 'round.decision', round: serial, clock: now(), deadline, agreed, settled, members: last });
@@ -992,19 +1033,22 @@ function* namesOf(pids, read) {
   return names;
 }
 
-/** Each line of a read of one column, by the pid it begins with. */
-function rowsOf(printed) {
+/** Each line of a read, by the pid it begins with. Only where `separators` is true, as for a command line, may one hold U+2028 or U+2029. */
+function rowsOf(printed, separators) {
   const rows = new Map();
   for (const line of printed.split('\n').filter(Boolean)) {
     // The pid is right-aligned and followed by one space, so the rest of the line is the column.
-    const row = /^\s*(\d+) (.*)$/.exec(line);
+    const row = (separators ? /^\s*(\d+) ([^\r]*)$/ : /^\s*(\d+) (.*)$/).exec(line);
     // A row this cannot read is a process it cannot name, so the census fails rather than
     // leave that process out of it.
-    if (!row) throw new Error(`the process table held a row the census cannot read: ${JSON.stringify(line)}`);
+    if (!row) throw new Error(`the process table held a row the census cannot read: ${JSON.stringify(withoutUserinfo(line))}`);
     rows.set(Number(row[1]), row[2]);
   }
   return rows;
 }
+
+/** Each command line of a read of that column, by pid, as L0 records it (`R-SAFE-1`). */
+const recordable = (rows) => new Map([...rows].map(([pid, line]) => [pid, withoutUserinfo(line)]));
 
 /**
  * Runs each read of the process table `looks` yields in `ps`, one at a time, and waits out each
@@ -1290,7 +1334,7 @@ function reachedUnread(named = [], stuck, { unlisted, unconfirmed }, kill) {
  * cannot read.
  */
 export function containNow(group, { readTimeout, host = realHost }) {
-  requireClock(host.clock);
+  requireHost(host);
   const { ps } = host;
   const { now } = host.clock;
   const spawn = host.spawnSync;
@@ -1426,7 +1470,7 @@ function* described(stuck, named = []) {
   const known = new Map(named.map((member) => [member.pid, member]));
   const unknown = stuck.filter(({ pid }) => !known.has(pid)).map(({ pid }) => pid);
   const names = unknown.length === 0 ? new Map() : yield* namesOf(unknown, function* (args) { return yield args; });
-  const commands = unknown.length === 0 ? new Map() : rowsOf(yield ['-ww', '-p', unknown.join(','), '-o', 'pid=,command=']);
+  const commands = unknown.length === 0 ? new Map() : recordable(rowsOf(yield ['-ww', '-p', unknown.join(','), '-o', 'pid=,command='], true));
   return stuck.map(({ pid, reason }) => ({ pid, name: known.get(pid)?.name ?? names.get(pid), cmd: known.get(pid)?.cmd ?? commands.get(pid), reason }));
 }
 
@@ -1537,20 +1581,21 @@ const listing = (pids, host = realHost) => ['-w', '-n', '-P', '-a', '-d', 'cwd',
 /**
  * The pid of each process `lsof`'s `printed` lists working in `directory`, a real path: its
  * working directory is that directory or lies under it. A process of another user is left out
- * whatever `lsof` was asked, and so is this one. A line it cannot read fails the census.
+ * whatever `lsof` was asked, and so is the process `spared`, this one unless its caller says
+ * otherwise. A line it cannot read fails the census.
  */
-function workingIn(printed, directory, host = realHost) {
+function workingIn(printed, directory, host = realHost, spared = host.pid()) {
   const pids = [];
   let listed;
   for (const line of printed.split('\n').filter(Boolean)) {
-    const [, field, value] = /^([pufn])(.*)$/.exec(line) ?? [];
+    const [, field, value] = /^(?=n|.*$)([pufn])([^\r]*)$/.exec(line) ?? [];
     if (field === undefined || ((field === 'p' || field === 'u') && !/^\d+$/.test(value)) || (field !== 'p' && listed === undefined)) {
       throw new Error(`the census of working directories held a line it cannot read: ${JSON.stringify(line)}`);
     }
     if (field === 'p') listed = { pid: Number(value) };
     if (field === 'u') listed.uid = Number(value);
     const there = value === directory || value.startsWith(`${directory}/`);
-    if (field === 'n' && there && listed.uid === host.uid() && listed.pid !== host.pid()) pids.push(listed.pid);
+    if (field === 'n' && there && listed.uid === host.uid() && listed.pid !== spared) pids.push(listed.pid);
   }
   return pids;
 }
@@ -1743,7 +1788,7 @@ function* sweeping(directory, lsof, kill, observeAfterKill = false, host = realH
       for (const pid of held) ours.add(pid);
       held.clear();
       const names = yield* namesOf([...before.keys()], function* (args) { return yield args; });
-      const commands = rowsOf(yield ['-ww', '-p', pids.join(','), '-o', 'pid=,command=']);
+      const commands = recordable(rowsOf(yield ['-ww', '-p', pids.join(','), '-o', 'pid=,command='], true));
       const after = rowsOf(yield ['-p', pids.join(','), '-o', 'pid=,stat=']);
       if (!stopped(after) || ![before, names, commands].every((each) => samePids(each, after))) continue;
       const killedNow = [];
@@ -1824,11 +1869,16 @@ const sweptEvents = (directory, { kills, unread, unnamed, unended, locations }, 
 /** The directories `call` sweeps: the dispatch's directory and its scratch directory, each where it holds one. */
 const sweptBy = (call) => [call.directory, call.scratch].filter((directory) => directory !== undefined);
 
-/** The final whole-table read and the tracked set's sweep precede the group's kill. */
+/**
+ * The final whole-table read and the tracked set's sweep precede the group's kill, which ends the
+ * parents that would show a descendant. So a final read that fails is followed by one more, except
+ * where the exit cleanup has taken the call.
+ */
 async function descendants(call) {
   if (call.tracked === undefined) return [];
   stopTracking(call);
   await scan(call.host, [call]);
+  if (call.readFailure === 'failed' && !call.exiting) await nextScan(call);
   call.trackerEnded = true;
   return [...(await swept(undefined, call, 'survivor.killed', call.tracked)),
     ...(call.trackerUnread === undefined ? [] : [['descendants.unread', { group: call.child.pid, census: call.trackerUnread }]])];
@@ -1959,7 +2009,7 @@ function refused(unrecorded, result, ending = '') {
  * alone, and the dispatch's ending still ends it ("Failure model").
  */
 export async function runCommand({ command, args, cwd, env, input, timeout, emitter, onGroup, onExit, onTracked, onSigns, directory, scratch, track = false, host = realHost, readTimeout = READ_TIMEOUT, outputBound = OUTPUT_BOUND, trace }) {
-  requireClock(host.clock);
+  requireHost(host);
   const { ps, lsof, signal: kill } = host;
   // The caller opens the emitter, so an `L0` event carries the card L0 never knows. There is no
   // default: a kill with nowhere to be recorded is refused before anything starts, and an emitter
@@ -1978,7 +2028,7 @@ export async function runCommand({ command, args, cwd, env, input, timeout, emit
   if (why !== undefined) throw startFailure(notStarted(command, why), real === undefined ? 'directory-unusable' : 'directory-illegible', real === undefined ? {} : { path: real });
   const { real: scratchReal, why: scratchWhy } = scratch === undefined ? {} : placed(scratch, host);
   if (scratchWhy !== undefined) throw startFailure(notStarted(command, scratchWhy), scratchReal === undefined ? 'directory-unusable' : 'scratch-illegible', scratchReal === undefined ? {} : { path: scratchReal });
-  install();
+  installCleanup(host.ending === realHost.ending ? realHost : host);
   const stdin = input === undefined ? 'ignore' : 'pipe';
   const child = spawned(command, () => host.spawn(command, args, { cwd, env, detached: true, stdio: [stdin, 'pipe', 'pipe'] }), cwd, host);
   // Where the spawn failed after it returned, Node gives the child no pid and emits why after.
@@ -1996,14 +2046,16 @@ export async function runCommand({ command, args, cwd, env, input, timeout, emit
   const output = Promise.all([drained(child.stdout), drained(child.stderr)]);
   const call = { emitter, host, ps, lsof, readTimeout, kill, onExit, onTracked, onSigns, trace, directory: real, scratch: scratchReal, child, events: [], contained: false };
   if (track) call.tracked = new Map();
-  calls.set(child.pid, call);
+  // Independent ending sources may assign the same group number to different children.
+  const key = host.ending === realHost.ending ? child.pid : child;
+  calls.set(key, call);
   // A call the exit cleanup took is one it has ended and recorded, so the call records nothing
   // more of it.
-  const taken = () => !calls.has(child.pid);
+  const taken = () => !calls.has(key);
   // The call is let go a turn after it settles, and not as it settles, because the caller's code
   // after its await runs in the turn it settles: an ending in that turn still reaches the caller's
   // step, which must then do nothing for a call it has finished.
-  const release = () => setImmediate(() => calls.get(child.pid) === call && calls.delete(child.pid)).unref();
+  const release = () => setImmediate(() => calls.get(key) === call && calls.delete(key)).unref();
   try {
     if (onGroup) onGroup(child.pid, startOf(ps, child.pid, readTimeout, host));
   } catch (refusal) {
@@ -2058,6 +2110,19 @@ export async function runCommand({ command, args, cwd, env, input, timeout, emit
 }
 
 /**
+ * Runs `runCommand(options)` for a caller whose dispatch's preparation `stopping` stops, the stop L1
+ * makes for it (`preparationStop`): where its `signal` has aborted, it starts nothing and rejects as
+ * not started; otherwise its `recorded` starts the command with the hooks that put its group in
+ * L1's record, and L1 ends that group as the stop arrives, as it ends a dispatch's
+ * (`R-STATE-50`). With no `stopping`, it is `runCommand` itself.
+ */
+export async function runUntilStopped(stopping, options) {
+  if (stopping === undefined) return runCommand(options);
+  if (stopping.signal.aborted) throw notStarted(options.command, 'its dispatch was stopped before it started');
+  return stopping.recorded((hooks) => runCommand({ ...options, ...hooks }));
+}
+
+/**
  * Kills the process group `group` that L1 recorded with a leader that started at `started`, once
  * it has confirmed from each live process's start time that the group is the one recorded. It
  * leaves a group it finds is not, and does nothing where the group has no live process. A kill
@@ -2084,7 +2149,7 @@ export async function runCommand({ command, args, cwd, env, input, timeout, emit
  * (`ARCHITECTURE.md`, "Failure model").
  */
 export async function killRecordedGroup({ group, started, tracked = [], emitter, directory, identity, scratch, settled = false, unended: signProcesses = [], unread = [], onSigns, host = realHost, readTimeout = READ_TIMEOUT }) {
-  requireClock(host.clock);
+  requireHost(host);
   const { ps, lsof, signal: kill } = host;
   const groupRead = !settled || unread.some(({ kind }) => kind === 'group' || kind === 'dispatch');
   const starts = groupRead ? await startsIn(ps, group, readTimeout, host) : new Map();
@@ -2435,13 +2500,25 @@ async function outlasts(promise, bound, host = realHost) {
   return outlasted;
 }
 
-/** Hands containment's signs to L1 before a sink can refuse their events. */
+/**
+ * Hands containment's signs to L1 before a sink can refuse their events. A failed read of the whole
+ * table is one where no later read settled it: a read after the command returned did only where
+ * the ending left no other sign, and not where the exit cleanup took the ending over (`tracking`).
+ * A sweep L1 makes beside this one can leave a sign L0 never sees, so where L0 has no other, the
+ * failure goes to L1 apart, as `answered`, for L1 to keep only where one stands (`settleGroup`).
+ */
 function handSigns(call, events) {
   if (call.onSigns === undefined) return;
   const unended = events.filter(([event]) => event.endsWith('.unended')).map(([, fields]) => ({ ...fields, ...(call.tracked?.has(fields.pid) ? { started: call.tracked.get(fields.pid) } : {}) }));
   const unread = [...(call.unreadSigns ?? []), ...events.flatMap(([event, fields]) => event === 'group.killed' ? [{ kind: 'group', group: fields.group, reason: fields.census }]
     : event === 'directory.unread' ? [fields.directory === undefined ? { kind: 'dispatch', reason: fields.census } : { kind: 'directory', directory: fields.directory, reason: fields.census }]
-    : event === 'descendants.unread' ? [{ kind: 'dispatch', reason: fields.census }] : [])];
+    : [])];
+  const failures = call.readFailure === undefined ? [] : events.filter(([event]) => event === 'descendants.unread').map(([, fields]) => ({ kind: 'dispatch', reason: fields.census }));
+  if (call.readFailure === 'answered' && !call.exiting && unended.length + unread.length === 0) {
+    if (failures.length > 0) call.onSigns(call.child.pid, { unended, unread, answered: failures });
+    return;
+  }
+  unread.push(...failures);
   if (unended.length > 0 || unread.length > 0) call.onSigns(call.child.pid, { unended, unread });
 }
 
@@ -2471,4 +2548,76 @@ export function processSigns(processes, { host = realHost, readTimeout = READ_TI
     } catch { /* A failed name read cannot show an identity gone. */ }
   }
   return { unended, tracked: unended.filter(({ pid, started }) => started !== undefined && started === rows.get(pid).started) };
+}
+
+/**
+ * Each process one read of the whole process table lists, by pid: its parent, its group, whether
+ * it has exited with its parent not yet reaping it, and its start time. A read that fails, times
+ * out or prints a row L0 cannot read throws, so no caller walks part of a table.
+ */
+export function processTable({ host = realHost, readTimeout = READ_TIMEOUT } = {}) {
+  const read = host.spawnSync(host.ps, ['-A', '-o', 'pid=,ppid=,pgid=,stat=,lstart='], { env: PS_ENV, ...reader(readTimeout) });
+  if (read.error || read.status !== 0 || read.stderr !== '') throw new Error(`the whole process table could not be read: ${read.error?.message ?? `ps exited ${read.status}: ${read.stderr}`}`);
+  return new Map([...rowsOf(read.stdout)].map(([pid, row]) => {
+    const fields = /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(.+)$/.exec(row);
+    if (!fields) throw new Error(`the process table held a row L0 cannot read: ${JSON.stringify(row)}`);
+    return [pid, { parent: Number(fields[1]), group: Number(fields[2]), exited: fields[3].startsWith('Z'), started: secondsOf(fields[4]) }];
+  }));
+}
+
+/**
+ * The command line of every process of Rigger's own user, whatever directory it works in, given up
+ * on after `READ_TIMEOUT`. A caller compares these and never records one, since a command line can
+ * carry an address's user information.
+ *
+ * `ps` prints a character it holds unprintable in its place, measured with `/bin/ps` on
+ * macOS 27.2.1 (26B131) on 2026-12-24: a newline as `\012`, a tab as `\011` and U+200B as `\040^K`,
+ * while `é` in either normal form, `日本`, an emoji, U+2028 and U+2029 printed as themselves. It prints a uid
+ * as a signed number, so that of `nobody`, 4294967294, is -2. A read holding a row
+ * this cannot read, or missing this process's own, is no answer about the rest, so it fails.
+ */
+export async function commandLines(host = realHost) {
+  const printed = await run(host.ps, ['-A', '-ww', '-o', 'pid=,ruid=,command='], READ_TIMEOUT, READ_TIMEOUT, host);
+  const rows = printed.split('\n').filter(Boolean).map((line) => {
+    const row = /^\s*(\d+)\s+(-?\d+) (.*)$/s.exec(line);
+    if (!row) throw new Error('the process table held a row L0 cannot read');
+    return { pid: Number(row[1]), uid: Number(row[2]) >>> 0, line: row[3] };
+  });
+  if (!rows.some(({ pid }) => pid === host.pid())) throw new Error('the read of the process table left out this process, so it may have left out others');
+  return rows.filter(({ uid }) => uid === host.uid());
+}
+
+/**
+ * What `ps` gives as the command name of the process `pid` alone, or nothing where it lists none: on
+ * macOS argv[0] whole, since it is the last column, which tells where the program's own name ends in a
+ * command line. Measured with `/bin/ps` on macOS 27.2.1 on 2026-12-25: git at a path holding a space
+ * prints that path, and `/bin/sh` prints `/bin/sh`, whatever its arguments say.
+ */
+export async function commandName(pid, host = realHost) {
+  return (await run(host.ps, ['-ww', '-p', String(pid), '-o', 'comm='], READ_TIMEOUT, READ_TIMEOUT, host)).trimEnd();
+}
+
+/**
+ * Which of `directories` a process of Rigger's own user works in, or under, whoever started it
+ * and this one included, read from one census of working directories, which changes nothing. It
+ * rejects where the census cannot be read or a directory cannot be compared with it (`placed`), so
+ * no caller takes a failed read for a directory no process works in. A file a process working
+ * elsewhere holds open is not looked for.
+ *
+ * It rejects too where the census lists a process without its user or without an absolute path, or
+ * leaves out this process, since it may then have left out one working there. On macOS 27.2.1 with `lsof`
+ * 4.91 on 2026-12-29, 30 censuses of 406 processes of the user's gave each both, as did 86 taken while
+ * six shells started short-lived commands, so a process in ordinary use keeps nothing.
+ */
+export async function directoriesInUse(directories, { host = realHost, readTimeout = READ_TIMEOUT } = {}) {
+  if (directories.length === 0) return [];
+  const places = directories.map((directory) => placed(directory, host));
+  const unfit = places.find(({ why }) => why !== undefined);
+  if (unfit !== undefined) throw new Error(unfit.why);
+  const printed = await run(host.lsof, listing(undefined, host), readTimeout, readTimeout, host);
+  const listed = printed.split(/^(?=p)/m);
+  if (!listed.some((each) => each.startsWith(`p${host.pid()}\n`))) throw new Error('the census of working directories left out this process, so it may have left out others');
+  const unknown = listed.find((each) => !/^u\d+$/m.test(each) || !/^n\//m.test(each));
+  if (unknown !== undefined) throw new Error(`the census of working directories does not say where a process works: ${JSON.stringify(unknown)}`);
+  return directories.filter((_, at) => workingIn(printed, places[at].real, host, null).length > 0);
 }

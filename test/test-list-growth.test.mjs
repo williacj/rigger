@@ -1,4 +1,5 @@
 // ABOUTME: Proves transitional test-list growth and event comparison rules with explicit supplied facts.
+import './gh-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

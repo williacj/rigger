@@ -1,7 +1,8 @@
 // ABOUTME: The `doctor` verb: what it asks the tool that owns each fact, what it reports one line
 // at a time, and the source tree it refuses to run against.
 
-import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { basename, isAbsolute, join, relative, resolve, dirname, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { types } from 'node:util';
@@ -11,13 +12,16 @@ import { GH_MINIMUM, boardOf, readGhVersion, readSide } from '../substrate/forge
 import { COLUMNS, FORGE_TIMEOUT, readRunner } from '../substrate/forge/runners.mjs';
 import { EVENT_REFUSED, NOT_STARTED, runCommand } from '../substrate/process.mjs';
 import { ADAPTERS } from '../substrate/providers/adapters.mjs';
+import { PIN, parsePin, pinnedText, refusingImports } from '../config/pin.mjs';
 import { launchdExitTimeout, validate } from '../config/validate.mjs';
 import { CONFIG } from './init.mjs';
+import { reaches, readFloor } from './node-floor.mjs';
 import { STATE, recording } from './recording.mjs';
 import { admission } from '../scheduling/admission.mjs';
 import { repositoryReads } from '../substrate/forge/read.mjs';
 import { GATE_CONTEXT } from '../workflow/gate.mjs';
 import { loadedJob } from '../substrate/launchd.mjs';
+import { printable } from '../substrate/printable.mjs';
 
 /**
  * Runs a command through L0's process adapter and hands back what it answered: its exit code as
@@ -165,34 +169,6 @@ export async function gitAnswer(args, { ask = asked, emitter, timeout = CALL_TIM
 }
 
 /**
- * The one form of `engines.node` this reads: a single `>=` comparator over a dotted version.
- *
- * npm owns the range language, and this reads one comparator of it rather than restating the
- * whole. Where npm's answer can differ from this one (`D16` rule 3), measured by writing the
- * range and reading what comes back rather than reasoned about:
- *
- * - every other form npm accepts — `^20`, `20.x`, `>=20 <23`, `^20 || ^22` — is unread here, and
- *   a check that cannot read its floor says so rather than answering for a comparison it never
- *   made. `test/doctor.test.mjs` measures the four above;
- * - npm reads a prerelease as below the release of the same numbers, where the comparison below
- *   drops the tag, so a Node built as `25.0.0-pre` satisfies a `>=25` floor here and would not
- *   under npm. Unmeasured against npm: no command it ships answers this question on its own, and
- *   a guess about how it would answer is what `D16` rule 3 exists to refuse.
- */
-const FLOOR = /^>=\s*(\d+(?:\.\d+)*)$/;
-
-/** Whether a dotted version reaches a floor, each segment the floor names compared in turn. */
-function reaches(running, floor) {
-  const has = running.split('-')[0].split('.').map(Number);
-  const wants = floor.split('.').map(Number);
-  for (const [index, want] of wants.entries()) {
-    const got = has[index] ?? 0;
-    if (got !== want) return got > want;
-  }
-  return true;
-}
-
-/**
  * Whether the running Node reaches the floor this package declares.
  *
  * `package.json` owns the floor: it is what npm refuses an install against, so a number typed
@@ -202,17 +178,12 @@ function reaches(running, floor) {
  */
 export function nodeVersion({ packageRoot = PACKAGE, running = process.versions.node } = {}) {
   const name = 'Node version';
-  let declared;
-  try {
-    declared = JSON.parse(readFileSync(join(packageRoot, 'package.json'), 'utf8')).engines?.node;
-  } catch (threw) {
-    // A check that throws takes the whole report with it: the three checks below never run, and
-    // a consumer setting Rigger up sees a stack trace where a line per check belongs. Every other
-    // check here can say it could not look, and this one is no different.
-    return { name, ok: null, detail: `the floor could not be read from \`package.json\`: ${wentWrong(threw)}` };
-  }
-  const floor = typeof declared === 'string' ? declared.trim().match(FLOOR) : null;
-  if (!floor) {
+  const { declared, floor, threw } = readFloor(join(packageRoot, 'package.json'));
+  // A check that throws takes the whole report with it: the three checks below never run, and
+  // a consumer setting Rigger up sees a stack trace where a line per check belongs. Every other
+  // check here can say it could not look, and this one is no different.
+  if (threw) return { name, ok: null, detail: `the floor could not be read from \`package.json\`: ${wentWrong(threw)}` };
+  if (floor === undefined) {
     return {
       name,
       ok: null,
@@ -222,7 +193,7 @@ export function nodeVersion({ packageRoot = PACKAGE, running = process.versions.
   }
   return {
     name,
-    ok: reaches(running, floor[1]),
+    ok: reaches(running, floor),
     detail: `Node ${running} against the \`${declared}\` this package declares`,
   };
 }
@@ -336,9 +307,9 @@ const folded = (verdicts) => {
  * provider and map values (`D24` rule 1). A consumer that uses no Codex sees no Codex line it
  * cannot act on (`R-OPTION-1`).
  */
-async function adaptersAsked(target) {
+async function adaptersAsked(target, options) {
   if (target === undefined) return ADAPTERS;
-  const { config } = await consumerConfig(target);
+  const { config } = await consumerConfig(target, options);
   const refusals = config === undefined ? undefined : validate(config);
   if (refusals === undefined || refusals.length > 0) return ADAPTERS;
   const rules = Object.values(config.kinds).flatMap((kind) => kind.judges.flatMap((entry) => {
@@ -369,7 +340,7 @@ export async function agentAuth({ ask = asked, adapters, target, emitter, timeou
   const name = 'agent CLI authentication';
   const verdicts = [];
   const lines = [];
-  for (const adapter of Object.values(adapters ?? await adaptersAsked(target))) {
+  for (const adapter of Object.values(adapters ?? await adaptersAsked(target, { ask, emitter, timeout }))) {
     const [command, ...args] = adapter.auth;
     const spelled = `\`${[command, ...args].join(' ')}\``;
     let said;
@@ -396,6 +367,95 @@ export async function agentAuth({ ask = asked, adapters, target, emitter, timeou
   return { name, ok: folded(verdicts), detail: lines.join('; ') };
 }
 
+/** The search attribute Rigger's runs carry their step in, which `doctor` asks the Namespace for (`R-CONFIG-21`). */
+const STEP_ATTRIBUTE = 'RiggerStep';
+
+/** The refusals to list search attributes that leave the third check unknown rather than failed (`R-CONFIG-21`). */
+const UNLISTED = ['PERMISSION_DENIED', 'UNIMPLEMENTED'];
+
+/**
+ * The checks of the Temporal Service the config names, in order: whether `doctor` reaches it,
+ * whether it holds the configured Namespace, and whether that Namespace registers `RiggerStep`
+ * (`R-CONFIG-21`). Each reads the Service through the one before it, so a failure prints no line
+ * for the checks after it. A config that names no `temporal` key, cannot be read or is refused has
+ * none of these lines: the config check reports it.
+ *
+ * A start `R-CONFIG-20`, `R-CONFIG-23` or `R-CONFIG-24` would refuse fails the first check with the
+ * refusal. The connection is a worker's, whose failure carries the transport's own reason, where
+ * the client's says only that it could not connect before its deadline. `connectTemporal` stands in
+ * for the SDK's connection in tests. The API key is never in a line: the refusals name the variable
+ * and never what it holds, and each copy of the key in a failure the Service or the SDK reports is
+ * replaced by the variable's name.
+ *
+ * `temporalAdapter` is L0's Temporal adapter, which the `doctor` verb hands in. This module does not
+ * import it: `scripts/gate-check.mjs` imports this module, and the self-hosting workflow runs that
+ * script from a tree with no dependency installed, where the adapter's Temporal SDK is absent.
+ */
+export async function temporalChecks({ target = process.cwd(), ask, emitter, temporalAdapter, connectTemporal } = {}) {
+  const { config, problem } = await consumerConfig(target, { ask, emitter });
+  if (problem || config?.temporal === undefined || validate(config).length > 0) return null;
+  const { temporal } = config;
+  const line = (name, ok, detail) => ({ name, ok, detail: printable(detail) });
+  const service = (ok, detail) => line('Temporal Service', ok, detail);
+  if (temporalAdapter === undefined) return [service(null, 'the Service was not checked, because no Temporal adapter was handed to doctor')];
+  const {
+    readCredentials, workerConnection, namespaceDescription, customSearchAttributes, statusOf, UNANSWERED_STATUSES,
+  } = temporalAdapter;
+  const { refusals, credentials } = readCredentials(temporal, { root: target });
+  if (refusals.length > 0) return [service(false, `a start would be refused: ${refusals.join('; ')}`)];
+  // What a failure from the Service or the SDK says, with each copy of the API key in it replaced
+  // by the variable's name: a Service or gateway may repeat a credential it refused, and the SDK
+  // carries the Service's message into the error it throws. The key is replaced in the raw text,
+  // before `wentWrong` trims it and keeps its first line, and so is its trimmed form and each of
+  // its lines, so no part of it survives that formatting.
+  const key = credentials.apiKey ?? '';
+  const secrets = [...new Set([key, key.trim(), ...key.split(/\r\n|\r|\n/).map((part) => part.trim())])]
+    .filter((secret) => secret !== '').sort((one, other) => other.length - one.length);
+  const hidden = (text) => secrets.reduce((kept, secret) => kept.split(secret).join(`<the value of ${temporal.apiKeyEnv}>`), text);
+  const said = (failure) => {
+    if (secrets.length === 0) return wentWrong(failure);
+    let raw;
+    try {
+      const held = failure instanceof Error ? failure.message : failure;
+      raw = typeof held === 'string' ? held : JSON.stringify(held);
+    } catch {
+      raw = undefined;
+    }
+    return hidden(wentWrong(typeof raw === 'string' ? hidden(raw) : failure));
+  };
+  let connection;
+  try {
+    connection = await workerConnection(temporal, credentials, connectTemporal ? { connect: connectTemporal } : {});
+  } catch (failure) {
+    return [service(false, `${temporal.address} could not be reached: ${said(failure)}`)];
+  }
+  try {
+    const lines = [service(true, `${temporal.address} is reached`)];
+    const namespace = (ok, detail) => line('Temporal Namespace', ok, detail);
+    try {
+      await namespaceDescription(connection, temporal.namespace);
+      lines.push(namespace(true, `the Service holds the Namespace ${temporal.namespace}`));
+    } catch (failure) {
+      lines.push(namespace(false, statusOf(failure) === 'NOT_FOUND' ? `the Service holds no Namespace ${temporal.namespace}`
+        : `the Service did not describe the Namespace ${temporal.namespace}: ${said(failure)}`));
+      return lines;
+    }
+    const stepLine = (ok, detail) => line(`Temporal ${STEP_ATTRIBUTE}`, ok, detail);
+    try {
+      const registered = (await customSearchAttributes(connection, temporal.namespace)).includes(STEP_ATTRIBUTE);
+      lines.push(stepLine(registered, `the Namespace ${temporal.namespace} ${registered ? 'registers' : 'does not register'} the search attribute ${STEP_ATTRIBUTE}`));
+    } catch (failure) {
+      const status = statusOf(failure);
+      if (UNLISTED.includes(status)) lines.push(stepLine(UNKNOWN, `the Service refused to list the Namespace's search attributes (${status}): ${said(failure)}`));
+      else if (UNANSWERED_STATUSES.includes(status)) lines.push(stepLine(false, `the Service never answered the list of the Namespace's search attributes (${status})`));
+      else lines.push(stepLine(false, `the Service did not list the Namespace's search attributes: ${said(failure)}`));
+    }
+    return lines;
+  } finally {
+    await connection.close();
+  }
+}
+
 /**
  * Whether the config the consumer holds is one Rigger accepts, which is the validator's answer.
  *
@@ -408,17 +468,18 @@ export async function agentAuth({ ask = asked, adapters, target, emitter, timeou
  * stack of Node's own frames tells a consumer nothing about the file they have to fix, and the
  * card asks for a line per check without one.
  */
-export async function configValidity({ target = process.cwd() } = {}) {
+export async function configValidity({ target = process.cwd(), ask, emitter } = {}) {
   const name = 'config validity';
-  const { config, problem } = await consumerConfig(target);
+  const { config, problem, commit } = await consumerConfig(target, { ask, emitter });
   if (problem) return { name, ok: false, detail: problem };
   const refusals = validate(config);
+  const validated = commit === undefined ? 'the live config' : `the config at ${commit}, which \`${PIN}\` names`;
   return {
     name,
     ok: refusals.length === 0,
     detail: refusals.length === 0
-      ? `\`${CONFIG}\` earns no refusals`
-      : `\`${CONFIG}\`: ${refusals.map(oneLine).join('; ')}`,
+      ? `\`${CONFIG}\` earns no refusals: validated ${validated}`
+      : `\`${CONFIG}\` is refused, validating ${validated}: ${refusals.map(oneLine).join('; ')}`,
   };
 }
 
@@ -426,15 +487,25 @@ export async function configValidity({ target = process.cwd() } = {}) {
 const held = new Map();
 
 /**
- * The config the consumer holds in `target`, as `{ config }`, or `{ problem }` saying in one line
- * why there is none to read: the file is not there, importing it threw, or its default export is
- * not plain data. Every verb that reads the config reads it here, so the one dynamic import of the
- * consumer's code is this one, and it runs once per file and process: each later call answers a
- * fresh copy of the first answer (boundary rule 4).
+ * The config in force in `target`, as `{ config }`, or `{ problem }` saying in one line why there is
+ * none to read: the pin is refused, the file is not there, importing it threw, or its default export
+ * is not plain data. Where `target` holds a config pin, the config is `rigger.config.mjs` at the
+ * commit the pin names, read from `target`'s own repository, and the answer carries that `commit`
+ * (`D38` rules 1 and 2). Where it holds none, the config is the live file. Every verb that reads the
+ * config reads it here, so the one dynamic import of the consumer's code is this one, and it runs
+ * once per file, or per pinned commit, and process: each later call answers a fresh copy of the
+ * first answer (boundary rule 4). Git is asked through L0 with `emitter` and `timeout`, and `ask`
+ * stands in for L0 in tests. A pinned config the validator refuses is a `problem`, except where
+ * `judge` is false. Two callers pass that, each ruling on the config itself: the live settings'
+ * re-read, because it judges the live settings it finds beside the settings the start read
+ * (`ARCHITECTURE.md`, "Live settings"), and `init` given a starter, because a config refused for
+ * nothing but placeholders is no failure there (`R-INIT-20`).
  */
-export async function consumerConfig(target) {
+export async function consumerConfig(target, options = {}) {
   const path = join(target, CONFIG);
   const file = join(real(target), CONFIG);
+  const pin = join(real(target), PIN);
+  if (existsSync(pin)) return pinnedConfig(target, pin, options);
   if (!held.has(file)) {
     let read;
     try {
@@ -447,6 +518,46 @@ export async function consumerConfig(target) {
   }
   const { config, problem } = held.get(file);
   return problem ? { problem } : copied(config);
+}
+
+/**
+ * The config the pin at `pin` names, as `consumerConfig` answers it, with the `commit` it names. The
+ * commit's text is written alone into a directory of its own and imported there as a live config is,
+ * with every import it makes of a module not built in refused, so no file of the working tree is
+ * loaded. The validator rules on it here, because the refusal must name the commit, unless `judge` is false.
+ */
+async function pinnedConfig(target, pin, { judge = true, ...options }) {
+  let parsed;
+  try {
+    parsed = parsePin(readFileSync(pin, 'utf8'));
+  } catch (threw) {
+    return { problem: `\`${PIN}\` could not be read: ${wentWrong(threw)}` };
+  }
+  if (parsed.problem) return { problem: parsed.problem };
+  const { commit } = parsed;
+  const kept = `${pin}@${commit}`;
+  if (!held.has(kept)) {
+    const read = await pinnedText(commit, CONFIG, (args) => gitAnswer(['-C', target, ...args], options));
+    if (read.problem) return { problem: read.problem };
+    const directory = mkdtempSync(join(tmpdir(), 'rigger-pinned-config-'));
+    try {
+      writeFileSync(join(directory, CONFIG), read.text);
+      let loaded;
+      try {
+        loaded = await refusingImports(pathToFileURL(join(real(directory), CONFIG)).href, () => consumerConfig(directory));
+      } catch (threw) {
+        loaded = { problem: `\`${CONFIG}\` could not be read: ${wentWrong(threw)}` };
+      }
+      held.set(kept, loaded);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  }
+  const { config, problem } = held.get(kept);
+  if (problem) return { problem: `\`${CONFIG}\` at ${commit}, which \`${PIN}\` names: ${problem}` };
+  const refusals = judge ? validate(config) : [];
+  if (refusals.length > 0) return { problem: `\`${CONFIG}\` at ${commit}, which \`${PIN}\` names, is refused: ${refusals.join('; ')}` };
+  return { ...copied(config), commit };
 }
 
 /** How deep a config may nest: far past any extension point, and short of where a stack runs out. */
@@ -547,7 +658,7 @@ const readsOf = (config, via, board = config.board) => readSide({ repo: config.r
  */
 export async function boardSharing({ target = process.cwd(), ask, emitter } = {}) {
   const name = 'board sharing';
-  const { config, problem } = await consumerConfig(target);
+  const { config, problem } = await consumerConfig(target, { ask, emitter });
   if (problem) return null;
   if (validate(config).length > 0) return null;
   let held;
@@ -645,7 +756,7 @@ async function priority(config, via) {
  * saying the board was not checked, and nothing is sent.
  */
 export async function boardChecks({ target = process.cwd(), ask, emitter } = {}) {
-  const { config, problem } = await consumerConfig(target);
+  const { config, problem } = await consumerConfig(target, { ask, emitter });
   let why = problem ? 'the config could not be read' : null;
   if (!why && validate(config).length > 0) why = 'the config was refused';
   if (why) return { name: 'board checks', ok: null, detail: `the board was not checked, because ${why}` };
@@ -656,22 +767,32 @@ export async function boardChecks({ target = process.cwd(), ask, emitter } = {})
 /**
  * What a check answered, in the words the report writes it with.
  *
- * Three verdicts and not two. A check that could not reach the tool it asks has not passed, and
+ * Four verdicts and not two. A check that could not reach the tool it asks has not passed, and
  * saying so is the whole difference between a report a consumer can act on and one that claims
- * a green nobody measured.
+ * a green nobody measured. A check whose tool refused to answer it is unknown, which
+ * `R-CONFIG-21` keeps for the Service's refusal to list search attributes.
  */
-const SAYS = { true: 'ok', false: 'failed', null: 'not asked' };
+const SAYS = { true: 'ok', false: 'failed', null: 'not asked', unknown: 'unknown' };
+
+/** The verdict of a check whose tool refused to answer it, which leaves the exit status as it is (`R-CONFIG-21`). */
+const UNKNOWN = 'unknown';
 
 /** The owner-provisioned names the gate workflow declares, guarded against the template in tests. */
-const GATE_ENVIRONMENT = 'gate';
+export const GATE_ENVIRONMENT = 'gate';
 const GATE_APP_ID = 'GATE_APP_ID';
 const GATE_APP_PRIVATE_KEY = 'GATE_APP_PRIVATE_KEY';
 
 /** The gate workflow `init` forks, by the path a `workflow_path` condition names it with. */
-const GATE_WORKFLOW = '.github/workflows/rigger-gate.yml';
+export const GATE_WORKFLOW = '.github/workflows/rigger-gate.yml';
 
-/** The events the gate workflow declares under `on:`, in its order, guarded against the template in tests. */
-const GATE_EVENTS = ['pull_request_target', 'issue_comment', 'issues'];
+/**
+ * The events the gate workflow declares under `on:`, in its order, guarded against the template in
+ * tests: the gate's events, as `setup-gate` and this line both take them.
+ */
+export const GATE_EVENTS = ['pull_request_target', 'issue_comment', 'issues'];
+
+/** The gate's events that one `restrict_action_events` rule's allowed `events` lacks, in `GATE_EVENTS`' order. */
+export const lackedEvents = (events) => GATE_EVENTS.filter((event) => !events.includes(event));
 
 /** Whether a `workflow_path` pattern is one this check does not judge: a glob, or `~ALL`, which only `include` may hold. */
 const unjudgedPattern = (pattern) => /[*?[\]{}!]/.test(pattern) || pattern === '~ALL';
@@ -682,7 +803,7 @@ const unjudgedPattern = (pattern) => /[*?[\]{}!]/.test(pattern) || pattern === '
  * empty `include` or one holding `~ALL`, less what `exclude` names (GitHub's REST page for Actions
  * policies, read 2026-11-09).
  */
-function covers({ workflowPath }) {
+export function covers({ workflowPath }) {
   if (workflowPath === null) return true;
   const { include, exclude } = workflowPath;
   const unjudged = [];
@@ -719,13 +840,12 @@ async function eventPolicyAxis(repo, obtain, faults) {
     return axis;
   }
   const named = (policy) => `Actions event policy "${printable(policy.name)}"`;
-  const missing = (events) => GATE_EVENTS.filter((event) => !events.includes(event));
   const judged = policies.map((policy) => ({ policy, covering: covers(policy), active: policy.enforcement === 'active' }));
   const lacking = [];
   for (const { policy, covering, active } of judged) {
     if (covering !== true || !active) continue;
     for (const events of policy.events) {
-      if (missing(events).length > 0) lacking.push(`${named(policy)} covers ${GATE_WORKFLOW} and does not allow ${missing(events).join(', ')}`);
+      if (lackedEvents(events).length > 0) lacking.push(`${named(policy)} covers ${GATE_WORKFLOW} and does not allow ${lackedEvents(events).join(', ')}`);
     }
   }
   if (lacking.length > 0) {
@@ -734,9 +854,9 @@ async function eventPolicyAxis(repo, obtain, faults) {
   }
   const notJudged = ({ policy, covering }) => covering.map((pattern) => `${named(policy)} has the workflow_path pattern ${printable(pattern)}, which was not judged against ${GATE_WORKFLOW}`);
   const unknown = judged.filter(({ covering, active }) => Array.isArray(covering) && active);
-  const passing = judged.find(({ policy, covering, active }) => covering === true && active && policy.events.some((events) => missing(events).length === 0));
+  const passing = judged.find(({ policy, covering, active }) => covering === true && active && policy.events.some((events) => lackedEvents(events).length === 0));
   if (passing) {
-    const doubtful = unknown.filter(({ policy }) => policy.events.some((events) => missing(events).length > 0));
+    const doubtful = unknown.filter(({ policy }) => policy.events.some((events) => lackedEvents(events).length > 0));
     if (doubtful.length > 0) axis.unjudged.push(...doubtful.flatMap(notJudged));
     else axis.passes = `${named(passing.policy)} covers ${GATE_WORKFLOW} and allows its events`;
     return axis;
@@ -760,9 +880,9 @@ async function eventPolicyAxis(repo, obtain, faults) {
  */
 export async function gateCheck({ target = process.cwd(), ask, emitter } = {}) {
   const name = 'gate check required';
-  const valid = await configValidity({ target });
+  const valid = await configValidity({ target, ask, emitter });
   if (valid.ok !== true) return { name, ok: null, detail: `the gate was not checked, because ${valid.detail}` };
-  const { config } = await consumerConfig(target);
+  const { config } = await consumerConfig(target, { ask, emitter });
   const reads = repositoryReads({ repo: config.repo, ...config.board }, { send: ask, emitter });
   const faults = [];
   const obtain = async (read, ...args) => {
@@ -806,9 +926,10 @@ export async function gateCheck({ target = process.cwd(), ask, emitter } = {}) {
  * What a run of the checks prints, and the status it exits with.
  *
  * One line per check, the verdict first and then the check's own name, as `init` writes one line
- * per file under a heading that counts them. Zero only where every check passed: a check that
- * failed and one that could not be run are both "not passed", and either leaves a consumer with
- * a Rigger that is not ready.
+ * per file under a heading that counts them. Zero only where every check passed or is unknown: a
+ * check that failed and one that could not be run are both "not passed", and either leaves a
+ * consumer with a Rigger that is not ready. An unknown check leaves the status as it is
+ * (`R-CONFIG-21`).
  */
 export function report(where, results) {
   const passed = results.filter((result) => result.ok === true).length;
@@ -818,7 +939,7 @@ export function report(where, results) {
       `rigger doctor: ${passed} of ${results.length} checks passed in ${where}`,
       ...results.map((result) => `  ${SAYS[result.ok].padEnd(width)}  ${result.name}: ${result.detail}`),
     ].join('\n'),
-    code: passed === results.length ? 0 : 1,
+    code: results.every((result) => result.ok === true || result.ok === UNKNOWN) ? 0 : 1,
   };
 }
 
@@ -827,20 +948,6 @@ export function report(where, results) {
  * `run`, `plan` and `doctor` each name a closer in them.
  */
 export const closedBy = ({ kind, reason, time }) => `admission is closed by ${kind}: ${reason}; time ${time}`;
-
-/** The escapes `printable` writes for the line breaks a reader most often meets. */
-const ESCAPES = { '\n': '\\n', '\r': '\\r', '\t': '\\t' };
-
-/**
- * `text` with every character that ends a line or drives a terminal written as an escape: the C0
- * and C1 controls, DEL, and the line and paragraph separators. A closer's reason and an entry's
- * name are whatever anyone who can write the state directory chose, and `doctor` and `plan` print
- * a line per check and per card, so a break left raw would let either text print a line of its
- * own, such as one reading as a pull. Any other text prints as it is, so an ordinary reason reads
- * in `once`'s words exactly.
- */
-const printable = (text) => String(text).replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g,
-  (character) => ESCAPES[character] ?? `\\u${character.charCodeAt(0).toString(16).padStart(4, '0')}`);
 
 /** `printable`, as `once`, `run` and `resume` print text from outside the process (U109 rule 4). */
 export { printable as outsideText };
@@ -886,9 +993,40 @@ function installedPackage(program) {
   return null;
 }
 
-/** The loaded job's program and timeout, compared with the target's config. */
+/** The label of the local Temporal Service's job (`D41` rule 9), whose shipped template is bound to this value in tests. */
+const SERVICE_JOB_LABEL = 'com.williacj.rigger.temporal';
+
+/**
+ * Whether the local Temporal Service's job is loaded, where the host in `temporal.address` is
+ * `127.0.0.1`. The job listens there alone, so no other host, `localhost` and `[::1]` among them,
+ * gets this check (`D41` rule 9). A config that names no `temporal` key, cannot be read or is
+ * refused has no line: the config check reports it.
+ */
+async function serviceJobCheck({ target, readLaunchdJob, emitter }) {
+  const { config, problem } = await consumerConfig(target, { emitter });
+  if (problem || config?.temporal === undefined || validate(config).length > 0) return null;
+  if (!/^127\.0\.0\.1(?::\d*)?$/.test(config.temporal.address)) return null;
+  const answer = (ok, detail) => ({ name: 'Temporal Service job', ok, detail: printable(detail) });
+  try {
+    return await readLaunchdJob(SERVICE_JOB_LABEL, { emitter }) !== null ? answer(true, `${SERVICE_JOB_LABEL} is loaded`)
+      : answer(false, `${SERVICE_JOB_LABEL} is not loaded; install it as the README's "Installing the Temporal Service job" gives`);
+  } catch (error) {
+    if (error?.code === EVENT_REFUSED) throw error;
+    return answer(null, `could not read whether ${SERVICE_JOB_LABEL} is loaded: ${wentWrong(error)}`);
+  }
+}
+
+/**
+ * The launchd checks, on macOS alone: `run`'s loaded job, and the local Temporal Service's job.
+ * `readLaunchdJob` stands in for L0's read of a loaded job in tests.
+ */
 export async function launchdCheck({ target = process.cwd(), platform = process.platform, readLaunchdJob = loadedJob, emitter } = {}) {
   if (platform !== 'darwin') return null;
+  return [await runJobCheck({ target, readLaunchdJob, emitter }), await serviceJobCheck({ target, readLaunchdJob, emitter })];
+}
+
+/** `run`'s loaded job's program and timeout, compared with the target's config. */
+async function runJobCheck({ target, readLaunchdJob, emitter }) {
   const name = 'launchd job';
   const answer = (ok, detail) => ({ name, ok, detail: printable(detail) });
   let job;
@@ -912,10 +1050,10 @@ export async function launchdCheck({ target = process.cwd(), platform = process.
   } catch (error) {
     faults.push(wentWrong(error));
   }
-  const valid = await configValidity({ target });
+  const valid = await configValidity({ target, emitter });
   if (valid.ok !== true) return answer(faults.length ? false : null,
     `${job.program}; ${[...faults, `the bound could not be computed: ${valid.detail}`].join('; ')}`);
-  const { config } = await consumerConfig(target);
+  const { config } = await consumerConfig(target, { emitter });
   const bound = launchdExitTimeout(config) / 1_000;
   if (job.exitTimeout < bound) faults.push('exit timeout is below the bound');
   return answer(faults.length === 0,
@@ -924,14 +1062,14 @@ export async function launchdCheck({ target = process.cwd(), platform = process.
 
 /**
  * The checks `doctor` runs: the Node version and the gh version, then gh authentication, agent
- * CLI authentication and config validity, then the board checks, and then board sharing, the required gate, admission and the launchd job. The forge
+ * CLI authentication and config validity, then the board checks, and then board sharing, the required gate, admission and the launchd jobs. The forge
  * checks read only once the config earns no refusals.
  *
  * Each takes the same options and reads the ones it needs, so this list is the whole of what
  * decides which checks there are and what order they are reported in. A check answers one line,
  * a list of lines, or null, which has nothing to report and prints no line.
  */
-export const CHECKS = [nodeVersion, ghVersion, ghAuth, agentAuth, configValidity, boardChecks, boardSharing, gateCheck, admissionCheck, launchdCheck];
+export const CHECKS = [nodeVersion, ghVersion, ghAuth, agentAuth, configValidity, temporalChecks, boardChecks, boardSharing, gateCheck, admissionCheck, launchdCheck];
 
 /**
  * What a verb named `verb` prints and exits with where `here` and the source tree this Rigger is
@@ -1001,7 +1139,7 @@ export const doctor = (options) => recording((opened) => checking(opened, option
 
 /** `doctor`'s work, recording through the sink `opened` holds once `settled` has named its state directory. */
 async function checking(opened, {
-  target = process.cwd(), packageRoot = PACKAGE, ask, checks = CHECKS, platform = process.platform, readLaunchdJob,
+  target = process.cwd(), packageRoot = PACKAGE, ask, checks = CHECKS, platform = process.platform, readLaunchdJob, temporalAdapter, connectTemporal,
 } = {}) {
   const { named, refusal } = await settled('doctor', opened, { target, packageRoot, ask });
   if (refusal) return refusal;
@@ -1009,7 +1147,7 @@ async function checking(opened, {
   const results = [];
   for (const check of checks) {
     try {
-      results.push(await check({ target: named, packageRoot, ask, emitter, sink: opened.sink, platform, readLaunchdJob }));
+      results.push(await check({ target: named, packageRoot, ask, emitter, sink: opened.sink, platform, readLaunchdJob, temporalAdapter, connectTemporal }));
     } catch (failure) {
       // A kill the sink refused stops the verb before its next call, and is never a failed check
       // (the architect's ruling 3, §4, on #332): the failure's kind says so, not its message.

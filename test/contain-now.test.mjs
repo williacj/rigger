@@ -1,5 +1,6 @@
 // ABOUTME: Checks the two authored synchronous EX decisions through an injected host and independent read/signal model.
 
+import './gh-guard.mjs';
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -54,6 +55,7 @@ async function run(row) {
     readTimeout: 5000,
     host: {
       ps: '606-controlled-ps',
+      ending: process,
       spawnSync: model.raw,
       signal: model.kill,
       clock: {

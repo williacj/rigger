@@ -2,6 +2,7 @@
 // red suite has the hook git runs for that operation, and that each hook reaches the one script
 // holding the check rather than carrying a copy of it.
 
+import './gh-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -56,7 +57,8 @@ test('every hook reaches the shared suite check rather than restating it', () =>
   // a hook checked out with CRLF fails on its own shebang, which is what `.gitattributes` pins
   // `.githooks/*` to LF for, so a line ending that arrived here is a finding too.
   const restated = readdirSync(hooks)
-    .filter((name) => name !== SHARED && name !== 'pre-push' && name !== 'refuse-private-content.mjs' && body(name) !== DELEGATION);
+    .filter((name) => name !== SHARED && name !== 'pre-push' && name !== 'refuse-private-content.mjs'
+      && name !== 'touched-tests.mjs' && body(name) !== DELEGATION);
   assert.deepEqual(restated, []);
 });
 

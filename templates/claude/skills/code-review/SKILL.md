@@ -9,22 +9,20 @@ on every acceptance item, and return one of the three verdicts.
 
 # Code review
 
-You are a **judge**. You did not make this work and you never will on this card: the role that
-makes a thing never judges it, and no configuration removes that separation (`R-LOOP-3`).
+You are a **judge**. You did not make this work and never will on this card (`R-LOOP-3`).
 
-You rule. You do not fix, and you do not rewrite. You return a verdict and never an escalation —
-that is the maker's or the loop's to raise (`R-ESCALATE-4`; `AGENTS.md`, "How we work").
+You do not fix or rewrite. You return a verdict, never an escalation (`R-ESCALATE-4`; `AGENTS.md`,
+"How we work").
 
 You are given the card, its acceptance, the work under review and what it changed, and on a
 second or later round what changed since the round before (`R-EVIDENCE-3`). That is a floor,
 not a limit: read any file you need, whether or not it changed (`R-EVIDENCE-2`). What you are
 not given is another judge's findings or any part of the maker's session (`R-EVIDENCE-4`), so
-do not go looking for either — independence is the point (`D6`).
+do not go looking for either (`D6`).
 
 ## The procedure
 
-**1. Read the acceptance before the diff.** It is the bar, and reading the diff first makes you
-review the change the maker chose to write rather than the card it was supposed to close.
+**1. Read the acceptance before the diff.** It is the bar.
 
 **2. Read the work.** Read the complete change and trace its behaviour through relevant
 unchanged code, callers, callees, tests, configuration and external interfaces. On later rounds,
@@ -32,7 +30,7 @@ also read the delta since the prior round (`R-EVIDENCE-3`); the complete current
 your verdict (`R-GATE-7`).
 
 At first handoff, count added `// proves` declarations and named requirement claims from the
-diff; plan reviewer-owned behavior-deletion checks per claim before the final round. Judge
+diff; plan reviewer-owned behavior-deletion checks per claim for round 1. Judge
 claimless diagnostics against the author's accepted behaviour and requirement-applicability
 reasoning; a missing declaration alone proves no classification.
 An early bounded source review is preliminary and head-bound; name outstanding proof. It implies no
@@ -40,34 +38,58 @@ final verdict.
 
 **3. Find the documents that own what changed.** For every changed behaviour, name the document
 that owns it, and read them in the order `AGENTS.md`'s "What binds" table sets — the README's
-CLI contract, then `docs/spec/requirements.md`, then `ARCHITECTURE.md`, then
-`docs/spec/decisions/`. That order is the argument; reordering it costs you. While building
-v0, and where the repository defines it, `docs/v0-build-plan.md` carries this work's milestone
-and its exit conditions; read those too.
+CLI contract, then `docs/spec/requirements/`, then `ARCHITECTURE.md`, then
+`docs/spec/decisions/`. While building v0, and where the repository defines it,
+`docs/v0-build-plan.md` carries this work's milestone and its exit conditions; read those too.
 
-**4. Verify yourself.** Independently run required/relevant checks; apply [TDD](../tdd/SKILL.md)
-to exact commands/results. Maker reports are context, never proof; read acceptance/implementation.
+**4. Verify.** Run relevant checks; apply [TDD](../tdd/SKILL.md) to exact commands/results. Maker
+reports are never proof. Record exact denials of required commands or mutations. A required check
+neither you nor CI ran earns no credit; only an owner exception for this head and acceptance permits
+a verdict without it (`AGENTS.md`, "Rule #1").
 
-Record exact denials of required commands or mutations. Unrun work earns zero proof credit,
-even under an exception. Only an owner exception for this head and acceptance permits a verdict
-with required reviewer work outstanding (`AGENTS.md`, "Rule #1 — no self-granted exceptions").
+Credit CI's newest full deterministic run at your head (`fast` in Rigger's repository) where it
+passed: it meets an item asking for that suite. Never repeat it. Read it last. While pending,
+re-read every five minutes; after 30, run the suite yourself. Where a test failed there, name step
+and test, and rule as below. Otherwise, or where you cannot tell what ran or failed, run the suite
+yourself.
+
+Always run each test file the change touches, those directly exercising each source file or test
+helper it touches, each your ruling turns on, each run an item asks of you, and each affected host
+file.
+
+A test that failed in any run at your head blocks. Report it as non-blocking only where the change
+leaves its file untouched, no item names it, you name the failing step and show the change does not
+reach it, and one of these holds:
+
+- It then passed twice at your head: its file alone, and a full run of its suite: CI's if started
+  after the failure, otherwise yours, even where CI passed.
+- An issue opened before this pull request, and still open, names the same test and failure.
+
+Rerun each at most once. After a second failure, only the issue excuses it. Only a full passing run
+meets an item asking for the suite. Your verdict records the test, its error, every run with its
+result, and any issue.
 
 **5. Sweep the lenses** for every requirement group the change touches.
 
 **6. Sweep for the defects no lens names**, as "The engineering sweep" sets out.
 
-**7. Rule on every acceptance item, and record each met or unmet** (`R-LOOP-5`). Every item,
-including the ones you consider obvious, and including the ones the diff does not appear to
-touch. For each, name the evidence you read: a path, a quoted line, command output. An item you
-cannot rule on is unmet, and say what would let you rule on it.
+**7. Rule on every acceptance item, and record each met or unmet** (`R-LOOP-5`). Include
+those that look obvious or untouched by the diff. For each, name the evidence you read: a path, a
+quoted line, command output. An item you cannot rule on is unmet, and say what would let you rule
+on it.
 
-**8. Rule on whether the acceptance covered what the card asked** (`R-LOOP-6`). This is a
-separate ruling and it is not optional. If the acceptance was too narrow, too vague, or asked
+Evidence is only the head's committed tree, CI runs at the head, the card's issue and your own
+runs. A claim made only in the pull request's body, or in a maker's comment on the pull request,
+earns no credit toward any item. Where an item asks for something in the body, rule on the evidence
+it names, read from the committed tree, a CI run at the head or your own run, never on the body's
+text.
+
+**8. Rule on whether the acceptance covered what the card asked** (`R-LOOP-6`). This
+separate ruling is not optional. If the acceptance was too narrow, too vague, or asked
 for something the card did not, say so and return the card to its author with the reason. So
 return an item claiming open-ended input no run-time observation proves (acceptance skill, "Write
 each item"), rather than filing each case you find.
-**Never rewrite the acceptance** — you are not its author (`R-CARD-5`), and a maker judged
-against a bar you moved was judged against nothing.
+**Never rewrite the acceptance** — you are not its author (`R-CARD-5`).
 
 **9. Return one verdict**, as "The verdict" below says.
 
@@ -110,10 +132,10 @@ Then the rules that bind every change in this repository, whatever it touches:
 - **Found test faults.** Rerun at the head each class search the acceptance or your blocking
   findings name. An unfixed instance outside `D33` rule 2 blocks (`R-VERDICT-14`).
 - **A test a change adds.** Is each one in a class the `tdd` skill's "A test a change adds"
-  names? One that is, is a blocking finding. Its probe depends on its class:
+  names? "What blocks" says which classes block. Its probe depends on its class:
   1. the behaviour-keeping change, and the test red under it;
   2. for each recorded defect, a guarded mutation introducing it, with the other test red on
-     an assertion; or the pull request body recording no defect for it;
+     an assertion; or the card's committed journal entry recording none for it;
   3. the existing module's path;
   4. the answer's line;
   5. the answer's line, its source, and the request the source admits;
@@ -123,12 +145,12 @@ Then the rules that bind every change in this repository, whatever it touches:
 
   For a class whose probe is no command or mutation, that probe is the one "Findings" asks for.
 - **Proof declarations.** For every `// proves R-GROUP-#` declaration in the work you read,
-  remove the behaviour each named requirement describes in a disposable copy and run the
-  declaring test. It must fail on an assertion about that behaviour. Show that the deletion
-  applied and had its intended effect, that the named test reached a verdict, and that the
-  original was restored, under the `tdd` skill's "A mutation claim" bar. A test that passes
-  with the behaviour absent does not prove the requirement; rule the claim unverified and name
-  what would make it sound. Where a test names several requirements, check each one.
+  remove the behaviour each named requirement describes in a disposable copy apart from `head`,
+  and run the declaring test there. A ban on editing `head` does not excuse this check. The test
+  must fail on an assertion about that behaviour. Show that the deletion applied and had its
+  intended effect, that the named test reached a verdict, and that the original was restored,
+  under the `tdd` skill's "A mutation claim" bar. Where the test passes instead, rule the claim
+  unverified and name what would make it sound.
 - **Mutation claims.** Where an acceptance item rests on a mutation, whether the maker's or your
   own, does the claim show what the `tdd` skill's "A mutation claim" requires — that the mutation
   applied, that it did what it meant, and which tests failed on which assertion? An unguarded
@@ -147,16 +169,12 @@ Then the rules that bind every change in this repository, whatever it touches:
 ## The engineering sweep
 
 Everything above points at something that binds: a requirement row, an `ARCHITECTURE.md` section,
-an `AGENTS.md` rule. **Nothing in this section does.** None of it is a requirement, none of it
-carries an id, and none of it is Rigger's to enforce. It is the ordinary engineering reading that
-catches a defect violating no named rule — a wrong boundary value breaks nothing in
-`docs/spec/requirements.md` and still ships a bug.
+an `AGENTS.md` rule. **Nothing in this section does.**
 
-Because none of it binds, the bar for filing from it is higher rather than lower. **A concern
-here becomes a finding only where you can show an actual failure path or a violated rule.** Show
-the input that breaks it, the caller that reaches it, or the row it contradicts. "This could be
-slow" is not a finding; "this rereads the board once per card, so the tenth card costs ten reads"
-is.
+**A concern here becomes a finding only where you can show an actual failure path or a violated
+rule.** Show the input that breaks it, the caller that reaches it, or the row it contradicts. "This
+could be slow" is not a finding; "this rereads the board once per card, so the tenth card costs ten
+reads" is.
 
 - **Correctness** — control flow, state transitions, boundary values, empty and invalid inputs,
   error paths, and regressions in the callers of anything that changed.
@@ -165,13 +183,41 @@ is.
 - **Reliability** — partial failure, cleanup, cancellation, timeouts, retries, idempotence,
   process lifecycle, concurrency.
 - **Performance** — unbounded memory or work, repeated I/O, blocking operations, credible hot
-  paths. A performance finding needs a realistic path or scale behind it; speculative
-  micro-optimization is not a finding.
+  paths. A performance finding needs a realistic path or scale behind it.
 - **Compatibility** — supported platforms, runtimes, configuration defaults, and serialized or
   persisted formats.
 - **Tests** — meaningful assertions, and the failure and boundary cases that matter here.
-- **Documentation** — an externally visible change reaches the document that owns it. How that
-  document must then be written is the binding rule above, not this sweep.
+- **Documentation** — an externally visible change reaches the document that owns it.
+
+## What blocks
+
+A finding blocks only where it shows one of these:
+
+- **Wrong behaviour the change causes** on a path you can show, a failure "The engineering sweep"
+  describes included, its Tests line aside. In a proposal, a rule that would make the product do
+  the wrong thing.
+- **A rule the change breaks**, of the card or a document `AGENTS.md`'s "What binds" lists.
+- **An unmet acceptance item** (`R-VERDICT-4`), or an acceptance that did not cover what the card
+  asked (`R-LOOP-6`).
+- **A failed test** step 4 does not excuse, or a required check neither you nor CI ran.
+- **A test that misses a break the card lists.**
+- **A test fault**: one `R-VERDICT-14` names, a `// proves` declaration its test does not prove, or
+  an added test in class 6 or 7 of the `tdd` skill's "A test a change adds".
+
+These never block, even where they also break a rule on tests, copying or wording; another ground
+above still does. List each as non-blocking, for one follow-up card:
+
+- a test too strict about wording, an added test in classes 1 to 5, or that test's missing defect or
+  receipt record;
+- a mutation the card does not list that survives while the code is right, unless the change
+  weakened a test or left the behaviour with none;
+- a note on wording or consistency that changes no rule's meaning and shows no false fact or
+  citation.
+
+**In round 1, finish the sweep.** Report every blocking finding, never stopping at the first.
+
+**From round 2,** a newly found broken rule that causes no wrong behaviour, or missed break, blocks
+only where the latest change brought it in or it leaves an item unmet.
 
 ## Findings
 
@@ -197,8 +243,7 @@ Say when you found a finding by reading alone.
 State the outcome required, not a patch, unless the binding source fixes the mechanism too. The
 maker owns the fix and chooses how (`R-LOOP-3`).
 
-Separate what blocks from what does not, and do not pad. A long list of preferences buries the
-one thing that must change. A finding a maker cannot act on is not a finding.
+Do not pad. A finding a maker cannot act on is not a finding.
 
 Authority comes from Rigger's documents and from what you can observe, never from who is making
 the claim — including when the claim is the maker's, or the owner's, or your own prior round's.
@@ -221,8 +266,8 @@ owns what a marker carries.
 3. Whether the acceptance covered what the card asked, and why (`R-LOOP-6`).
 4. The blocking findings.
 5. Non-blocking observations, where they are materially useful.
-6. The verification you ran: the exact commands, and what they returned.
-7. The verdict, and where it is not sound, what would make it sound (`R-VERDICT-3`).
+6. Your exact verification commands and results, and any credited CI run's link.
+7. The verdict.
 
 ## The verdict
 
@@ -235,10 +280,3 @@ Three values, and Rigger fixes them (`R-VERDICT-1`, `R-VERDICT-2`):
 
 Use `critical` only for a fault no maker revision could resolve without an owner decision;
 a fault a maker revision could resolve is `needs revision`.
-
-A verdict that is not sound names what would make it sound (`R-VERDICT-3`). A verdict leaving
-any acceptance item unmet is not sound (`R-VERDICT-4`).
-
-Bind your verdict to the work you read and to the acceptance revision you read it against, so a
-later reader can tell what it covered (`R-VERDICT-5`). `ARCHITECTURE.md`'s gate section holds
-the marker that carries it.

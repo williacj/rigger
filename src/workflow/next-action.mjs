@@ -7,10 +7,10 @@
 import { FIXED_LABELS, OWNER, judgeRole, roleTimeout, sameLabel, stepTimeout, workRequires, worktreeTopic } from '../config/validate.mjs';
 import { BRANCH_ELSEWHERE, BRANCH_REFUSED, FETCH_FAILED, LINE_DELETED, LINE_MOVED, ROOT_NOT_ABSOLUTE, SCRATCH_REFUSED, WORKSPACE_NOT_MADE, WORKSPACE_REFUSED, topicFor } from '../execution/workspace.mjs';
 import { NOT_STARTED } from '../substrate/process.mjs';
-import { escalationDestination, escalationInstruction } from './escalation.mjs';
+import { escalationDestination, escalationInstruction, pendingDescription, pendingEscalation, standingEscalation } from './escalation.mjs';
 import { acceptanceItems, checkAcceptanceForm } from './form-check.mjs';
 import { reviewAnswer, settledJudge } from './judges.mjs';
-import { evidenceDigest } from './marker.mjs';
+import { evidenceDigest, readMarkers } from './marker.mjs';
 import { preparedJudge } from './judges.mjs';
 
 /** Whether a card carries `label`, reading label names as GitHub does, whatever their letter case. */
@@ -18,11 +18,100 @@ const carries = (card, label) => card.labels.some((held) => sameLabel(held, labe
 
 /** A loop-raised escalate answer with the destination L2's one function answers, reading no comment. */
 const routed = (answer) => answer.action === 'escalate'
-  ? { ...answer, destination: escalationDestination({ category: answer.category, raiser: answer.raiser }) }
+  ? recoded(answer, { ...answer, destination: escalationDestination({ category: answer.category, raiser: answer.raiser }) })
   : answer;
+
+/**
+ * The closed set of reason codes an answer carries. A code holds nothing of the card, so it may
+ * leave the host, where the answer's `reason` and `why` may not (`ARCHITECTURE.md`, boundary rule 2).
+ */
+export const CODES = Object.freeze([
+  'status-issue', 'escalated', 'hand-label', 'answer-unread', 'no-kind', 'several-kinds', 'role-conflict', 'acceptance-form', 'line-held', 'line-merged', 'several-pull-requests', 'no-pull-request',
+  'work-owed', 'maker-ended', 'attempt-again', 'attempts-alike', 'attempts-spent', 'attempt-refused', 'judges-owed', 'judges-settled', 'judge-ended', 'judge-failed-twice', 'judge-refused', 'panel-ended', 'prompt-too-long', 'diff-refused',
+  'critical', 'coverage-insufficient', 'coverage-returned', 'needs-revision', 'rounds-spent', 'agents-sound', 'agents-unsound', 'owner-owed', 'conflicting', 'mergeability-unknown', 'rules-unavailable', 'gate-admits', 'gate-refuses',
+]);
+
+/**
+ * `answer` carrying `code`, one of `CODES`, and `why`, in full why L2 answered so: the answer's own
+ * `reason` unless one is given. Neither is enumerable: an answer compared, written as JSON or kept
+ * as an action's identity is the same answer whatever they hold.
+ */
+export const coded = (code, answer, why = answer.reason) => Object.defineProperties({ ...answer }, { code: { value: code }, why: { value: why } });
+
+/** `answer` carrying the code and the why of `of`, the answer it is made from. */
+export const recoded = (of, answer) => coded(of.code, answer, of.why);
+
+/**
+ * `answer`, an ignore that leaves a card out of every pull, carrying as `waits` who acts next on
+ * the card and what `rigger plan` names of it, each `{ on, names }`, `on` one of `author`,
+ * `owner`, `forge`, `rigger` and `none`, as the table "Cards nothing would pull" gives them
+ * (`R-SCHED-149`). Like the code, it is not enumerable, so the answer compared, written as JSON or
+ * kept as an action's identity is the same answer whatever it holds.
+ */
+export const waiting = (answer, waits) => Object.defineProperty(answer, 'waits', { value: waits });
 
 /** The escalation status of an already-read board item, without reading its workflow facts. */
 export const escalationStatus = (card) => carries(card, FIXED_LABELS.escalated) ? { escalated: true } : undefined;
+
+/**
+ * Whether the board shows `card` without the escalation label its issue carries, as the timeline L2's
+ * facts call read shows it: its `forge` facts' own, or the one read for the owner's answers (`answered`).
+ */
+const boardBehind = (card) => escalationStatus(card) === undefined && (card.answered?.labelUnshown === true
+  || (card.forge?.timeline?.status === 'fulfilled' && standingEscalation(card.forge.timeline.value)?.labelled === true));
+
+/** Why L2 refuses a Ready or Coding card whose line of work `line` the forge holds: its work would start again from the beginning over what was pushed (`R-WORK-55`). */
+export const LINE_HELD = (line) => `the forge holds its line of work, ${line}, so its work would not start from the beginning`;
+
+/** The codes of L2's refusals of a card for the forge's hold on its line of work (`R-ESCALATE-12`). */
+const LINE_REFUSALS = Object.freeze(['line-held', 'line-merged', 'several-pull-requests', 'no-pull-request']);
+
+/**
+ * L2's loop-raised escalation of `card` in place of `refusal`, its refusal for the forge's hold on
+ * its line of work, saying too whatever advice the refusal holds (`R-ESCALATE-12`). It names the
+ * pull request and its head where exactly one is open, and otherwise neither (`R-ESCALATE-7`).
+ */
+const escalatedHold = (card, refusal) => routed(recoded(refusal, { action: 'escalate', class: 'card-local', category: 'ambiguous', raiser: 'loop',
+  reason: refusal.advice === undefined ? refusal.reason : `${refusal.reason}. ${refusal.advice}`, line: card.forge.line,
+  ...(card.forge.open.length === 1 ? { pull: card.forge.open[0].number, head: card.forge.open[0].head } : {}) }));
+
+/** Whether `blocker`, as L0's blockers read answers one, holds its card: open, or closed for any reason but completed (`R-SCHED-143`). */
+export const holds = (blocker) => blocker.state === 'open' || blocker.reason !== 'COMPLETED';
+
+/** Whether `card`'s facts are a pull's of a Ready card its blockers keep it from: one holds it, or their read failed. */
+const heldBack = (card) => card.forge?.stage === 'ready' && (card.forge.blockersUnread !== undefined || (card.forge.blockers ?? []).some(holds));
+
+/**
+ * `answer`, L2's answer for `card` but for its blockers, where the card's facts are a pull's of a
+ * Ready card, whose blockers they hold as `blockers` or whose blockers read failed, as
+ * `blockersUnread` (`factsCall`). A card no blocker holds and whose read answered keeps `answer`.
+ * For a card a blocker holds, an ignore, and an answer carrying the escalated status, govern alone
+ * (`### R-SCHED-145`, step 1); a refusal or an escalation stands, carrying as `blockedBy` each
+ * blocker that holds it; and any other answer, the card would be pulled, is `{ action: 'blocked',
+ * card, blockedBy }`. A card whose read failed is not known to be blocked, so each answer that
+ * pulls nothing stands, carrying the failure as `blockersUnread` beside it, but for the status
+ * issue's, which is no card's (`R-SCHED-27`). An escalation, which that pull must not make, is the
+ * refusal it was raised from, and any other answer is `{ action: 'blocked', card, blockersUnread }`
+ * (`R-SCHED-143`, `R-SCHED-145`, `R-SCHED-146`). A claim asks with the facts its pull read, in
+ * which no blocker held the card, so no claim is ever answered `blocked` (the architect's P4 on
+ * #1815).
+ */
+function gated(card, answer) {
+  if (!heldBack(card)) return answer;
+  const { blockers, blockersUnread: unread } = card.forge;
+  const alone = answer.action === 'ignore' || answer.escalated;
+  if (unread !== undefined) {
+    if (carries(card, FIXED_LABELS.status)) return answer;
+    if (alone || answer.action === 'refuse') return recoded(answer, { ...answer, blockersUnread: unread });
+    if (answer.action === 'escalate') return recoded(answer, { action: 'refuse', card: card.number, reason: answer.reason, blockersUnread: unread });
+    return coded('blockers-unread', { action: 'blocked', card: card.number, blockersUnread: unread }, `card #${card.number}'s blockers could not be read, so it is not pulled at this pull: ${unread}`);
+  }
+  // The copy leaves out who acts next, so `plan` says nothing of an epic or a card no kind selects that a blocker holds (`R-SCHED-157`).
+  if (alone) return recoded(answer, { ...answer });
+  const holding = blockers.filter(holds);
+  if (answer.action === 'refuse' || answer.action === 'escalate') return recoded(answer, { ...answer, blockedBy: holding });
+  return coded('blocked', { action: 'blocked', card: card.number, blockedBy: holding }, `card #${card.number} is held by ${holding.map((blocker) => `${blocker.repository}#${blocker.number}`).join(', ')}, so it is not pulled`);
+}
 
 /** The maker action selected by L2, before L3 allocates any dispatch id. */
 export const actionIdentity = (answer) => JSON.stringify(answer);
@@ -68,6 +157,10 @@ const selecting = (card, kinds) =>
  * where it would also refuse the card for what the forge holds, for its acceptance's form, or for
  * both, the one refusal names each of those reasons too.
  *
+ * A card carrying `hand`, the hand labels L2's facts call found on it, is answered as
+ * `handRefusal` says, the continuing makers `reviewAnswer` answers included (`R-SCHED-44` to
+ * `R-SCHED-49`).
+ *
  * An actually selected forge refusal becomes an ambiguous escalation; composed
  * tier/provider conflicts and form or kind refusals remain refusals. An eligible closed card is
  * answered `{ action: 'remove', following }`, carrying that answer. Removal is selected between
@@ -77,8 +170,14 @@ const selecting = (card, kinds) =>
  * Whether a verdict covers a Coding or Review card is read from its pull request's markers, never
  * injected: L2 takes no `fresh` input.
  *
+ * A Ready card whose facts are a pull's, its blockers read beside them, is answered as `gated` says:
+ * a blocker that holds it, or a read of its blockers that failed, keeps any pull from taking it. No
+ * other answer applies that gate, so a claim runs on whatever blocker appears after it
+ * (`R-SCHED-143`; the architect's P4 on #1815).
+ *
  * `continuing` is L2's continuing-attempt answer for the card, `{ action: 'continue', pull, head,
- * markers }`, which L3 hands back unread within that attempt. With it, L2 answers within the attempt
+ * markers }`, with the base branch's name as `base` where it continues for a conflict, which L3
+ * hands back unread within that attempt. With it, L2 answers within the attempt
  * as below, and its maker answer is the continuing one `makerAnswer` composes.
  *
  * Handed `provisioning`, a config's provisioning steps by name, L2 answers within an attempt at the
@@ -86,7 +185,8 @@ const selecting = (card, kinds) =>
  * default, as `within` says. `sink` is L5's, through which L2 records an optional step's failure,
  * and an attempt's failure with what follows it. `attempt` is the attempt's number, 1 by default,
  * which L3 hands L2 with each outcome, so L2 keeps no count of its own (the architect's ruling 1,
- * A1). `workspace` is the outcome of L1's making the attempt's workspace, where L1 could not make it.
+ * A1). `workspace` is the outcome of L1's making the attempt's workspace, where L1 could not make it,
+ * or of L2's composing its maker, where L2 found the line of work moved or gone (`R-FAIL-8`).
  * `maker` is L1's maker outcome, handed unread by L3 after L2's settle. Where its dispatch never
  * started, L2 records an environment attempt failure and answers another attempt, hold or stop. For
  * any other outcome, L2 answers `settled`, ending the attempt as L2's column changes settled it.
@@ -96,56 +196,198 @@ const selecting = (card, kinds) =>
  * `makerAnswer` composes from `roles`, under `topic`, the rule naming the card's line of work, the
  * default rule where none is given.
  */
-export function nextAction(given, kinds, epicLabel, { roles, topic = worktreeTopic(), provisioning, outcomes = [], sink, attempt = 1, firstFailure, workspace, maker, forge, judged, directories, continuing, judgeSettled, judgeDispatch } = {}) {
+export function nextAction(given, kinds, epicLabel, options = {}) {
+  return gated(given, answerFor(given, kinds, epicLabel, options));
+}
+
+/** L2's next action for `given` but for its blockers, as `nextAction` says. */
+function answerFor(given, kinds, epicLabel, { roles, topic = worktreeTopic(), provisioning, outcomes = [], sink, attempt = 1, firstFailure, workspace, maker, forge, judged, directories, continuing, judgeSettled, judgeDispatch } = {}) {
+  // A card carrying a hand label is never worked by a maker (`R-SCHED-44`, `R-SCHED-48`).
   if (judgeSettled !== undefined) return routed(settledJudge(given, judgeSettled, sink));
   // The facts L2's settle answered are of a card it moved to review.
-  const card = forge === undefined ? given : { ...given, forge: { stage: 'review', ...forge } };
-  if (carries(card, FIXED_LABELS.status)) return { action: 'ignore' };
+  const shown = forge === undefined ? given : { ...given, forge: { stage: 'review', ...forge } };
+  const behind = boardBehind(shown);
+  // A label only the issue's timeline shows is answered as the same label on the board (`R-ESCALATE-10`).
+  const card = behind ? { ...shown, labels: [...shown.labels, FIXED_LABELS.escalated] } : shown;
+  if (carries(card, FIXED_LABELS.status)) return coded('status-issue', { action: 'ignore' }, 'the item is Rigger\'s own status issue');
   const escalation = escalationStatus(card);
-  if (escalation !== undefined && !(card.forge?.merged?.length > 0)) return { action: 'ignore', ...escalation };
+  if (escalation !== undefined && !(card.forge?.merged?.length > 0)) {
+    return coded('escalated', { action: 'ignore', ...escalation }, behind ? `issue #${card.number} carries the escalation label, which the board does not show yet` : `the card carries the label ${FIXED_LABELS.escalated}`);
+  }
+  // In Ready, a hand label refuses the card once Rigger's fixed labels and the kinds' selection
+  // leave it, before L2 settles which one kind selects it (`R-SCHED-44`; `ARCHITECTURE.md`, "Kinds of work").
+  if (given.hand?.length > 0 && escalation === undefined && forge === undefined && (card.forge?.stage ?? 'ready') === 'ready') {
+    return carries(card, epicLabel) || selecting(card, kinds).length === 0 ? unselected(card, epicLabel) : handRefused(given);
+  }
+  // Elsewhere, and for an escalated card, it refuses what L2 would answer but for it, as `handRefusal` says.
+  if (given.hand?.length > 0) return handRefusal(given, nextAction({ ...given, hand: [] }, kinds, epicLabel, arguments[3]), forge !== undefined);
   if (judgeDispatch !== undefined) return routed(preparedJudge(card, kinds, epicLabel, judgeDispatch, { roles, provisioning, sink }));
   const betweenAttempts = continuing === undefined && forge === undefined && maker === undefined
     && !(provisioning !== undefined && (attempt !== 1 || workspace !== undefined || outcomes.length > 0));
+  // A card whose owner's answer L2 could not read waits for a later pull, escalating nothing (`R-ESCALATE-33`),
+  // and its refusal names what the forge holds too, where that refuses it whatever the answer says (`R-WORK-55`).
+  // A card held back for its blockers is reported for each row that reaches it, so no refusal reason
+  // hides another (`### R-SCHED-145`, step 3); any other card keeps the first reason, as at the base.
+  const whole = escalation === undefined && heldBack(card);
+  const { kind, answer } = kindOf(card, kinds, epicLabel);
+  if (card.answered?.failed !== undefined) {
+    const refusing = heldWhateverAnswered(card, kinds, epicLabel, { roles, sink });
+    const unanswered = coded('answer-unread', { action: 'refuse', card: card.number, reason: [card.answered.failed, ...(refusing === undefined ? [] : [refusing])].join('; and ') });
+    return whole ? everyReason(card, unanswered, [unanswered.reason, answer?.reason], kinds, roles) : unanswered;
+  }
+  // While a failed read leaves the escalation label in doubt, a selected card is refused untouched, its
+  // directories kept, and two kinds selecting it are named too ("An unfinished escalation"). A merged card's label holds nothing back.
+  const { timeline, merged } = card.forge ?? {};
+  if (answer?.action !== 'ignore' && timeline?.status === 'rejected' && merged.length === 0) {
+    const unread = `the read of issue #${card.number}'s timeline failed, so card #${card.number} is not merged, moved or worked until a later pull reads whether an escalation of it still waits for the owner: ${timeline.reason?.message ?? timeline.reason}`;
+    return coded('answer-unread', { action: 'refuse', card: card.number, reason: answer === undefined ? unread : `${unread}; and ${answer.reason}` });
+  }
   /** Carries the ordinary answer through an eligible closed-card removal, preserving its origin. */
-  const removing = (ordinary, forgeRefusal = false) => {
+  const removing = (given, forgeRefusal = false) => {
+    // An answered card's dispatch names the answers it carries, so a new answer makes a new action
+    // (`R-WORK-60`), and the head its maker continues from where L2's facts call read one (`R-WORK-84`).
+    const ordinary = given.action === 'dispatch' && card.answered?.escalations !== undefined
+      ? recoded(given, { ...given, answered: card.answered.escalations.map(({ ordinal }) => ordinal), ...(card.answered.head === undefined ? {} : { head: card.answered.head }), ...(card.answered.from === undefined ? {} : { from: card.answered.from }) }) : given;
     const facts = card.forge;
-    const following = forgeRefusal && escalation === undefined
-      ? routed({ action: 'escalate', class: 'card-local', category: 'ambiguous', raiser: 'loop', reason: ordinary.reason, line: facts.line })
-      : ordinary;
+    const following = forgeRefusal && escalation === undefined ? escalatedHold(card, ordinary) : ordinary;
     if (!betweenAttempts || ordinary.action === 'ignore' || escalation !== undefined
         || !['review', 'owner'].includes(facts?.stage) || facts.closed.length === 0
         || facts.open.length > 0 || facts.merged.length > 0) return following;
     if (makerAction(following)) {
       const closed = facts.closed.map(({ number, head }) => ({ number, head })).sort((one, other) => one.number - other.number || one.head.localeCompare(other.head));
-      return { action: 'remove', closed, following };
+      return recoded(following, { action: 'remove', closed, following });
     }
-    return { action: 'remove', following };
+    return recoded(following, { action: 'remove', following });
   };
-  const { kind, answer } = kindOf(card, kinds, epicLabel);
-  if (answer !== undefined) return removing(escalation === undefined ? answer : { ...answer, ...escalation });
+  const unkinded = whole && answer?.action === 'refuse' ? everyReason(card, answer, [answer.reason], kinds, roles) : answer;
+  if (unkinded !== undefined) return removing(escalation === undefined ? unkinded : recoded(unkinded, { ...unkinded, ...escalation }));
+  // An unfinished escalation is retried before any dispatch, move or merge (`R-ESCALATE-9`), but only for a card
+  // one kind selects, and after a closed card's removal (`R-WORK-56`).
+  const unfinished = betweenAttempts && escalation === undefined ? unfinishedAnswer(card) : undefined;
+  if (unfinished !== undefined) return removing(unfinished);
+  const described = betweenAttempts && escalation === undefined ? describedAnswer(card) : undefined;
+  if (described !== undefined) return described;
   if (continuing !== undefined) {
     const tier = roles === undefined ? undefined : tierOf(card, kinds[kind].maker, roles[kinds[kind].maker]);
     return within(card, kind, kinds[kind], { roles, tier: tier?.tier, topic, provisioning: provisioning ?? {}, outcomes, sink, attempt, firstFailure, workspace, maker, continuing });
   }
   const held = card.forge === undefined ? undefined : fromTheForge(card);
-  if (held?.action === 'ignore' || held?.action === 'move') return escalation === undefined ? held : { ...held, ...escalation };
-  if (held?.action === 'judge') return routed(reviewAnswer(card, kinds, epicLabel, { roles, provisioning, sink, outcomes: judged, directories }));
+  if (held?.action === 'ignore' || held?.action === 'move') return escalation === undefined ? held : recoded(held, { ...held, ...escalation });
+  if (held?.action === 'judge') {
+    const reviewed = reviewAnswer(card, kinds, epicLabel, { roles, provisioning, sink, outcomes: judged, directories });
+    // The review loop refuses a card for its line of work only in Coding, and that escalates as every other such refusal does.
+    if (reviewed.code === 'line-held') return escalatedHold(card, reviewed);
+    // L3 hands a continuing answer back without the forge's facts, so one for a conflict carries the base branch's name.
+    return routed(reviewed.code === 'conflicting' ? recoded(reviewed, { ...reviewed, base: card.forge.open[0].base }) : reviewed);
+  }
   const form = checkAcceptanceForm(card);
   const makerRole = kinds[kind].maker;
   const tier = roles === undefined ? undefined : tierOf(card, makerRole, roles[makerRole]);
-  const provider = roles === undefined ? undefined : providerOf(card, makerRole, roles[makerRole]);
-  const conflicts = [tier?.conflict, provider?.conflict].filter((conflict) => conflict !== undefined);
+  const conflicts = conflictsOf(card, makerRole, roles);
   // Without a tier or provider conflict, what the forge holds is refused before the acceptance's
   // form, as at the base. With one, no reason replaces another, so the one refusal names every
   // reason that applies (`R-LOOP-13`, `R-LOOP-16`, `R-WORK-19`; the amended acceptance of #484).
-  const reasons = conflicts.length === 0
+  const reasons = conflicts.length === 0 && !whole
     ? [held?.reason ?? (form.admitted ? undefined : form.reason)]
     : [...conflicts, held?.reason, form.admitted ? undefined : form.reason];
   const named = reasons.filter((reason) => reason !== undefined);
-  if (named.length > 0) return removing({ action: 'refuse', card: card.number, reason: named.join('; and '), ...escalation }, conflicts.length === 0 && held?.action === 'refuse');
-  if (provisioning === undefined && maker === undefined) return removing({ action: 'dispatch', kind });
+  if (named.length > 0) return removing(coded(conflicts.length > 0 ? 'role-conflict' : held?.code ?? 'acceptance-form', { action: 'refuse', card: card.number, reason: named.join('; and '), ...escalation }), conflicts.length === 0 && held?.action === 'refuse');
+  if (provisioning === undefined && maker === undefined) return removing(coded('work-owed', { action: 'dispatch', kind }, `the card is owed an attempt under its kind, ${kind}`));
   return removing(within(card, kind, kinds[kind], { roles, tier: tier?.tier, topic, provisioning: provisioning ?? {}, outcomes, sink, attempt, firstFailure, workspace, maker }));
 }
+
+/**
+ * L2's answer for `card` where its newest escalation is unfinished, as `pendingEscalation` reads its
+ * events, which the facts call hands as `history` for a card with no escalation label that is in
+ * Coding, in Review, or in Owner without exactly one open pull request. A card whose pull request
+ * merged is not retried (`R-WORK-35`). Where only the label is in doubt, the issue's timeline,
+ * `card.forge.timeline`, decides, whose failed read `answerFor` has refused. Any other card is
+ * answered undefined.
+ */
+function unfinishedAnswer(card) {
+  const { forge, history } = card;
+  if (history === undefined || forge.merged.length > 0) return undefined;
+  const pending = pendingEscalation(history, forge.stage);
+  if (pending === undefined) return undefined;
+  if (pending.labelUnread && standingEscalation(forge.timeline.value) === undefined) return undefined;
+  const { category, reason } = pending.retry;
+  return coded(pending.judgeFailure ? 'judge-failed-twice' : 'escalated', pending.retry,
+    `card #${card.number}'s escalation in category ${category} was recorded, and it is unfinished, so it is escalated again: ${reason}`);
+}
+
+/**
+ * L2's answer for `card`, a Coding card whose maker changed only its pull request's description, where
+ * the set-aside comment or the move to Review did not finish, as `pendingDescription` reads its events:
+ * the move, with what its set-aside comment says where the pull request shows none (`R-LOOP-33`). A
+ * pull request at another head than the event names is answered as any other, as undefined says.
+ */
+function describedAnswer(card) {
+  const { forge, history } = card;
+  if (history === undefined || forge.stage !== 'coding' || forge.open.length !== 1 || forge.merged.length > 0) return undefined;
+  const described = pendingDescription(history);
+  const [open] = forge.open;
+  if (described === undefined || described.pull !== open.number || described.head !== open.head) return undefined;
+  const { comments } = forge;
+  if (comments.status !== 'fulfilled') throw new Error(`card #${card.number}'s read of the pull request's comments failed, so L2 finishes no set-aside comment on it: ${comments.reason?.message}`, { cause: comments.reason });
+  const { pull, head, digest, judges, dispatch } = described;
+  const setAside = { card: card.number, pull, head, digest, judges, dispatch };
+  const shown = readMarkers(comments.value, { ...setAside, count: 0 }).answeredBy.includes(dispatch);
+  return coded('judges-owed', { action: 'move', to: 'review', ...(shown ? {} : { setAside }) },
+    `card #${card.number}'s maker changed only the description of pull request #${pull}, and its judges are not sent back yet`);
+}
+
+/**
+ * L2's answer for `card`, which carries the hand labels `card.hand`, in place of `answer`, what it
+ * answers but for them: in Ready, a refusal naming each in place of any answer but an ignore, and
+ * in any other column in place of a maker's attempt, which `settled`, a card L2's settle moved to
+ * review, never is in Ready (`R-SCHED-46`, `R-SCHED-48`). A Coding card's escalation for the forge's
+ * hold on its line of work is instead that refusal (`R-ESCALATE-36`). Every other answer stands (`R-SCHED-49`).
+ */
+function handRefusal(card, answer, settled) {
+  const ready = (settled ? 'review' : card.forge?.stage) ?? 'ready';
+  // An ignore, or the escalated status a fixed label carries, governs before any hand label (`R-SCHED-44`).
+  // A card no kind selects names no one who acts next where it carries a hand label (`R-SCHED-44`, `R-SCHED-155`).
+  if (answer.code === 'no-kind' && !answer.escalated) return unselected(card, undefined, answer.why);
+  if (ready === 'coding' && answer.action === 'escalate' && LINE_REFUSALS.includes(answer.code)) {
+    return recoded(answer, { action: 'refuse', card: card.number, reason: answer.code === 'line-held' ? LINE_HELD(card.forge.line) : answer.reason });
+  }
+  if (answer.action === 'ignore' || answer.escalated || (ready !== 'ready' && !makerAction(answer))) return answer;
+  return handRefused(card);
+}
+
+/** L2's refusal of `card` for `card.hand`, the hand labels it carries, naming each (`R-SCHED-46`). */
+function handRefused(card) {
+  const names = card.hand.map((label) => `\`${label}\``).join(', ');
+  return coded('hand-label', { action: 'refuse', card: card.number, reason: card.hand.length === 1 ? `it carries the hand label ${names}, which marks work a person does` : `it carries the hand labels ${names}, which mark work a person does` });
+}
+
+/** Each reason `card`'s labels refuse it for its maker, the role named `name`: their selecting two tiers for it, or two providers (`R-LOOP-13`, `R-LOOP-16`). */
+const conflictsOf = (card, name, roles) => (roles === undefined ? [] : [tierOf(card, name, roles[name]), providerOf(card, name, roles[name])])
+  .map(({ conflict }) => conflict).filter((conflict) => conflict !== undefined);
+
+/**
+ * `refusal`, L2's refusal of `card`, naming the reasons `own` and then each other one that refuses
+ * it: its labels' conflicts, where every kind selecting it names the
+ * one maker, as kinds naming different makers leave it none; what the forge holds of its line of
+ * work, unless the owner's answer is unread, where `own` holds what `heldWhateverAnswered` names of
+ * it; and its acceptance's form.
+ */
+function everyReason(card, refusal, own, kinds, roles) {
+  const makers = new Set(selecting(card, kinds).map((name) => kinds[name].maker));
+  const held = card.forge === undefined || card.answered?.failed !== undefined ? undefined : fromTheForge(card);
+  const form = checkAcceptanceForm(card);
+  const reasons = [...own, ...(makers.size === 1 ? conflictsOf(card, [...makers][0], roles) : []), held?.action === 'refuse' ? held.reason : undefined, form.admitted ? undefined : form.reason];
+  return recoded(refusal, { ...refusal, reason: reasons.filter((reason) => reason !== undefined).join('; and ') });
+}
+
+/**
+ * L2's answer for `card`, which no kind selects, `why` saying whether it is an epic under
+ * `epicLabel`. It names no one who acts next where the card carries a hand label (`R-SCHED-155`).
+ */
+const unselected = (card, epicLabel, why = carries(card, epicLabel) ? 'the card is an epic' : 'no kind selects the card') => {
+  const answer = coded('no-kind', { action: 'ignore' }, why);
+  return card.hand?.length > 0 ? answer : waiting(answer, [{ on: 'none', names: `card #${card.number}: ${why}` }]);
+};
 
 /**
  * The kind that selects `card` under `kinds` and `epicLabel`, as `{ kind }`, its name, or as
@@ -154,8 +396,8 @@ export function nextAction(given, kinds, epicLabel, { roles, topic = worktreeTop
  */
 export function kindOf(card, kinds, epicLabel) {
   const names = carries(card, epicLabel) ? [] : selecting(card, kinds);
-  if (names.length === 0) return { answer: { action: 'ignore' } };
-  if (names.length > 1) return { answer: { action: 'refuse', card: card.number, reason: `selected by more than one kind: ${names.join(', ')}` } };
+  if (names.length === 0) return { answer: unselected(card, epicLabel) };
+  if (names.length > 1) return { answer: coded('several-kinds', { action: 'refuse', card: card.number, reason: `selected by more than one kind: ${names.join(', ')}` }) };
   return { kind: names[0] };
 }
 
@@ -179,16 +421,37 @@ const numbered = (pulls) => pulls.map((pull) => `#${pull.number}`).join(', ');
  */
 function fromTheForge(card) {
   const { stage, line, branch, open, merged } = card.forge;
-  const refuse = (reason) => ({ action: 'refuse', card: card.number, reason });
-  if (merged.length > 0 && ['review', 'owner'].includes(stage)) return { action: 'move', to: 'done' };
-  if (merged.length > 0) return refuse(`the forge holds pull request ${numbered(merged)}, merged from its line of work ${line}`);
+  const MERGED = `the forge holds pull request ${numbered(merged)}, merged from its line of work ${line}`;
+  const refuse = (code, reason) => coded(code, { action: 'refuse', card: card.number, reason });
+  // An answered card no maker has exited for since the answer is started again, or refused naming
+  // each open pull request where it has more than one (`R-WORK-57`).
+  if (card.answered?.binds && merged.length === 0 && open.length !== 1) {
+    return open.length === 0 ? undefined : refuse('several-pull-requests', `the forge holds more than one open pull request from its line of work ${line}: ${numbered(open)}`);
+  }
+  if (merged.length > 0) return ['review', 'owner'].includes(stage) ? coded('line-merged', { action: 'move', to: 'done' }, MERGED) : refuse('line-merged', MERGED);
   if (['review', 'owner'].includes(stage) || (stage === 'coding' && open.length === 1)) {
     if (open.length === 1) return { action: 'judge' };
-    if (open.length > 1) return refuse(`the forge holds more than one open pull request from its line of work ${line}: ${numbered(open)}`);
+    if (open.length > 1) return refuse('several-pull-requests', `the forge holds more than one open pull request from its line of work ${line}: ${numbered(open)}`);
   }
-  if (stage === 'owner') return refuse(branch ? `the forge holds its line of work ${line} with no pull request from it` : `the forge holds no pull request from its line of work ${line}, open or merged`);
-  if (branch || open.length > 0) return refuse(`the forge holds its line of work, ${line}, so its work would not start from the beginning`);
+  if (stage === 'owner') return refuse('no-pull-request', branch ? `the forge holds its line of work ${line} with no pull request from it` : `the forge holds no pull request from its line of work ${line}, open or merged`);
+  if (branch || open.length > 0) return refuse('line-held', LINE_HELD(line));
   return undefined;
+}
+
+/**
+ * Why what the forge holds of `card`'s line of work refuses it whatever the owner's answer L2 could
+ * not read says (`R-WORK-55`), or nothing where the next pull, or an answer, may let the card be
+ * worked: a card in neither Ready nor Coding, one the forge holds no open or merged pull request
+ * for (`R-WORK-65`), and a Coding card whose one open pull request `reviewAnswer` continues, asked
+ * as if every ruling came before the answer: a fault that must not merge is then continued
+ * (`R-ESCALATE-34`), as the unread answer may have it.
+ */
+function heldWhateverAnswered(card, kinds, epicLabel, options) {
+  const { stage, open = [], merged = [] } = card.forge ?? {};
+  if (!['ready', 'coding'].includes(stage) || open.length + merged.length === 0) return undefined;
+  const held = fromTheForge(card);
+  const answer = held.action === 'judge' ? reviewAnswer({ ...card, answered: { starts: {} } }, kinds, epicLabel, options) : held;
+  return answer.action === 'refuse' ? answer.reason : undefined;
 }
 
 /**
@@ -210,7 +473,7 @@ function within(card, kind, declared, { roles, tier, topic, provisioning, outcom
     if (maker?.status === 'rejected' && [NOT_STARTED, SCRATCH_REFUSED].includes(maker.reason?.code)) {
       return failedAttempt(card, attempt, firstFailure, { maker: declared.maker, status: maker.status, code: maker.reason.code, reason: maker.reason.message, ...dispatchOf(maker) }, sink);
     }
-    return { action: 'settled' };
+    return coded('maker-ended', { action: 'settled' }, maker?.reason?.message ?? `attempt ${attempt}'s maker ran and was settled`);
   }
   const steps = selectedSteps(card, declared, provisioning);
   if (outcomes.length > steps.length) {
@@ -229,8 +492,8 @@ function within(card, kind, declared, { roles, tier, topic, provisioning, outcom
       }
     }
   }
-  if (outcomes.length === steps.length) return { action: 'dispatch', kind, maker: makerAnswer(card, declared.maker, roles?.[declared.maker] ?? {}, tier, topicFor(topic, card.number), continuing) };
-  return { action: 'dispatch', kind, step: stepAnswer(steps[outcomes.length], provisioning) };
+  if (outcomes.length === steps.length) return coded('work-owed', { action: 'dispatch', kind, maker: makerAnswer(card, declared.maker, roles?.[declared.maker] ?? {}, tier, topicFor(topic, card.number), continuing) }, `the card is owed the work of its maker, ${declared.maker}`);
+  return coded('work-owed', { action: 'dispatch', kind, step: stepAnswer(steps[outcomes.length], provisioning) }, `the card is owed its provisioning step ${steps[outcomes.length]}`);
 }
 
 /** The dispatch id L3 tagged `outcome` with, as a failure carries it, so a hold's notice names it; none where it carries none. */
@@ -287,13 +550,15 @@ export function failedAttempt(card, attempt, firstFailure, what, sink) {
   } catch (refusal) {
     throw recordingHalt(`card #${card.number}'s attempt ${attempt} failed, and the event sink refused to record it, so L2 answers no action: ${refusal.message}`, refusal);
   }
-  if (refusals.length > 0) return routed({ action: 'escalate', class: 'card-local', category: 'ambiguous', raiser: 'loop', reason: refusals.map((each) => each.reason).join('\n'), card: card.number, failure, from: 'coding' });
-  return again ? { action: 'again', card: card.number, attempt: attempt + 1, failure }
-    : hold ? { action: 'hold', card: card.number, firstFailure, failure } : { action: 'stop', card: card.number, failure };
+  if (refusals.length > 0) return routed(coded('attempt-refused', { action: 'escalate', class: 'card-local', category: 'ambiguous', raiser: 'loop', reason: refusals.map((each) => each.reason).join('\n'), card: card.number, failure, from: 'coding' }));
+  const why = [firstFailure, failure].filter((each) => each !== undefined).map((each) => JSON.stringify(each)).join('\n');
+  return again ? coded('attempt-again', { action: 'again', card: card.number, attempt: attempt + 1, failure }, why)
+    : hold ? coded('attempts-alike', { action: 'hold', card: card.number, firstFailure, failure }, why) : coded('attempts-spent', { action: 'stop', card: card.number, failure }, why);
 }
 
 /**
- * How L1 failed to make `card`'s workspace, as `outcome`, its rejection, says: the path and why.
+ * How L1 failed to make `card`'s workspace, or how L2 found its line of work moved or gone composing
+ * its maker, as `outcome`, its rejection, says: the path and why.
  * Any other outcome is no workspace's failure, so L2 answers no action for it, naming the card.
  */
 function unmade(outcome, card) {
@@ -408,11 +673,14 @@ export function panelOf(card, kind, roles = {}) {
  * instruction is Rigger's contract with every maker, so no role prompt spends words on it (the M4
  * decomposition's §2.5, on #467). It says Rigger dispatched
  * the session, which a role prompt can condition on. A maker that cannot meet an item receives
- * the escalation note instruction.
+ * the escalation note instruction. Every maker is told how long its dispatch may run, and what a stop
+ * keeps (`R-WORK-83`). L2 gives the owner's answers where L3 composes the maker's
+ * dispatch (`composed` in `transitions.mjs`, `R-ESCALATE-31`).
  *
  * Handed `continuing`, L2's continuing-attempt answer, the instruction names the open pull request
  * and the head L2 read, and asks for commits pushed to the line of work rather than a pull request
- * opened, and the evidence also holds each marker the answer hands the maker, as `rulings` says.
+ * opened, and the evidence also holds each marker the answer hands the maker, as `rulings` says, or
+ * how to resolve the conflict it continues for, as `merging` says.
  */
 function makerAnswer(card, name, role, tier, line, continuing) {
   const { agent } = role;
@@ -427,15 +695,39 @@ function makerAnswer(card, name, role, tier, line, continuing) {
         `Once your work meets every acceptance item and answers every ruling below, push your commits to \`${line}\`, so they reach pull request #${continuing.pull}. Open no other pull request.`,
       ]),
     `Never switch this workspace off \`${line}\`, never detach \`HEAD\`, and never add a worktree inside this workspace.`,
+    ...starting(card, line, continuing),
+    `This dispatch is stopped after ${wholeMinutes(roleTimeout(role))}. Commit as you go: a stop keeps your commits on this machine, and loses edits you have not committed.`,
     escalationInstruction(card),
     '',
     '',
   ].join('\n');
   const evidence = [
     `Card #${card.number}: ${card.title}`, '', 'Acceptance:', ...acceptanceItems(card.body).map((item) => `- ${item}`), '',
-    ...(continuing === undefined ? [] : [...rulings(continuing), '']),
+    ...(continuing === undefined ? [] : [...rulings(continuing), ...merging(line, continuing), '']),
   ].join('\n');
   return { role: name, agent, provider, tier, timeout: roleTimeout(role), instruction, evidence, digest: evidenceDigest(evidence) };
+}
+
+/** `time`, in milliseconds, in the whole minutes a maker is told its dispatch may run for (`R-WORK-83`). */
+function wholeMinutes(time) {
+  const minutes = Math.floor(time / 60_000);
+  return minutes < 1 ? 'less than 1 minute' : `${minutes} minute${minutes === 1 ? '' : 's'}`;
+}
+
+/**
+ * The lines of an answered card's maker's instruction saying where its work starts (`R-WORK-84`):
+ * from the line of work as the forge holds it, at the head L2 read, where the answer names one; or
+ * from the beginning over a line the forge still holds, whose commits its pushed line holds beneath
+ * its own, without their files, so an ordinary push is enough. A continuing attempt, or a card the
+ * forge holds no line for, needs neither.
+ */
+function starting(card, line, continuing) {
+  if (continuing !== undefined || card.answered === undefined) return [];
+  if (card.answered.from !== undefined) return [`This workspace holds \`${line}\` as the forge holds it, at \`${card.answered.from}\`: continue the card's work from it.`];
+  const earlier = card.answered.replaces;
+  if (earlier === undefined) return [];
+  const named = spanned(line);
+  return [`This attempt starts the card's work again from the beginning. The forge still holds an earlier ${named}, at \`${earlier}\`. Before you change anything, put its commits beneath your work without its files: run ${fetching(line)}, then \`git merge -s ours --no-edit ${earlier}\`. Push your work with ${pushing(line)}. Where the fetch or the merge fails, or the forge refuses the push because ${named} moved, stop: push nothing further, replace nothing there, and escalate the card as ambiguous, naming \`${earlier}\` and what the forge now holds at ${named}.`];
 }
 
 /**
@@ -452,5 +744,41 @@ function rulings({ pull, head, markers }) {
       ...unmet.map(({ item, text }) => `  - item ${item} unmet: ${text}`),
       ...(toSound === undefined ? [] : [`  - to make it sound: ${toSound}`]),
     ]),
+  ];
+}
+
+/**
+ * `text` as a Markdown code span, opened with more backticks than it holds together, since a branch
+ * name may hold one.
+ */
+function spanned(text) {
+  let fence = '`';
+  while (text.includes(fence)) fence += '`';
+  return fence === '`' ? `\`${text}\`` : `${fence} ${text} ${fence}`;
+}
+
+/** `text` as one literal bash argument, quoted only where bash could read a character of it otherwise. */
+const argument = (text) => (/^[\w@%+=:,./-]+$/.test(text) ? text : `'${text.replaceAll("'", "'\\''")}'`);
+
+/**
+ * The commands that fetch `branch` from the forge and push the line of work `line` to it, each a code
+ * span. Each ref is named in full, since a tag may share a branch's name.
+ */
+const fetching = (branch) => spanned(`git fetch origin ${argument(`refs/heads/${branch}`)}`);
+const pushing = (line) => spanned(`git push origin ${argument(`refs/heads/${line}:refs/heads/${line}`)}`);
+
+/**
+ * The lines of a continuing maker's evidence naming each git command that brings the pull request's
+ * base branch into the line of work `line`, for a conflict, which hands the maker no marker, and what
+ * to do where it cannot be resolved (`R-CONFLICT-1`, `R-WORK-50`). The shipped Claude settings allow
+ * each command, so a command added here needs its rule there. The merge takes what the fetch brought,
+ * since the clone may not track the base. `--ff` is git's default, given in case `merge.ff` is `only`,
+ * which refuses this merge.
+ */
+function merging(line, { markers, base }) {
+  if (markers.length > 0) return [];
+  return [
+    `Merge the base branch into your line of work: run ${fetching(base)}, then \`git merge --ff FETCH_HEAD\`. Where the merge stops, resolve each path in conflict, stage it by name with \`git add\`, and run \`git commit --no-edit\`. Then run ${pushing(line)}.`,
+    'Where you cannot resolve the conflict, run `git merge --abort` and escalate as `ambiguous`, naming each path in conflict.',
   ];
 }

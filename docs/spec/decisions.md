@@ -9,7 +9,7 @@ trusting one. A decision proposed and not yet ratified lives in its pull request
 reasoning.
 
 The owner ratifies a proposed decision by writing a sound owner marker on its pull request, and
-the entry binds from that pull request's merge (`D37` rule 4). A proposal is therefore written as
+the entry binds from that pull request's merge (`D48` rule 4). A proposal is therefore written as
 it will read once ratified, and the pull request body is what says it is a proposal.
 
 Rigger allocates its own `D#` numbers. One id names one decision, and one file holds it:
@@ -24,7 +24,7 @@ records consequences, never decisions of its own. A trigger names a signal `repo
 an event the owner will see. A deferral no evidence can return is a refusal, and is written as one.
 
 A decision records what was chosen, why, and what would reverse it. What must be true as a result
-is a requirement, and `docs/spec/requirements.md` holds those.
+is a requirement, and `docs/spec/requirements/` holds those.
 
 A decision holds one lifespan. A permanent principle and a boundary that expires never share an
 entry, because retiring the entry would discard both.

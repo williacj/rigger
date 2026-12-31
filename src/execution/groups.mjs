@@ -4,10 +4,13 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { atExit } from '../substrate/process.mjs';
 import { writeWhole } from '../substrate/standard-error.mjs';
+import { withoutUserinfo } from '../substrate/userinfo.mjs';
 import { processSigns } from '../substrate/process.mjs';
 import { isAbsolute, join } from 'node:path';
 
 const RECORD = 'groups.json';
+// Said of a record that was read and does not hold entries, never of one that could not be read.
+const CLEARING = 'Rigger leaves this file as it is. Once no agent Rigger started is alive, delete it and start Rigger again.';
 const written = new Map();
 const failedWrites = new Map();
 
@@ -26,7 +29,10 @@ export const readGroups = (directory) => readEntries(recordPath(directory));
 /** Reads an unfinished write without removing or replacing it. */
 export const readPartial = (directory) => readEntries(partialPath(directory));
 
-/** Validates a whole record before any entry reaches a caller. */
+/**
+ * Validates a whole record before any entry reaches a caller, each command line it holds read with
+ * no address's user information (`R-SAFE-1`).
+ */
 function readEntries(path) {
   let text;
   try {
@@ -37,13 +43,13 @@ function readEntries(path) {
   }
   let entries;
   try {
-    entries = JSON.parse(text);
+    entries = JSON.parse(text, (key, value) => (key === 'cmd' && typeof value === 'string' ? withoutUserinfo(value) : value));
   } catch (cause) {
-    throw new Error(`L1's record of process groups ${path} cannot be read as entries: ${cause.message}`, { cause });
+    throw new Error(`L1's record of process groups ${path} cannot be read as entries: ${cause.message}. ${CLEARING}`, { cause });
   }
   const unreadable = Array.isArray(entries) ? entries.find((entry) => !isEntry(entry)) : entries;
   if (!Array.isArray(entries) || unreadable !== undefined) {
-    throw new Error(`L1's record of process groups ${path} cannot be read as entries: it holds ${JSON.stringify(unreadable)}`);
+    throw new Error(`L1's record of process groups ${path} cannot be read as entries: it holds ${JSON.stringify(unreadable)}. ${CLEARING}`);
   }
   return entries;
 }
@@ -52,7 +58,8 @@ function readEntries(path) {
  * Whether `entry` names a group a dispatch can hold, the start of its leader, the dispatch's
  * directory by an absolute path where it has one, with its device and inode as decimal strings
  * where it has them, its scratch directory as `scratch`, an absolute `path` with its device and
- * inode likewise, where it has one, its tracked processes as `tracked` where it has any, and a
+ * inode likewise, where it has one, its tracked processes as `tracked` where it has any, the
+ * attempt at its card it was made for as `attemptId`, a string, where its caller named one, and a
  * dispatch the record can hold. No group
  * Rigger creates has an id of 1 or less, and L0 signals a group by its id negated, so 1, 0 or a
  * negative id would reach launchd, the caller's own group, or every process.
@@ -67,6 +74,7 @@ const isEntry = (entry) => typeof entry === 'object' && entry !== null
   && (entry.settled === undefined || typeof entry.settled === 'boolean')
   && (entry.unended === undefined || (Array.isArray(entry.unended) && entry.unended.every(isUnended)))
   && (entry.unread === undefined || (Array.isArray(entry.unread) && entry.unread.every(isUnread)))
+  && (entry.attemptId === undefined || (typeof entry.attemptId === 'string' && entry.attemptId !== ''))
   && holdsDispatch(entry.dispatch, entry.card);
 
 /**
@@ -130,6 +138,30 @@ export function failedWriteSigns(directory, options = {}) {
   return standing.map(({ reason }) => ({ kind: 'write', path: recordPath(directory), reason }));
 }
 
+/**
+ * Why the record in `directory` cannot show ended every process of the entries `names` takes, or
+ * nothing where it can: one of them is unsettled or holds a sign that stands, or a failed write left
+ * out a process of one. A record that cannot be read throws, since it may hold one.
+ */
+export function entriesHeld(directory, names, options = {}) {
+  failedWriteSigns(directory, options);
+  const failed = failedWrites.get(directory)?.find(({ entry }) => names(entry));
+  if (failed !== undefined) return `L1's record of process groups could not be written with a process of the dispatch, which still stands: ${failed.reason}`;
+  const entries = readGroups(directory).filter(names);
+  if (entries.some(({ settled }) => settled !== true)) return "L1's record of process groups holds an entry for it that is not settled";
+  const signs = entrySigns(entries.map((entry) => ({ ...entry, unended: entry.unended?.length > 0 ? processSigns(entry.unended, options).unended : [] })));
+  return signs.length === 0 ? undefined : `signs of its processes stand: ${JSON.stringify(signs)}`;
+}
+
+/**
+ * Why L1 cannot show dispatch `dispatch`, whose scratch directory's real path is `scratch`, ended with its
+ * processes gone, or nothing where it can, by the entries of the record in `directory` that name the
+ * dispatch or that directory (`entriesHeld`).
+ */
+export function dispatchHeld(directory, { dispatch, scratch }, options = {}) {
+  return entriesHeld(directory, (entry) => entry.dispatch === dispatch || entry.scratch?.path === scratch, options);
+}
+
 /** Adds `entry` to the record in `directory`. */
 export const addGroup = (directory, entry) => writeGroups(directory, [...readGroups(directory), entry]);
 
@@ -148,12 +180,17 @@ export const SIGN_STOPPED = 'SIGN_STOPPED';
 /** A refusal distinct from an environment failure; L3 counts no attempt for it. */
 export const signFailure = (signs) => Object.assign(new Error(`signs of an earlier dispatch's process: ${JSON.stringify(signs)}`), { code: SIGN_STOPPED, signs });
 
-/** Keeps a dispatch's signs after its containment settles. */
+/**
+ * Keeps a dispatch's signs after its containment settles. `signs.answered` holds a failed read that a
+ * later one settled only if the dispatch's ending left no other sign, so it is kept beside any other,
+ * the entry's own included, and otherwise dropped.
+ */
 export function settleGroup(directory, group, signs = {}) {
   const entries = readGroups(directory).flatMap((entry) => {
     if (entry.group !== group) return [entry];
     const unended = [...(entry.unended ?? []), ...(signs.unended ?? [])];
     const unread = [...(entry.unread ?? []), ...(signs.unread ?? [])];
+    if (unended.length + unread.length > 0) unread.push(...(signs.answered ?? []));
     return unended.length + unread.length === 0 ? [] : [{ ...entry, settled: true, ...(unended.length > 0 ? { unended } : {}), ...(unread.length > 0 ? { unread } : {}) }];
   });
   writeGroups(directory, entries);

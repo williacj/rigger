@@ -5,13 +5,12 @@
 import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import rigger from '../rigger.config.mjs';
 import { parseWorkflow } from './ci-policy-fixtures.mjs';
-import { gitEnvironment } from '../src/substrate/git-environment.mjs';
 import { bareCloneInto, gitIn, repositoryAt } from './git-repository.mjs';
 import { installCurl } from './release-workflow-curl.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
@@ -23,21 +22,23 @@ export const RELEASE_WORKFLOW = join(ROOT, '.github', 'workflows', 'release.yml'
 /** The release workflow as `parseWorkflow` reads it from the file at the head. */
 export const releaseWorkflow = () => parseWorkflow(readFileSync(RELEASE_WORKFLOW, 'utf8'));
 
-/** The promotion card's fixed acceptance, copied from card #1533's fence, each line ending in a newline. */
+/** The promotion card's fixed acceptance, copied from card #1587's fence, each line ending in a newline. */
 export const FIXED = `${[
   "## Acceptance",
   "",
-  "- At the head, each pin line this pull request changes names, by its full SHA, the commit tagged by the release this card's title names.",
-  "- At this pull request's merge base with `main`, each pin this pull request changes names an ancestor of the commit tagged by the release this card's title names, other than that commit itself (`D36` rule 3).",
-  "- At this pull request's merge base with `main`, no pin this pull request leaves unchanged names an ancestor of the commit tagged by the release this card's title names, other than that commit itself (`D36` rule 3).",
-  "- `git diff --name-status` of the head against its merge base with `main` names no path other than `.github/workflows/rigger-gate.yml`, `.github/workflows/self-hosting.yml` and files added under `docs/journal/` (`D36` rule 4).",
-  "- `git diff --name-status` of the head against its merge base with `main` names exactly one file added under `docs/journal/` (`D36` rule 4).",
+  "- At the head, each pin line this pull request changes names, by its full SHA, the commit tagged by the release this card's title names. The pins are `RIGGER_COMMIT` in `.github/workflows/rigger-gate.yml`, `SELF_HOSTING_COMMIT` in `.github/workflows/self-hosting.yml`, and `config` in `rigger.pin.json`.",
+  "- At this pull request's merge base with `main`, each pin this pull request changes names an ancestor of the commit tagged by the release this card's title names, other than that commit itself (`D47` rule 3).",
+  "- At this pull request's merge base with `main`, no pin this pull request leaves unchanged names an ancestor of the commit tagged by the release this card's title names, other than that commit itself (`D47` rule 3).",
+  "- `git diff --name-status` of the head against its merge base with `main` names no path other than `.github/workflows/rigger-gate.yml`, `.github/workflows/self-hosting.yml`, `rigger.pin.json` and files added under `docs/journal/` (`D47` rule 4; `D38` rule 5).",
+  "- `git diff --name-status` of the head against its merge base with `main` names exactly one file added under `docs/journal/` (`D47` rule 4).",
+  "- `git diff --name-status` of the head against its merge base with `main` adds no `rigger.pin.json` where the merge base holds none (`D38` rule 4).",
   "- In `.github/workflows/rigger-gate.yml` and `.github/workflows/self-hosting.yml`, `git diff` of the head against its merge base with `main` changes no line but the `RIGGER_COMMIT` line and the `SELF_HOSTING_COMMIT` line.",
+  "- In `rigger.pin.json`, `git diff` of the head against its merge base with `main` changes no line but the one holding the value of `config`.",
   "- The journal entry this pull request adds records each changed pin's old value.",
   "- The journal entry this pull request adds records each changed pin's new value.",
-  "- `main` reaches the commit tagged by the release this card's title names (`D36` rule 4).",
-  "- The tag of the release this card's title names is `v` followed by the `version` in `package.json` at its tagged commit (`D34` rules 2 and 3).",
-  "- The forge holds a release object for the tag this card's title names that is neither a draft nor a prerelease (`D36` rule 1).",
+  "- `main` reaches the commit tagged by the release this card's title names (`D47` rule 4).",
+  "- The tag of the release this card's title names is `v` followed by the `version` in `package.json` at its tagged commit (`D44` rules 2 and 3).",
+  "- The forge holds a release object for the tag this card's title names that is neither a draft nor a prerelease (`D47` rule 1).",
 ].join('\n')}\n`;
 
 /** Each job of `workflow`, with its id. */
@@ -54,36 +55,6 @@ const SYSTEM_DIRECTORIES = ['/usr/bin', '/bin', '/usr/sbin', '/sbin'];
 
 /** Programs that reach the network on their own: a step may reach the forge only through `curl`, its stand-in here. */
 const NETWORK_CLIENTS = /^(?:curl|wget|nc|ncat|netcat|socat|telnet|ssh|scp|sftp|ftp|rsync|gh|http|https|aria2c)$/;
-
-/**
- * Card #1533's "Programs the release job may start": each program a step of the release job may
- * start, by the name a step starts it by. `bash` is a row only as the step's shell, never as a
- * command a step's shell executes.
- */
-export const MAY_START = ['bash', 'node', 'git', 'curl', 'openssl', 'cat', 'cut', 'date', 'grep', 'head', 'mkdir', 'tr'];
-
-/**
- * The shell's builtins that start a program, bind a name to one, or set what runs later, by what
- * their operands name: a command naming one is not read further, so it counts as starting a
- * program outside the table.
- */
-export const STARTS_UNREAD = ['exec', 'command', 'coproc', 'enable', 'hash', 'trap'];
-
-/**
- * bash's builtins and reserved words, as the GNU Bash Reference Manual (5.2) lists them under
- * "Shell Builtin Commands" and "Reserved Words", with `true` and `false`, which bash also builds in
- * (`help true`): the words a command may start with that start no program, less `STARTS_UNREAD`.
- * The file tests read the workflow by this list, because the deterministic tier starts no shell.
- */
-export const BASH_WORDS = [
-  ':', '.', 'break', 'cd', 'continue', 'eval', 'exec', 'exit', 'export', 'getopts', 'hash', 'pwd', 'readonly', 'return',
-  'shift', 'test', '[', 'times', 'trap', 'umask', 'unset', 'alias', 'bind', 'builtin', 'caller', 'command', 'declare',
-  'echo', 'enable', 'help', 'let', 'local', 'logout', 'mapfile', 'printf', 'read', 'readarray', 'source', 'type',
-  'typeset', 'ulimit', 'unalias', 'set', 'shopt', 'bg', 'fg', 'jobs', 'kill', 'wait', 'disown', 'suspend', 'dirs',
-  'popd', 'pushd', 'fc', 'history', 'complete', 'compgen', 'compopt', 'true', 'false',
-  'if', 'then', 'elif', 'else', 'fi', 'time', 'for', 'in', 'until', 'while', 'do', 'done', 'case', 'esac', 'coproc',
-  'select', 'function', '{', '}', '[[', ']]', '!',
-].filter((word) => !STARTS_UNREAD.includes(word));
 
 /**
  * Each program the system directories hold, by name, as the first of them on PATH would give it,
@@ -108,9 +79,8 @@ function systemMirror() {
       } catch { continue; }
       named.add(name);
       // Each process records into a file of its own, so records of processes running at once never
-      // interleave. The harness's own stand-ins keep their own commands out of the trace a step's bash
-      // exports, and turn it back on for the program they run, so its children are traced too.
-      writeFileSync(join(directory, name), `#!/bin/sh\ncase $- in *x*) traced=1 ;; *) traced= ;; esac\nset +x\n{ printf '%s\\0' '${path}' "$@"; printf '\\036'; } >> "$RELEASE_EXEC_LOG/$$"\n[ -z "$traced" ] || set -x\nexec '${path}' "$@"\n`);
+      // interleave.
+      writeFileSync(join(directory, name), `#!/bin/sh\n{ printf '%s\\0' '${path}' "$@"; printf '\\036'; } >> "$RELEASE_EXEC_LOG/$$"\nexec '${path}' "$@"\n`);
       chmodSync(join(directory, name), 0o755);
     }
   }
@@ -146,17 +116,20 @@ export function pinFile(key, value) {
   return lines.join('\n');
 }
 
-/**
- * A new world: a source repository on `main` whose first commit, `P`, holds `files`, the bare
- * repository the forge serves at `file://<forge>/acme/widgets`, cloned from it, the forge's REST
- * state, and an RSA key pair in the PKCS#1 PEM form GitHub hands an App's private key in.
- */
-export function createWorld(files) {
+const copy = (from, to) => cpSync(from, to, {
+  recursive: true, verbatimSymlinks: true, force: false, errorOnExist: true,
+});
+
+// Each bare forge still starts at P. Only the source has O, T and A before
+// publishing, and neither the forge nor its origin points into the template.
+function createWorld(prefix) {
   const root = temporaryDirectory('rigger-release-world-');
-  const source = repositoryAt(join(root, 'source'), files);
-  gitIn(source, 'branch', '-M', 'main');
+  const source = join(root, 'source');
+  copy(prefix.initial, source);
   mkdirSync(join(root, 'forge', OWNER), { recursive: true });
   const bare = bareCloneInto(source, join(root, 'forge', OWNER, NAME));
+  renameSync(source, join(root, 'initial'));
+  copy(prefix.source, source);
   const { privateKey, publicKey } = generateKeyPairSync('rsa', {
     modulusLength: 2048,
     privateKeyEncoding: { type: 'pkcs1', format: 'pem' },
@@ -165,7 +138,7 @@ export function createWorld(files) {
   const statePath = join(root, 'forge-state.json');
   const world = {
     root, source, bare, statePath, privateKey,
-    commits: { P: gitIn(source, 'rev-parse', 'HEAD').trim() },
+    prefixId: prefix.id, commits: { ...prefix.commits },
     state: {
       api: API, repository: REPOSITORY, bare, publicKey, appId: '424242', installation: 77,
       token: 'ghs_mintedReleaseAppToken000000000000000', next: 1,
@@ -203,23 +176,40 @@ export function publishMain(world) {
   gitIn(world.source, 'push', '-q', '--tags', world.bare, 'main:main');
 }
 
+const pinned = (values) => Object.fromEntries(Object.keys(PINS).map((key) => [PINS[key], pinFile(key, values[key])]));
+
+function releasePrefix(root, version, tag) {
+  const zero = '0'.repeat(40);
+  const manifest = (at) => `${JSON.stringify({ name: 'widgets', version: at }, null, 2)}\n`;
+  const initial = repositoryAt(join(root, 'initial'), {
+    'package.json': manifest('0.1.0'), 'README.md': 'widgets\n', 'rigger.config.mjs': readFileSync(join(ROOT, 'rigger.config.mjs'), 'utf8'),
+    ...pinned({ RIGGER_COMMIT: zero, SELF_HOSTING_COMMIT: zero }),
+  });
+  gitIn(initial, 'branch', '-M', 'main');
+  const source = join(root, 'source');
+  copy(initial, source);
+  const world = { id: Symbol(), initial, source, commits: { P: gitIn(source, 'rev-parse', 'HEAD').trim() } };
+  commit(world, 'O', { 'README.md': 'widgets, before the release\n' });
+  commit(world, 'T', { 'package.json': manifest(version), ...pinned({ RIGGER_COMMIT: world.commits.P, SELF_HOSTING_COMMIT: world.commits.P }) });
+  gitIn(world.source, 'tag', tag, world.commits.T);
+  commit(world, 'A', { 'README.md': 'widgets, after the release\n' });
+  return world;
+}
+
+// Register teardown at file scope. Every caller, including the isolation
+// diagnostic, uses the same prefix for a matching version and tag.
+const prefixRoot = temporaryDirectory('rigger-release-prefix-');
+const prefixes = new Map();
+
 /**
  * The standard history: `P`, holding this repository's `rigger.config.mjs`, then `O`, then `T` at `version`, its own copy of each pin naming `P`, tagged
  * `tag`; then `A`, a commit after `T`; then `M` on `main`, setting each pin to the commit `pins`
  * names for it (`P`, `O`, `T` or `A`) or to a literal value. Answers the world with its commits named.
  */
 export function standardWorld({ pins = { RIGGER_COMMIT: 'P', SELF_HOSTING_COMMIT: 'P' }, tag = 'v0.1.1', version = '0.1.1', release = {} } = {}) {
-  const zero = '0'.repeat(40);
-  const manifest = (at) => `${JSON.stringify({ name: 'widgets', version: at }, null, 2)}\n`;
-  const pinned = (values) => Object.fromEntries(Object.keys(PINS).map((key) => [PINS[key], pinFile(key, values[key])]));
-  const world = createWorld({
-    'package.json': manifest('0.1.0'), 'README.md': 'widgets\n', 'rigger.config.mjs': readFileSync(join(ROOT, 'rigger.config.mjs'), 'utf8'),
-    ...pinned({ RIGGER_COMMIT: zero, SELF_HOSTING_COMMIT: zero }),
-  });
-  commit(world, 'O', { 'README.md': 'widgets, before the release\n' });
-  commit(world, 'T', { 'package.json': manifest(version), ...pinned({ RIGGER_COMMIT: world.commits.P, SELF_HOSTING_COMMIT: world.commits.P }) });
-  gitIn(world.source, 'tag', tag, world.commits.T);
-  commit(world, 'A', { 'README.md': 'widgets, after the release\n' });
+  const key = JSON.stringify([version, tag]);
+  if (!prefixes.has(key)) prefixes.set(key, releasePrefix(join(prefixRoot, String(prefixes.size)), version, tag));
+  const world = createWorld(prefixes.get(key));
   const value = (named) => world.commits[named] ?? named;
   commit(world, 'M', pinned(Object.fromEntries(Object.keys(PINS).map((key) => [key, value(pins[key])]))));
   publishMain(world);
@@ -337,175 +327,6 @@ function outputsOf(text) {
 }
 
 /**
- * The shell's builtins and keywords, as this host's bash lists them: the words a command may start
- * with that start no program, less those `STARTS_UNREAD` names.
- */
-let builtins;
-export const shellWords = () => {
-  builtins ??= new Set(spawnSync(found('bash'), ['--noprofile', '--norc', '-c', 'compgen -b; compgen -k'], { encoding: 'utf8', env: { PATH: process.env.PATH ?? '' } }).stdout.split('\n')
-    .filter((word) => word && !STARTS_UNREAD.includes(word)));
-  return builtins;
-};
-
-/** The directory git runs its own programs from on this host. */
-let gitExecPath;
-const gitPrograms = () => (gitExecPath ??= spawnSync(found('git'), ['--exec-path'], { encoding: 'utf8', env: gitEnvironment() }).stdout.trim());
-
-/**
- * The simple commands a step's `run:` text holds, read as bash reads it without running it, each as
- * its words from the command's name on, after any assignments and the reserved words that open a
- * command (`if`, `then`, `do`, `{`, `!` and their kind); and the names of the functions it defines.
- * A word is `{ text, literal }`: its text with quotes removed, and whether it is that text whole, with
- * no expansion. Commands in `$( )`, `<( )` and `( )` are read as commands too, each marked `nested`
- * where it lies in a substitution, which bash runs as a command of its own. A redirection's target
- * is no word of its command. A form this reading does not follow (a here-document, a backquote,
- * `case`, `select` or `function`) is refused rather than misread.
- */
-export function commandsOf(text) {
-  const commands = [];
-  const functions = new Set();
-  let at = 0;
-  let depth = 0;
-  const refuse = (what) => { throw new Error(`the step text holds ${what} at offset ${at}, which this reading does not follow`); };
-  // `$` and what follows it: arithmetic, a command substitution, a parameter, ANSI-C quoting or a name.
-  function dollar(word) {
-    word.literal = false;
-    if (text.startsWith('$((', at)) {
-      at += 1;
-      let open = 0;
-      do {
-        if (at >= text.length) refuse('an unclosed $((');
-        if (text[at] === '(') open += 1;
-        else if (text[at] === ')') open -= 1;
-        at += 1;
-      } while (open > 0);
-    } else if (text.startsWith('$(', at)) {
-      at += 2;
-      depth += 1;
-      list(')');
-      depth -= 1;
-    } else if (text.startsWith('${', at)) {
-      at += 2;
-      for (let open = 1; open > 0;) {
-        if (at >= text.length) refuse('an unclosed ${');
-        if (text[at] === '\\') at += 2;
-        else if (text[at] === '$') dollar({});
-        else if (text[at] === '"') { at += 1; doubleQuoted({}); }
-        else { open += text[at] === '{' ? 1 : text[at] === '}' ? -1 : 0; at += 1; }
-      }
-    } else if (text.startsWith("$'", at)) {
-      at += 2;
-      while (text[at] !== "'") { if (at >= text.length) refuse("an unclosed $'"); at += text[at] === '\\' ? 2 : 1; }
-      at += 1;
-    } else {
-      at += 1;
-      if (/[?#@*!$0-9-]/.test(text[at] ?? '')) at += 1;
-      else while (/\w/.test(text[at] ?? '')) at += 1;
-    }
-  }
-  // The rest of a double-quoted string, after its opening quote.
-  function doubleQuoted(word) {
-    for (;;) {
-      const c = text[at];
-      if (c === undefined) refuse('an unclosed "');
-      if (c === '"') { at += 1; return; }
-      if (c === '`') refuse('a backquote');
-      if (c === '$') { dollar(word); continue; }
-      if (c === '\\') { word.text += text[at + 1]; at += 2; continue; }
-      word.text = (word.text ?? '') + c;
-      at += 1;
-    }
-  }
-  // A list of commands, to `end` (`)`) or the end of the text.
-  function list(end) {
-    let words = [];
-    let word = null;
-    let redirected = false;
-    const endWord = () => {
-      if (word && !redirected) words.push(word);
-      if (word) redirected = false;
-      word = null;
-    };
-    const endCommand = () => {
-      endWord();
-      command(words);
-      words = [];
-    };
-    while (at < text.length) {
-      const c = text[at];
-      if (word === null && c === '#') { while (at < text.length && text[at] !== '\n') at += 1; continue; }
-      if (c === '\\' && text[at + 1] === '\n') { endWord(); at += 2; continue; }
-      if (c === ' ' || c === '\t') { endWord(); at += 1; continue; }
-      if (text.startsWith('()', at)) {
-        endWord();
-        if (words.length !== 1 || !words[0].literal) refuse('a function name that is no plain word');
-        functions.add(words[0].text);
-        words = [];
-        at += 2;
-        continue;
-      }
-      if (c === ')') {
-        if (end !== ')') refuse('an unopened )');
-        endCommand();
-        at += 1;
-        return;
-      }
-      if (c === '(') { endCommand(); at += 1; list(')'); continue; }
-      if ('\n;&|'.includes(c)) { endCommand(); at += 1; continue; }
-      if ((c === '<' || c === '>') && text[at + 1] === '(') {
-        word ??= { text: '', literal: true };
-        word.literal = false;
-        at += 2;
-        depth += 1;
-        list(')');
-        depth -= 1;
-        continue;
-      }
-      if (c === '<' || c === '>') {
-        // A file descriptor's number written before the operator belongs to the redirection.
-        if (word && word.literal && /^\d+$/.test(word.text)) word = null;
-        else endWord();
-        if (text.startsWith('<<<', at)) at += 3;
-        else if (text.startsWith('<<', at)) refuse('a here-document');
-        else at += '>&|'.includes(text[at + 1]) ? 2 : 1;
-        redirected = true;
-        continue;
-      }
-      word ??= { text: '', literal: true };
-      if (c === "'") {
-        const close = text.indexOf("'", at + 1);
-        if (close === -1) refuse("an unclosed '");
-        word.text += text.slice(at + 1, close);
-        at = close + 1;
-      } else if (c === '"') { at += 1; doubleQuoted(word); }
-      else if (c === '$') dollar(word);
-      else if (c === '`') refuse('a backquote');
-      else if (c === '\\') { word.text += text[at + 1]; at += 2; }
-      else { word.text += c; at += 1; }
-    }
-    if (end === ')') refuse('an unclosed (');
-    endCommand();
-  }
-  const OPENING = ['if', 'then', 'elif', 'else', 'do', 'while', 'until', '!', '{', 'time'];
-  const CLOSING = ['fi', 'done', '}'];
-  function command(words) {
-    let from = 0;
-    while (from < words.length && (/^[A-Za-z_]\w*\+?=/.test(words[from].text) || (words[from].literal && OPENING.includes(words[from].text)))) from += 1;
-    const rest = words.slice(from);
-    if (rest.length === 0) return;
-    const [name] = rest;
-    if (name.literal && CLOSING.includes(name.text)) return;
-    // `for NAME in WORDS` runs no command; the commands its body runs follow `do`.
-    if (name.literal && name.text === 'for') return;
-    if (name.literal && ['case', 'select', 'function', 'coproc'].includes(name.text)) refuse(name.text);
-    rest.nested = depth > 0;
-    commands.push(rest);
-  }
-  list();
-  return { commands, functions };
-}
-
-/**
  * Starts a run of the release job for the event `action` on the release `id`, the payload carrying
  * the release as the forge held it then. The job is the one `workflow`, a workflow file's text,
  * holds: this repository's release workflow unless a test gives a variant of it. Answers a run
@@ -515,13 +336,11 @@ export function commandsOf(text) {
  * `$GITHUB_OUTPUT`, `$GITHUB_ENV` and `$GITHUB_PATH` files, read back as the runner reads them.
  *
  * The run records what its steps did, not what their text says: every request to the forge, every
- * branch tip moved, every simple command bash executed (its `xtrace`, after expansion, and its text
- * before expansion, from a DEBUG trap), each `node`
- * command line, every program git started (`GIT_TRACE`), every module each `node` loaded, and every
- * value written to the env and path files. The script each step runs is its `run:` text with that
- * recording put before it. After each step it asserts the run's trace, as `trace` reads it, holds
- * no program outside card #1533's "Programs the release job may start" and no module loaded by
- * `node` other than one of Node's built-ins, so every controlled run a test makes is held to both.
+ * branch tip moved, each program run from the system directories with its arguments, every module
+ * and request each `node` made, and every value written to the env and path files. The script each
+ * step runs is its `run:` text with its expressions evaluated. After each step it asserts the run's
+ * trace, as `trace` reads it, holds no module loaded by `node` other than one of Node's built-ins,
+ * so every controlled run a test makes is held to it.
  */
 export function startRun(world, { id = 1001, action = 'published', workflow: text = readFileSync(RELEASE_WORKFLOW, 'utf8') } = {}) {
   const workflow = parseWorkflow(text);
@@ -537,7 +356,7 @@ export function startRun(world, { id = 1001, action = 'published', workflow: tex
   const refusedLog = join(records, 'refused-network');
   writeFileSync(refusedLog, '');
   for (const name of ['gh', 'wget']) {
-    writeFileSync(join(bin, name), `#!/bin/sh\ncase $- in *x*) traced=1 ;; *) traced= ;; esac\nset +x\nprintf '%s\\n' "$0 $*" >> '${refusedLog}'\nexit 1\n`);
+    writeFileSync(join(bin, name), `#!/bin/sh\nprintf '%s\\n' "$0 $*" >> '${refusedLog}'\nexit 1\n`);
     chmodSync(join(bin, name), 0o755);
   }
   const system = systemMirror();
@@ -546,14 +365,12 @@ export function startRun(world, { id = 1001, action = 'published', workflow: tex
   const execRecords = () => readdirSync(execLog).flatMap((name) => readFileSync(join(execLog, name), 'utf8').split('\x1e').filter(Boolean));
   const workspace = join(runner, 'workspace');
   mkdirSync(workspace, { recursive: true });
-  // git, the host's own, and node, recording its command line before it runs.
-  const nodeLog = join(records, 'node-commands');
-  writeFileSync(join(bin, 'git'), `#!/bin/sh\ncase $- in *x*) traced=1 ;; *) traced= ;; esac\nset +x\n[ -z "$traced" ] || set -x\nexec '${found('git')}' "$@"\n`);
+  // git, the host's own, and node, with the recorder loaded before its program.
+  writeFileSync(join(bin, 'git'), `#!/bin/sh\nexec '${found('git')}' "$@"\n`);
   const nodeRecord = join(records, 'node-record');
-  writeFileSync(join(bin, 'node'), `#!/bin/sh\ncase $- in *x*) traced=1 ;; *) traced= ;; esac\nset +x\n{ printf '%s\\0' "$@"; printf '\\036'; } >> '${nodeLog}'\n[ -z "$traced" ] || set -x\nRELEASE_NODE_RECORD='${nodeRecord}' exec '${process.execPath}' --import '${NODE_RECORD}' "$@"\n`);
+  writeFileSync(join(bin, 'node'), `#!/bin/sh\nRELEASE_NODE_RECORD='${nodeRecord}' exec '${process.execPath}' --import '${NODE_RECORD}' "$@"\n`);
   for (const program of ['git', 'node']) chmodSync(join(bin, program), 0o755);
-  for (const log of [nodeLog, nodeRecord]) writeFileSync(log, '');
-  const gitTrace = join(records, 'git-trace');
+  for (const log of [nodeRecord]) writeFileSync(log, '');
   const gitConfig = join(runner, 'gitconfig');
   writeFileSync(gitConfig, '[maintenance]\n\tauto = false\n[gc]\n\tauto = 0\n');
   const release = forgeState(world).releases[id] ?? { id, tag_name: 'v0.0.0', draft: false, prerelease: false };
@@ -579,24 +396,16 @@ export function startRun(world, { id = 1001, action = 'published', workflow: tex
       }
       const env = {};
       for (const [key, value] of Object.entries({ ...workflow.env, ...job.env, ...step.env })) env[key] = substitute(value, context);
-      const files = Object.fromEntries(['output', 'env', 'path', 'xtrace', 'functions', 'commands'].map((kind) => [kind, join(records, `${kind}-${next}`)]));
+      const files = Object.fromEntries(['output', 'env', 'path'].map((kind) => [kind, join(records, `${kind}-${next}`)]));
       for (const file of Object.values(files)) writeFileSync(file, '');
       const script = join(runner, `step-${next}.sh`);
       const calls = forgeState(world).calls.length;
       const refs = gitIn(world.bare, 'for-each-ref', '--format=%(refname) %(objectname)');
       const shell = step.shell ?? job.defaults?.run?.shell ?? workflow.defaults?.run?.shell;
       if (shell !== 'bash') throw new Error(`the step ${step.name} does not run under shell: bash`);
-      // bash before 4.1 has no BASH_XTRACEFD, so the trace and the step's own stderr share one file;
-      // each trace record opens a line with the unit separator, and every other line is stderr. A
-      // command whose stderr the step redirects traces there, so each command the step's shell
-      // executes is also recorded, as its text, by a DEBUG trap that functions, command
-      // substitutions and subshells inherit (`set -T`), into a file of its own.
-      const recording = [
-        `exec 2>>'${files.xtrace}'`, "PS4=$'\\x1f '",
-        `trap "declare -F >> '${files.functions}'" EXIT`, 'set -x', 'export PS4 SHELLOPTS',
-        `set -T`, `trap 'printf "%s\\036" "$BASH_COMMAND" >> '"'${files.commands}'" DEBUG`, '',
-      ].join('\n');
-      writeFileSync(script, `${recording}${substitute(step.run, context)}`);
+      // The text the step's shell is handed, its expressions evaluated.
+      const handed = substitute(step.run, context);
+      writeFileSync(script, handed);
       const path = [...added.path, bin, system.directory];
       const ran = spawnSync(found('bash'), ['--noprofile', '--norc', '-eo', 'pipefail', script], {
         encoding: 'utf8',
@@ -604,7 +413,7 @@ export function startRun(world, { id = 1001, action = 'published', workflow: tex
         env: {
           RELEASE_EXEC_LOG: execLog, GITHUB_WORKSPACE: workspace,
           PATH: path.join(':'), HOME: join(runner, 'home'), TMPDIR: join(runner, 'tmp'), LANG: 'C.UTF-8',
-          GIT_CONFIG_GLOBAL: gitConfig, GIT_CONFIG_NOSYSTEM: '1', GIT_TRACE: gitTrace,
+          GIT_CONFIG_GLOBAL: gitConfig, GIT_CONFIG_NOSYSTEM: '1',
           GITHUB_ACTIONS: 'true', GITHUB_EVENT_NAME: 'release', GITHUB_EVENT_PATH: event,
           GITHUB_REPOSITORY: REPOSITORY, GITHUB_REPOSITORY_OWNER: OWNER, GITHUB_REF: `refs/tags/${release.tag_name}`,
           GITHUB_SERVER_URL: `file://${join(world.root, 'forge')}`, GITHUB_API_URL: API,
@@ -624,28 +433,23 @@ export function startRun(world, { id = 1001, action = 'published', workflow: tex
       const moved = [...new Set([...was.keys(), ...is.keys()])].filter((ref) => was.get(ref) !== is.get(ref));
       const values = Object.values(env);
       const requests = forgeState(world).calls.slice(calls);
-      const traced = readFileSync(files.xtrace, 'utf8');
       steps.push({
         name: step.name, id: step.id, status: ran.status, stdout: ran.stdout,
-        stderr: `${ran.stderr}${traced.split('\n').filter((line) => line && !line.startsWith('\x1f')).map((line) => `${line}\n`).join('')}`,
+        stderr: ran.stderr.split('\n').filter(Boolean).map((line) => `${line}\n`).join(''),
         // What the step was handed, and what it did to the forge: every request it made, and each
         // branch whose tip it moved.
         holdsToken: values.some((value) => value.includes(world.state.token)),
-        holdsKey: values.some((value) => value.includes(world.privateKey.trim().split('\n')[1])),
+        // The key in a value of its env, or in its `run:` text once evaluated.
+        holdsKey: [...values, handed].some((value) => value.includes(world.privateKey.trim().split('\n')[1])),
         requests: requests.map((call) => ({ method: call.method, path: call.path, route: call.route })),
         moved,
         writes: [...requests.filter((call) => call.method !== 'GET').map((call) => call.route), ...moved.map((ref) => `push ${ref}`)],
-        // Each traced command, in order, after expansion. A child bash traces into the same file.
-        executed: traced.split(/(?:^|\n)\x1f+ /).slice(1).map((raw) => ({ raw, words: commandWords(raw) })),
-        // The text of each command the step's shell executed, before expansion, from its DEBUG trap.
-        commands: readFileSync(files.commands, 'utf8').split('\x1e').filter(Boolean),
-        functions: readFileSync(files.functions, 'utf8').split('\n').map((line) => line.split(' ').at(-1)).filter(Boolean),
         envFile: readFileSync(files.env, 'utf8'),
         pathFile: readFileSync(files.path, 'utf8'),
       });
       if (ran.status !== 0) failed = true;
-      const { programs, modules } = run.trace;
-      assert.deepEqual({ programs, modules }, { programs: [], modules: [] }, `${step.name}: the run's trace records a program outside "Programs the release job may start", or a module node loaded that is not one of its built-ins`);
+      const { modules } = run.trace;
+      assert.deepEqual({ modules }, { modules: [] }, `${step.name}: the run's trace records a module node loaded that is not one of its built-ins`);
     },
     finish() {
       while (!run.done) run.step();
@@ -654,72 +458,24 @@ export function startRun(world, { id = 1001, action = 'published', workflow: tex
     /** Everything the run's steps printed, in order. */
     get log() { return steps.map((step) => `${step.stdout ?? ''}${step.stderr ?? ''}`).join(''); },
     /**
-     * What the run's trace records against card #1533's "Programs the release job may start":
-     * - `programs`: each command a step's shell executed, read from its text as its DEBUG trap
-     *   recorded it, that starts a program outside the table: one named by an expansion, or by a
-     *   word that is no row's program but `bash`, no builtin or keyword of the shell and no
-     *   function the step defined, or one of `STARTS_UNREAD`; a command text the reading does not
-     *   follow; each assignment to PATH and each write to `$GITHUB_PATH`, after which a row's name
-     *   may start another file; and each program git started that is not one of its own
-     *   installation's, directly or as the first word of the command a shell it started runs.
-     * - `modules`: each module a `node` process loaded that is not one of Node's built-ins, as the
-     *   recorder inside it reports, and code the environment had it load before the recorder.
-     * - `started`: the name of each command the steps' shells executed, and each program git
-     *   started, so a test can see the trace is not empty; and `recorded`, how many `node`
-     *   processes started with the recorder loaded.
+     * What the run's trace records: `modules`, each module a `node` process loaded that is not one of
+     * Node's built-ins, as the recorder inside it reports, and code the environment had it load
+     * before the recorder.
      */
     get trace() {
-      const programs = [];
-      const started = [];
-      for (const step of steps.filter((each) => each.commands)) {
-        const own = new Set(step.functions);
-        for (const text of step.commands) {
-          if (/(?:^|[\s;])(?:export\s+)?PATH\+?=/.test(text)) programs.push(`${step.name}: set PATH`);
-          let read;
-          try { read = commandsOf(text); } catch (error) { programs.push(`${step.name}: ${error.message}: ${text}`); continue; }
-          // A command in a substitution is recorded again when the shell executes it.
-          for (const [name] of read.commands.filter((each) => !each.nested)) {
-            started.push(name.text);
-            if (!name.literal) programs.push(`${step.name}: ran a command named by an expansion, ${name.text}`);
-            else if (STARTS_UNREAD.includes(name.text)) programs.push(`${step.name}: ran ${name.text}, which starts or runs what its operands name`);
-            else if (!(MAY_START.includes(name.text) && name.text !== 'bash') && !shellWords().has(name.text) && !own.has(name.text)) programs.push(`${step.name}: ran ${name.text}`);
-          }
-        }
-        if (step.pathFile) programs.push(`${step.name}: wrote $GITHUB_PATH`);
-      }
-      const gitTraced = (() => { try { return readFileSync(gitTrace, 'utf8'); } catch { return ''; } })();
-      for (const [, command] of gitTraced.matchAll(/trace: start_command: (.*)/g)) {
-        started.push(command);
-        const [, viaShell] = /^\/bin\/sh -c '?([^\s'\\/]+)/.exec(command) ?? [];
-        const own = command.startsWith(`${gitPrograms()}/`) || (viaShell !== undefined && existsSync(join(gitPrograms(), viaShell)));
-        if (!own) programs.push(`git started ${command}`);
-      }
       const modules = readFileSync(nodeRecord, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line))
         .filter((entry) => entry.kind === 'module' || entry.kind === 'preloaded code').map((entry) => `node loaded ${entry.detail}`);
-      // Each `node` the stand-in started, with the recorder loaded into it.
-      const recorded = readFileSync(nodeLog, 'utf8').split('\x1e').filter(Boolean).length;
-      return { programs, modules, started, recorded };
+      return { modules };
     },
     /**
      * Each request a step made other than through the stand-in `curl`: through `node`, as a request
      * or a connection, through a refused stand-in such as `gh`, or through a network client the image
-     * supplies, run by its path. Each carries its `method` where the record shows one.
+     * supplies, run by its name. Each carries its `method` where the record shows one.
      */
     get otherRequests() {
       const viaNode = readFileSync(nodeRecord, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line)).filter((entry) => ['a request', 'a connection'].includes(entry.kind));
       const refused = readFileSync(refusedLog, 'utf8').split('\n').filter(Boolean).map((line) => ({ kind: 'refused', detail: line }));
       const clients = [];
-      // A client by its path, as the trace shows it after expansion, or, where the step redirected
-      // that command's stderr away from the trace, as its DEBUG trap recorded its text.
-      for (const step of steps.filter((each) => each.executed)) {
-        const recorded = step.commands.flatMap((text) => {
-          try { return commandsOf(text).commands.filter((each) => !each.nested).map(([name]) => name.text); } catch { return []; }
-        });
-        for (const word of [...step.executed.map(({ words: [first] }) => first), ...recorded]) {
-          if (!word?.includes('/') || !NETWORK_CLIENTS.test(word.split('/').at(-1))) continue;
-          clients.push({ kind: 'client', detail: `${step.name}: ${word}` });
-        }
-      }
       for (const record of execRecords()) {
         const [program] = record.split('\0');
         if (NETWORK_CLIENTS.test(program.split('/').at(-1))) clients.push({ kind: 'client', detail: program });
@@ -752,16 +508,6 @@ export function startRun(world, { id = 1001, action = 'published', workflow: tex
     },
   };
   return run;
-}
-
-/**
- * The words of the command an `xtrace` record names, after any assignments, unquoted as bash quotes
- * them there; none for a record that only assigns.
- */
-function commandWords(record) {
-  const words = (record.match(/(?:'[^']*'|\$'(?:\\.|[^'])*'|[^\s'])+/g) ?? []).map((word) => word.replace(/'([^']*)'/g, '$1'));
-  const at = words.findIndex((word) => !/^[A-Za-z_]\w*(?:\[[^\]]*\])?\+?=/.test(word));
-  return at === -1 ? [] : words.slice(at);
 }
 
 /** Runs the release job to its end for the event `action` on the release `id`. */

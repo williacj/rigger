@@ -11,6 +11,7 @@ import { installFakeGh } from './fake-gh.mjs';
 import { repositoryAt, withOrigin } from './git-repository.mjs';
 import { installFromTarball } from './installed-rigger.mjs';
 import { installStandInAgent } from './stub-claude.mjs';
+import { agentFiles } from './verb-consumer.mjs';
 
 /** The consumer's repository and board: not this repository's, so no line here reads as board 6. */
 const REPO = 'acme/widgets';
@@ -51,6 +52,6 @@ export function demoWorld(root, into) {
   installStandInAgent(bin);
   const kinds = Object.fromEntries(Object.entries(template.kinds).map(([name, kind]) => [name, { ...kind, provisioning: name === 'change' ? ['ready'] : [] }]));
   const config = { ...template, repo: REPO, board: { ...template.board, project: PROJECT }, kinds, provisioning: { ready: { run: 'true', required: true } } };
-  const target = withOrigin(repositoryAt(join(into, 'target'), { 'rigger.config.mjs': `export default ${JSON.stringify(config)};\n` }), join(into, 'origin.git'));
+  const target = withOrigin(repositoryAt(join(into, 'target'), { 'rigger.config.mjs': `export default ${JSON.stringify(config)};\n`, ...agentFiles(config) }), join(into, 'origin.git'));
   return { bin, target };
 }

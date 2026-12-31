@@ -26,6 +26,7 @@ import { detachedWorktreeAt, gitIn, repositoryAt, worktreeAt } from './git-repos
 import { onPath } from './on-path.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 import { assertDelivered, liveMaker, MAKER_SESSION } from './maker-git-live.mjs';
+import { liveMarkSeen } from './maker-git-live.mjs';
 import { cpSync } from 'node:fs';
 import { init } from '../src/cli/init.mjs';
 import { nextAction } from '../src/workflow/next-action.mjs';
@@ -753,4 +754,36 @@ test('a live Codex maker posts its instructed escalation under init settings', {
   const thread = events.find((event) => event.type === 'thread.started')?.thread_id;
   assert.equal(rolloutIn(handed.env.CODEX_HOME, thread).lines.find((line) => line.type === 'turn_context').payload.sandbox_policy.type, 'workspace-write');
   linkHolds(handed.env.CODEX_HOME, process.env.CODEX_HOME || join(homedir(), '.codex'));
+});
+
+// Host reason: wiring; the installed Codex CLI decides whether the commands its agent runs inherit the dispatch's environment.
+// Deterministic counterpart: test/sign-refusal.test.mjs :: every command dispatch starts has RIGGER_DISPATCH in its environment, holding that dispatch's id, in a workspace or not
+test('a command a live Codex agent runs in a dispatch sees RIGGER_DISPATCH holding that dispatch\'s id', { skip, timeout: 2 * MAKER_SESSION }, async (t) => {
+  realCodex(t);
+  const { id, result, seen } = await liveMarkSeen(t, 'codex');
+  t.diagnostic(`c1793-live codex dispatch ${id}; the command recorded ${JSON.stringify(seen)}`);
+  assert.equal(result.exit, 0, result.stderr.toString('utf8'));
+  assert.ok(seen !== undefined, 'the agent ran no command that recorded the variable');
+  assert.equal(seen.variable, id, 'the command the agent ran did not see its dispatch\'s id');
+});
+
+import { liveVerdictCheck } from './verdict-check-live.mjs';
+
+// Host reason: wiring; a real Codex session must run the check under the sandbox it is dispatched in.
+// Ordinary decision counterpart: test/verdict-check.test.mjs :: the instruction Rigger gives each judge role init writes names the check, asks it to post only a verdict the check reads, and to post anew rather than edit
+// proves R-LOOP-46
+test('a live Codex judge in a consumer rigger init made runs the check on its written verdict with no permission refusal', { skip, timeout: 2 * SESSION }, async (t) => {
+  realCodex(t);
+  const run = await liveVerdictCheck(t, 'codex', { shell: judgeShell });
+  const commands = eventsOf(run.result.stdout).filter((event) => event.type === 'item.completed' && event.item?.type === 'command_execution').map(({ item }) => item);
+  const checks = commands.filter(({ command }) => command.includes(run.answer.check));
+  quote('verdict check commands', checks);
+  assert.equal(run.result.exit, 0, run.result.stderr.toString('utf8'));
+  assert.ok(checks.length > 0, `the judge never ran the check its instruction names: ${JSON.stringify(commands.map(({ command }) => command))}`);
+  for (const check of checks) assert.doesNotMatch(check.aggregated_output ?? '', /denied|not permitted|sandbox/i);
+  assert.deepEqual([checks.at(-1).exit_code, (checks.at(-1).aggregated_output ?? '').split('\n')[0]], [0, 'readable']);
+  assert.equal(run.held.length, 1, JSON.stringify(run.held));
+  const parsed = parseMarker(run.held[0].body, 2);
+  assert.deepEqual([parsed.state, parsed.marker?.dispatch], ['marker', run.id], run.held[0].body);
+  linkHolds(run.handed.env.CODEX_HOME, join(homedir(), '.codex'));
 });

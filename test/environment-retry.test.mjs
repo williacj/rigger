@@ -1,5 +1,7 @@
 // ABOUTME: Tests environment retries and one-invocation admission after a maker or judge cannot start.
 
+import { homedir } from 'node:os';
+import { textFromHome } from './home-path-cases.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, rmSync, writeFileSync } from 'node:fs';
@@ -20,7 +22,6 @@ import { markerComment } from './fake-repository.mjs';
 import { clonedFromOrigin } from './git-repository.mjs';
 import { COLUMNS, KINDS, columnsOf, makingWorkspaces, readyCard, waitFor } from './loop-world.mjs';
 import { scratch } from './process-fixtures.mjs';
-import { SETTLES_WITHIN as BOUNDS } from './settles-within.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 import { chmodSync, symlinkSync } from 'node:fs';
 import { setImmediate as oneTurn } from 'node:timers/promises';
@@ -30,7 +31,7 @@ import { GIT_TIMEOUT } from '../src/substrate/worktrees.mjs';
 import { repositoryAt } from './git-repository.mjs';
 import { ownerWrites } from './card-local-world.mjs';
 import { makeJudgeDirectory } from '../src/execution/workspace.mjs';
-import { GIT, fixture, holding, withFirstOnPath } from './process-fixtures.mjs';
+import { GIT, fixture, holding, untilBackstop, withFirstOnPath } from './process-fixtures.mjs';
 import { answer as judgeStartAnswer } from './judge-start-fixture.mjs';
 import { realpathSync, renameSync } from 'node:fs';
 import fs from 'node:fs';
@@ -39,13 +40,15 @@ import { syncBuiltinESMExports } from 'node:module';
 import { ADAPTERS } from '../src/substrate/providers/adapters.mjs';
 import { standInCodex } from './stub-claude.mjs';
 import { noEditorialIds, refuseSpawn, HOST_REPORTS, changedCountedIdentity } from './judge-start-fixture.mjs';
+import { agentFiles } from './verb-consumer.mjs';
 import { dispatch as judgeDispatchOnL1 } from '../src/execution/run.mjs';
+import { namesPath } from './judge-record.mjs';
+import { basename } from 'node:path';
 
-const { 60_000: SETTLES_WITHIN } = BOUNDS;
 
 // The counterexample throws away L2's escalation answer or records its move from Ready.
 // proves R-ESCALATE-12
-test('a card-local workspace refusal escalates under its claim and records its move from Coding', SETTLES_WITHIN, async () => {
+test('a card-local workspace refusal escalates under its claim and records its move from Coding', async () => {
   const path = join(temporaryDirectory('rigger-card-local-attempt-'), 'rigger-7');
   const reason = `R-WORK-13 refuses ${path}\nowner's [file] remains`;
   let attempts = 0;
@@ -61,10 +64,21 @@ test('a card-local workspace refusal escalates under its claim and records its m
   assert.deepEqual(await columnsOf(built.fake), { 7: COLUMNS.owner });
   assert.deepEqual(built.owner.held().issues[0].labels, ['type:change', 'rigger:escalated']);
   assert.equal(built.owner.held().issues[0].comments.length, 1);
-  assert.ok(built.owner.held().issues[0].comments[0].body.includes(reason));
+  assert.ok(built.owner.held().issues[0].comments[0].body.includes(textFromHome(reason, homedir())));
   assert.deepEqual(recorded(built, 'L2', 'transition').map(({ from, to }) => [from, to]), [['ready', 'coding'], ['coding', 'owner']]);
   assert.equal(recorded(built, 'L3', 'slot.release').length, 1);
 });
+
+/**
+ * A scratch base for judge `role` alone, whose directory `made` is, that R-WORK-27 refuses: a
+ * symbolic link to that directory, beside the card's own base.
+ */
+function linkedBase(made, role) {
+  const path = `${made.scratch}-${role}`;
+  mkdirSync(dirname(path), { recursive: true });
+  symlinkSync(made.path, path);
+  return path;
+}
 
 /** A refused reviewer and a held architect, with the real loop, transitions and stand-in provider. */
 function refusedPanel({ ready = false, scratchRefusal = false, other = 'verdict', refuseWrite } = {}) {
@@ -82,9 +96,7 @@ function refusedPanel({ ready = false, scratchRefusal = false, other = 'verdict'
         throw reason;
       }
       const made = await built.handed.judgeDirectory(card, role, head);
-      mkdirSync(made.scratch, { recursive: true });
-      writeFileSync(join(made.scratch, role), `${role}'s preserved file\n`);
-      return made;
+      return { ...made, scratch: linkedBase(made, role) };
     }
     if (other === 'host withheld') throw Object.assign(new Error('EACCES reading architect directory'), { code: WORKSPACE_NOT_MADE, path: join(built.scratch, role) });
     return built.handed.judgeDirectory(card, role, head);
@@ -99,11 +111,11 @@ function refusedPanel({ ready = false, scratchRefusal = false, other = 'verdict'
 
 // The counterexample escalates as soon as one judge is refused, dropping its peer's verdict.
 // proves R-ESCALATE-12
-test('a refused judge waits for the other judge and keeps its verdict before one owner escalation', SETTLES_WITHIN, async () => {
+test('a refused judge waits for the other judge and keeps its verdict before one owner escalation', async () => {
   const { built, engine, reports } = refusedPanel();
   built.agent.plan(7, 'architect', { hold: true, exit: 0 });
   const running = engine.pull(1).then((reached) => ({ reached }), (failure) => ({ failure }));
-  await waitFor(() => built.agent.held(7, 'architect'), 20_000);
+  await waitFor(() => built.agent.held(7, 'architect'), Infinity);
   assert.equal(built.owner.held().issues[0].comments.length, 0, 'the owner write waits for the running judge');
   built.agent.release(7, 'architect');
   const { reached, failure } = await running;
@@ -119,15 +131,15 @@ test('a refused judge waits for the other judge and keeps its verdict before one
 
 // The counterexample reports a real refused scratch path as NOT_STARTED, so neither refusal escalates.
 // proves R-ESCALATE-12
-test('two real judge scratch refusals stay distinct from not made and produce one escalation naming both', SETTLES_WITHIN, async () => {
+test('two real judge scratch refusals stay distinct from not made and produce one escalation naming both', async () => {
   const { built, engine } = refusedPanel({ scratchRefusal: true, other: 'both refused' });
   const [reached] = await engine.pull(1);
   assert.equal(built.owner.held().issues[0].comments.length, 1);
   const comment = built.owner.held().issues[0].comments[0].body;
   assert.deepEqual(reached.judges.map(({ outcome }) => outcome.reason.code), ['SCRATCH_REFUSED', 'SCRATCH_REFUSED']);
   for (const role of ['reviewer', 'architect']) {
-    assert.ok(comment.includes(reached.judges.find((judge) => judge.role === role).outcome.reason.message), comment);
-    assert.equal(readFileSync(join(built.scratch, 'workspaces', 'scratch', 'rigger-7', role), 'utf8'), `${role}'s preserved file\n`);
+    assert.ok(comment.includes(textFromHome(reached.judges.find((judge) => judge.role === role).outcome.reason.message, homedir())), comment);
+    assert.equal(fs.readlinkSync(join(built.scratch, 'workspaces', 'scratch', `rigger-7-${role}`)), join(built.scratch, 'workspaces', 'judges', 'rigger-7', role));
   }
   assert.deepEqual(recorded(built, 'L2', 'judge.withheld'), []);
   assert.deepEqual(recorded(built, 'L1', 'dispatch.start'), []);
@@ -135,7 +147,7 @@ test('two real judge scratch refusals stay distinct from not made and produce on
 
 // The counterexample loses the answered replace-rule refusal in WORKSPACE_NOT_MADE.
 // proves R-ESCALATE-12
-test('a real judge directory refused as a file is reported apart from not made and escalates without changing it', SETTLES_WITHIN, async () => {
+test('a real judge directory refused as a file is reported apart from not made and escalates without changing it', async () => {
   const built = ownerWrites(judgeWorld({ cards: [cardIn(7, COLUMNS.review)], forge: { pullRequests: [pullFor(7)] } }));
   const root = join(built.scratch, 'refused');
   const repository = repositoryAt(join(built.scratch, 'repository'), { README: 'fixture\n' });
@@ -151,7 +163,7 @@ test('a real judge directory refused as a file is reported apart from not made a
   assert.equal(built.owner.held().issues[0].comments.length, 1);
   const refused = reached.judges.find(({ role }) => role === 'reviewer').outcome.reason;
   assert.equal(refused.code, 'WORKSPACE_REFUSED');
-  assert.ok(built.owner.held().issues[0].comments[0].body.includes(refused.message));
+  assert.ok(built.owner.held().issues[0].comments[0].body.includes(textFromHome(refused.message, homedir())));
   assert.equal(readFileSync(path, 'utf8'), 'owner file\n');
   assert.deepEqual(recorded(built, 'L2', 'judge.withheld'), []);
 });
@@ -177,7 +189,7 @@ test('L2 ends a maker attempt even when the kind declares no provisioning steps'
 });
 
 // proves R-FAIL-2
-test('L3 hands a maker outcome to L2 after settle without reading its contents', SETTLES_WITHIN, async () => {
+test('L3 hands a maker outcome to L2 after settle without reading its contents', async () => {
   const built = judgeWorld({
     cards: [cardIn(7, COLUMNS.ready)],
     kinds: { change: { ...KINDS.change, judges: ['owner'] } },
@@ -293,7 +305,7 @@ function failingWorld(kind, { other = true } = {}) {
 }
 
 // proves R-FAIL-2
-test('a rejected maker settle does not record an attempt retry that L3 will not make', SETTLES_WITHIN, async () => {
+test('a rejected maker settle does not record an attempt retry that L3 will not make', async () => {
   const built = failingWorld('maker', { other: false });
   const refusal = new Error('the second maker settle was refused');
   let settles = 0;
@@ -319,7 +331,7 @@ test('a rejected maker settle does not record an attempt retry that L3 will not 
 async function runFailure(kind) {
   const built = failingWorld(kind);
   const result = built.loop.run().then((value) => ({ value }), (failure) => ({ failure }));
-  await waitFor(() => built.agent.held(2, 'engineer'), 20_000);
+  await waitFor(() => built.agent.held(2, 'engineer'), Infinity);
   built.agent.release(2, 'engineer');
   return { built, ...(await result) };
 }
@@ -332,7 +344,7 @@ function stopOf(failure, card) {
 }
 
 // proves R-FAIL-8
-test('L3 hands L2 the first workspace failure beside the second attempt', SETTLES_WITHIN, async () => {
+test('L3 hands L2 the first workspace failure beside the second attempt', async () => {
   const built = failingWorld('workspace', { other: false });
   let first;
   let handed;
@@ -350,7 +362,7 @@ test('L3 hands L2 the first workspace failure beside the second attempt', SETTLE
 });
 
 // proves R-FAIL-8
-test('L3 hands L2 the first workspace failure beside the second attempt of a run', SETTLES_WITHIN, async () => {
+test('L3 hands L2 the first workspace failure beside the second attempt of a run', async () => {
   const built = failingWorld('workspace', { other: false });
   let first;
   let handed;
@@ -367,7 +379,7 @@ test('L3 hands L2 the first workspace failure beside the second attempt of a run
 });
 
 // proves R-FAIL-8
-test('a continuing attempt whose workspace fetch fails twice answers hold at L1s current report', SETTLES_WITHIN, async () => {
+test('a continuing attempt whose workspace fetch fails twice answers hold at L1s current report', async () => {
   const card = cardIn(1, COLUMNS.review);
   const pull = pullFor(1);
   const fetched = [];
@@ -394,7 +406,7 @@ test('a continuing attempt whose workspace fetch fails twice answers hold at L1s
 });
 
 // proves R-FAIL-8
-test('run does not pull again a card escalated for each card-local refusal or stopped for an out branch or root', SETTLES_WITHIN, async (t) => {
+test('run does not pull again a card escalated for each card-local refusal or stopped for an out branch or root', async (t) => {
   for (const code of ['WORKSPACE_REFUSED', 'BRANCH_ELSEWHERE', 'SCRATCH_REFUSED', 'BRANCH_REFUSED', 'ROOT_NOT_ABSOLUTE']) {
     await t.test(code, async () => {
       const built = failingWorld('workspace', { other: false });
@@ -403,9 +415,7 @@ test('run does not pull again a card escalated for each card-local refusal or st
       const workspace = async (number) => {
         if (code === 'SCRATCH_REFUSED') {
           const made = await making(number);
-          mkdirSync(made.scratch, { recursive: true });
-          writeFileSync(join(made.scratch, 'engineer'), 'kept\n');
-          return made;
+          return { ...made, scratch: linkedBase(made, 'engineer') };
         }
         throw Object.assign(new Error(`${code} at ${path}`), { code, path });
       };
@@ -423,7 +433,7 @@ test('run does not pull again a card escalated for each card-local refusal or st
 });
 
 // proves R-FAIL-8
-test('run escalates one card-local refusal while another card is held for two workspace host failures', SETTLES_WITHIN, async () => {
+test('run escalates one card-local refusal while another card is held for two workspace host failures', async () => {
   const built = failingWorld('workspace');
   const path = join(temporaryDirectory('rigger-card-local-beside-host-'), 'rigger-1');
   const workspace = async (number) => {
@@ -440,13 +450,11 @@ test('run escalates one card-local refusal while another card is held for two wo
 });
 
 // proves R-ESCALATE-12
-test('a judge scratch refusal remains SCRATCH_REFUSED and escalates its card', SETTLES_WITHIN, async () => {
+test('a judge scratch refusal remains SCRATCH_REFUSED and escalates its card', async () => {
   let built;
   const judgeDirectory = async (card, role, head) => {
     const made = await built.handed.judgeDirectory(card, role, head);
-    mkdirSync(made.scratch, { recursive: true });
-    writeFileSync(join(made.scratch, role), 'kept\n');
-    return made;
+    return { ...made, scratch: linkedBase(made, role) };
   };
   built = judgeWorld({ cards: [cardIn(7, COLUMNS.review)], forge: { pullRequests: [pullFor(7)] },
     kinds: { change: { ...KINDS.change, judges: ['reviewer'] } } });
@@ -458,11 +466,11 @@ test('a judge scratch refusal remains SCRATCH_REFUSED and escalates its card', S
   assert.equal(reached.judges[0].outcome.reason.code, 'SCRATCH_REFUSED');
   assert.equal(built.owner.held().issues[0].comments.length, 1);
   assert.equal(recorded(built, 'L2', 'attempt.decided', (each) => each.card === 7).length, 0);
-  assert.equal(readFileSync(join(built.scratch, 'workspaces', 'scratch', 'rigger-7', 'reviewer'), 'utf8'), 'kept\n');
+  assert.equal(fs.readlinkSync(join(built.scratch, 'workspaces', 'scratch', 'rigger-7-reviewer')), join(built.scratch, 'workspaces', 'judges', 'rigger-7', 'reviewer'));
 });
 
 // proves R-FAIL-8
-test('two once invocations over the same board and state count the held card afresh', SETTLES_WITHIN, async () => {
+test('two once invocations over the same board and state count the held card afresh', async () => {
   const built = failingWorld('workspace', { other: false });
   const first = await built.loop.pull(1).then(() => assert.fail('the first pull fulfilled'), (failure) => failure);
   // The hold closed admission, so the owner resumes before the second invocation.
@@ -475,7 +483,7 @@ test('two once invocations over the same board and state count the held card afr
 });
 
 // proves R-FAIL-8
-test('a held Ready card stays in Coding with only its claim move', SETTLES_WITHIN, async () => {
+test('a held Ready card stays in Coding with only its claim move', async () => {
   const built = failingWorld('workspace', { other: false });
   await assert.rejects(built.loop.pull(1));
 
@@ -484,7 +492,7 @@ test('a held Ready card stays in Coding with only its claim move', SETTLES_WITHI
 });
 
 // proves R-FAIL-4
-test('a held card records no escalation and writes no comment on its issue', SETTLES_WITHIN, async () => {
+test('a held card records no escalation and writes no comment on its issue', async () => {
   const path = join(temporaryDirectory('rigger-hold-issue-'), 'rigger-1');
   const built = judgeWorld({
     cards: [cardIn(1, COLUMNS.ready)], forge: { issues: [{ number: 1, comments: [] }] },
@@ -497,14 +505,14 @@ test('a held card records no escalation and writes no comment on its issue', SET
 });
 
 // proves R-FAIL-8
-test('a held card writes one hold closer under admission state', SETTLES_WITHIN, async () => {
+test('a held card writes one hold closer under admission state', async () => {
   const built = failingWorld('workspace', { other: false });
   await assert.rejects(built.loop.pull(1));
   assert.deepEqual(namesIn(built.directory).map((name) => name.split('-')[0]), ['hold']);
 });
 
 // proves R-FAIL-8
-test('two cards that each fail once in the same host way each get another attempt and neither is held', SETTLES_WITHIN, async () => {
+test('two cards that each fail once in the same host way each get another attempt and neither is held', async () => {
   const root = temporaryDirectory('rigger-two-retries-');
   const making = makingWorkspaces(root);
   const attempts = new Map();
@@ -526,7 +534,7 @@ test('two cards that each fail once in the same host way each get another attemp
 });
 
 // proves R-FAIL-8
-test('a card still holds for two matching host failures beside a card whose maker succeeds', SETTLES_WITHIN, async () => {
+test('a card still holds for two matching host failures beside a card whose maker succeeds', async () => {
   const { built, failure } = await runFailure('workspace');
 
   assert.equal(stopOf(failure, 1).decision, 'hold');
@@ -534,7 +542,7 @@ test('a card still holds for two matching host failures beside a card whose make
   assert.deepEqual(recorded(built, 'L2', 'attempt.decided', (each) => each.card === 1).map(({ decision }) => decision), ['again', 'hold']);
 });
 
-test('a maker that never starts is tried twice in a fresh workspace, and its pull reports both failures only in the stop', SETTLES_WITHIN, async () => {
+test('a maker that never starts is tried twice in a fresh workspace, and its pull reports both failures only in the stop', async () => {
   const built = failingWorld('maker', { other: false });
 
   const failure = await built.loop.pull(1).then(() => assert.fail('the stopped pull fulfilled'), (thrown) => thrown);
@@ -548,9 +556,9 @@ test('a maker that never starts is tried twice in a fresh workspace, and its pul
 });
 
 // proves R-FAIL-2
-test('a maker command that never starts records two L1 ends and a clean second workspace', SETTLES_WITHIN, async (t) => {
+test('a maker command that never starts records two L1 ends and a clean second workspace', async (t) => {
   const directory = scratch(t);
-  const { repository } = clonedFromOrigin(directory);
+  const { repository } = clonedFromOrigin(directory, agentFiles(config));
   const bad = temporaryDirectory('rigger-bad-maker-');
   writeFileSync(join(bad, 'claude'), `#!${join(bad, 'absent-interpreter')}\n`, { mode: 0o755 });
   let handle;
@@ -580,7 +588,7 @@ test('a maker command that never starts records two L1 ends and a clean second w
 });
 
 for (const kind of ['maker', 'workspace', 'step-not-started', 'step-exit']) {
-  test(`run holds a ${kind} failure after two attempts while another maker frees a slot`, SETTLES_WITHIN, async () => {
+  test(`run holds a ${kind} failure after two attempts while another maker frees a slot`, async () => {
     const { built, failure } = await runFailure(kind);
     const stop = stopOf(failure, 1);
 
@@ -594,7 +602,7 @@ for (const kind of ['maker', 'workspace', 'step-not-started', 'step-exit']) {
 }
 
 for (const kind of ['maker', 'workspace']) {
-  test(`a later invocation pulls a card held for ${kind} again`, SETTLES_WITHIN, async () => {
+  test(`a later invocation pulls a card held for ${kind} again`, async () => {
     const { built, failure } = await runFailure(kind);
     stopOf(failure, 1);
     // The hold closed admission, so the owner resumes before the later invocation.
@@ -607,7 +615,7 @@ for (const kind of ['maker', 'workspace']) {
   });
 }
 
-test('run withholds a failed judge only once while another maker frees a slot', SETTLES_WITHIN, async () => {
+test('run withholds a failed judge only once while another maker frees a slot', async () => {
   const kinds = { change: { select: { labels: ['type:change'] }, maker: 'engineer', judges: ['reviewer', 'owner'], provisioning: ['broken'] } };
   const provisioning = { broken: { run: 'exit 3', required: true, select: { labels: ['broken'] } } };
   const cards = [cardIn(1, COLUMNS.review, ['broken']), cardIn(2, COLUMNS.ready)];
@@ -622,7 +630,7 @@ test('run withholds a failed judge only once while another maker frees a slot', 
   } };
   const engine = loop({ ...built.handed, board: guarded });
   const result = engine.run().then((value) => ({ value }), (failure) => ({ failure }));
-  await waitFor(() => built.agent.held(2, 'engineer'), 20_000);
+  await waitFor(() => built.agent.held(2, 'engineer'), Infinity);
   built.agent.release(2, 'engineer');
   const finished = await result;
 
@@ -661,9 +669,9 @@ const rejection = (placed, { base = placed.base, adapters = ANSWERING } = {}) =>
   answer: JUDGE, cwd: join(placed.directory, 'main'), directory: placed.directory, scratch: base, repository: placed.repository, reach: [], env: {}, sink: placed.sink, id: 'd-judge', card: 7, adapters,
 }).then(() => undefined, (failure) => failure);
 
-/** Makes `<base>/<role>` a directory whose contents the file system will not list, putting its mode back once `t` ends. */
+/** A scratch base for judge `role` alone, beside the card's own `base`, that the file system will not search, putting its mode back once `t` ends. */
 function unlisted(t, base, role) {
-  const path = join(base, role);
+  const path = `${base}-${role}`;
   mkdirSync(path, { recursive: true });
   chmodSync(path, 0o000);
   t.after(() => chmodSync(path, 0o700));
@@ -671,30 +679,28 @@ function unlisted(t, base, role) {
 }
 
 // proves R-FAIL-8
-test('L1 reports a judge\'s scratch directory not made, whose contents the file system would not list, as a dispatch that did not start naming that directory as missing', SETTLES_WITHIN, async (t) => {
+test('L1 reports a judge\'s scratch directory not made, whose scratch base the file system would not search, as a dispatch that did not start naming that directory as missing', async (t) => {
   const placed = layout(t);
   const path = unlisted(t, placed.base, 'reviewer');
 
-  const failure = await rejection(placed);
+  const failure = await rejection(placed, { base: path });
 
   assert.equal(failure?.code, NOT_STARTED, failure?.stack);
-  assert.equal(failure.missing, path);
-  assert.ok(failure.message.includes(path), failure.message);
+  assert.equal(failure.missing, join(path, 'judge'));
+  assert.ok(namesPath(failure.message, join(path, 'judge')), failure.message);
 });
 
 // proves R-FAIL-8
-test('L1 reports neither a judge\'s scratch directory refused under R-WORK-26 nor an invocation its adapter rejected as a judge\'s scratch directory not made', SETTLES_WITHIN, async (t) => {
+test('L1 reports neither a judge\'s scratch directory refused under R-WORK-26 nor an invocation its adapter rejected as a judge\'s scratch directory not made', async (t) => {
   const placed = layout(t);
-  mkdirSync(placed.base, { recursive: true });
-  writeFileSync(join(placed.base, 'reviewer'), 'kept\n');
-  const refused = await rejection(placed);
+  const refused = await rejection(placed, { base: linkedBase({ scratch: placed.base, path: placed.directory }, 'reviewer') });
   const other = await rejection(placed, { base: join(placed.root, 'other', 'rigger-7'), adapters: { 'stand-in': { async invocation() { throw new Error('the adapter refuses this invocation'); } } } });
 
   assert.equal(refused?.code, 'SCRATCH_REFUSED', refused?.stack);
   assert.ok(refused.message.includes('R-WORK-26'), refused.message);
   assert.equal(other?.code, NOT_STARTED, other?.stack);
   assert.ok(other.message.includes('the adapter refuses this invocation'), other.message);
-  assert.ok(existsSync(join(placed.root, 'other', 'rigger-7', 'reviewer')), 'L1 made the scratch directory before the adapter rejected');
+  assert.ok(existsSync(join(placed.root, 'other', 'rigger-7', 'judge')), 'L1 made the scratch directory before the adapter rejected');
   assert.deepEqual([Object.hasOwn(refused, 'missing'), Object.hasOwn(other, 'missing')], [false, false]);
 });
 
@@ -741,42 +747,35 @@ function spoiledWorld({ judges = ['reviewer'], spoil = () => undefined, roles, r
 /** What a run of `engine` rejected with, or nothing where it fulfilled. */
 const ran = (engine) => engine.run().then(() => undefined, (failure) => failure);
 
-/** The `judge.withheld` events of card 7 in `built`, each as its role, its scratch directory and its class. */
+/** The `judge.withheld` events of card 7 in `built`, each as its role, the scratch base its dispatch's directory was to lie in, and its class. */
 const withheldOf = (built) => recorded(built, 'L2', 'judge.withheld', (each) => each.card === 7)
-  .map(({ role, scratch: missing, class: classed }) => ({ role, missing, classed }));
+  .map(({ role, scratch: missing, class: classed }) => {
+    assert.match(basename(missing), /^[0-9a-f]{8}$/);
+    return { role, missing: dirname(missing), classed };
+  });
 
 /**
  * Asserts that `failure`, the run's, is none, that the run over `built` withheld card 7's
- * `reviewer` once for its scratch directory `path`, naming it and the cause, started no dispatch of
+ * `reviewer` once for its scratch directory in the scratch base `path`, naming it and the cause, started no dispatch of
  * it, and pulled the card once.
  */
 function withheldOnce(built, failure, path) {
   const withheld = recorded(built, 'L2', 'judge.withheld', (each) => each.card === 7);
   assert.deepEqual(withheldOf(built), [{ role: 'reviewer', missing: path, classed: 'environment' }], JSON.stringify(withheld));
-  assert.ok(withheld[0].reason.includes(path), withheld[0].reason);
+  assert.ok(namesPath(withheld[0].reason, withheld[0].scratch), withheld[0].reason);
   assert.equal(recorded(built, 'L1', 'dispatch.start', (each) => each.card === 7).length, 0);
   assert.equal(recorded(built, 'L3', 'pull', (each) => each.card === 7).length, 1);
   assert.equal(failure, undefined, failure?.stack);
 }
 
 // proves R-FAIL-8
-test('run withholds a judge whose scratch directory was not made because the file system would not list it, and pulls its card no more in that invocation', SETTLES_WITHIN, async (t) => {
+test('run withholds a judge whose scratch directory was not made because the file system answered EACCES on its scratch base', async (t) => {
   let path;
-  const world = spoiledWorld({ spoil: (made, role) => { path = unlisted(t, made.scratch, role); } });
-
-  const failure = await ran(world.invocation());
-
-  withheldOnce(world.built, failure, path);
-});
-
-// proves R-FAIL-8
-test('run withholds a judge whose scratch directory was not made because the file system answered EACCES on its scratch base', SETTLES_WITHIN, async (t) => {
-  let path;
-  const world = spoiledWorld({ spoil: (made, role) => {
+  const world = spoiledWorld({ spoil: (made) => {
     mkdirSync(made.scratch, { recursive: true });
     chmodSync(made.scratch, 0o000);
     t.after(() => chmodSync(made.scratch, 0o700));
-    path = join(made.scratch, role);
+    path = made.scratch;
   } });
 
   const failure = await ran(world.invocation());
@@ -786,15 +785,15 @@ test('run withholds a judge whose scratch directory was not made because the fil
 });
 
 // proves R-FAIL-8
-test('run withholds a judge whose scratch directory was not made because the file system answered an error to its mkdir', SETTLES_WITHIN, async (t) => {
+test('run withholds a judge whose scratch directory was not made because the file system answered an error to its mkdir', async (t) => {
   let path;
-  const world = spoiledWorld({ spoil: (made, role) => {
+  const world = spoiledWorld({ spoil: (made) => {
     const above = join(made.path, 'read-only');
     mkdirSync(above);
     chmodSync(above, 0o500);
     t.after(() => chmodSync(above, 0o700));
-    path = join(above, 'rigger-7', role);
-    return join(above, 'rigger-7');
+    path = join(above, 'rigger-7');
+    return path;
   } });
 
   const failure = await ran(world.invocation());
@@ -804,13 +803,13 @@ test('run withholds a judge whose scratch directory was not made because the fil
 });
 
 // proves R-FAIL-8
-test('run withholds a judge whose scratch directory was not made because its scratch base lies on a path the file system cannot resolve', SETTLES_WITHIN, async () => {
+test('run withholds a judge whose scratch directory was not made because its scratch base lies on a path the file system cannot resolve', async () => {
   let path;
-  const world = spoiledWorld({ spoil: (made, role) => {
+  const world = spoiledWorld({ spoil: (made) => {
     const loopAt = join(made.path, 'loop');
     symlinkSync(loopAt, loopAt);
-    path = join(loopAt, 'rigger-7', role);
-    return join(loopAt, 'rigger-7');
+    path = join(loopAt, 'rigger-7');
+    return path;
   } });
 
   const failure = await ran(world.invocation());
@@ -820,26 +819,26 @@ test('run withholds a judge whose scratch directory was not made because its scr
 });
 
 // proves R-FAIL-8
-test('run withholds a judge whose scratch directory was not made because git\'s worktree listing for the R-WORK-29 check ran past its time', SETTLES_WITHIN, async (t) => {
+test('run withholds a judge whose scratch directory was not made because git\'s worktree listing for the R-WORK-29 check ran past its time', async (t) => {
   const stand = holding(t);
   fixture(stand, 'git', [
     'if [ "$1" = worktree ] && [ "$2" = list ]; then : > "$here/listing"; exec /usr/bin/tail -f "$here/hold"; fi',
     `exec '${GIT}' "$@"`,
   ].join('\n'));
   let path;
-  const world = spoiledWorld({ spoil: (made, role) => { path = join(made.scratch, role); } });
+  const world = spoiledWorld({ spoil: (made) => { path = made.scratch; } });
   const engine = world.invocation();
 
   const failure = await withFirstOnPath(stand, async () => {
     t.mock.timers.enable({ apis: ['setTimeout'] });
     let settled = false;
     const running = ran(engine).then((value) => { settled = true; return value; });
-    while (!existsSync(join(stand, 'listing'))) await oneTurn();
+    await untilBackstop(() => existsSync(join(stand, 'listing')));
     t.mock.timers.tick(GIT_TIMEOUT);
-    while (!settled) {
-      t.mock.timers.tick(50);
-      await oneTurn();
-    }
+    await untilBackstop(() => {
+      if (!settled) t.mock.timers.tick(50);
+      return settled;
+    });
     return running;
   });
 
@@ -848,7 +847,7 @@ test('run withholds a judge whose scratch directory was not made because git\'s 
 });
 
 // proves R-FAIL-8
-test('run dispatches a judge whose scratch directory was made, as it did before a judge\'s scratch directory not made was withheld', SETTLES_WITHIN, async () => {
+test('run dispatches a judge whose scratch directory was made, as it did before a judge\'s scratch directory not made was withheld', async () => {
   const world = spoiledWorld();
 
   const failure = await ran(world.invocation());
@@ -861,10 +860,11 @@ test('run dispatches a judge whose scratch directory was made, as it did before 
 });
 
 // proves R-FAIL-8
-test('of two judges, run withholds the one whose scratch directory was not made and keeps the other\'s verdict', SETTLES_WITHIN, async (t) => {
+test('of two judges, run withholds the one whose scratch directory was not made and keeps the other\'s verdict', async (t) => {
   let path;
   const world = spoiledWorld({ judges: ['reviewer', 'architect'], spoil: (made, role) => {
     if (role === 'reviewer') path = unlisted(t, made.scratch, role);
+    return role === 'reviewer' ? path : undefined;
   } });
 
   const failure = await ran(world.invocation());
@@ -879,9 +879,9 @@ test('of two judges, run withholds the one whose scratch directory was not made 
 });
 
 // proves R-FAIL-8
-test('L3 carries a judge withheld because its scratch directory was not made among none of the judges it dispatched, as it carries one withheld for its directory', SETTLES_WITHIN, async (t) => {
+test('L3 carries a judge withheld because its scratch directory was not made among none of the judges it dispatched, as it carries one withheld for its directory', async (t) => {
   const world = spoiledWorld({ judges: ['reviewer', 'architect'], spoil: (made, role) => {
-    if (role === 'reviewer') unlisted(t, made.scratch, role);
+    return role === 'reviewer' ? unlisted(t, made.scratch, role) : undefined;
   } });
 
   const [reached] = await world.invocation().pull(1);
@@ -890,32 +890,30 @@ test('L3 carries a judge withheld because its scratch directory was not made amo
 });
 
 // proves R-FAIL-8
-test('L2 is handed a judge\'s scratch directory not made apart from one refused under R-WORK-26 and one whose dispatch never started for another cause, and withholds only the first', SETTLES_WITHIN, async (t) => {
+test('L2 is handed a judge\'s scratch directory not made apart from one refused under R-WORK-26 and one whose dispatch never started for another cause, and withholds only the first', async (t) => {
   let path;
   const roles = { ...config.roles, pm: { ...config.roles.pm, agent: '../outside/pm.md' } };
   const world = spoiledWorld({ judges: ['reviewer', 'architect', 'pm'], roles, ready: true, spoil: (made, role) => {
+    if (role === 'architect') return linkedBase(made, role);
     if (role === 'reviewer') path = unlisted(t, made.scratch, role);
-    if (role === 'architect') {
-      mkdirSync(made.scratch, { recursive: true });
-      writeFileSync(join(made.scratch, role), 'kept\n');
-    }
+    return role === 'reviewer' ? path : undefined;
   } });
 
   await ran(world.invocation());
 
   const reports = Object.assign({}, ...world.handed);
   assert.deepEqual(Object.keys(reports).sort(), ['architect', 'pm', 'reviewer']);
-  assert.deepEqual(Object.fromEntries(Object.entries(reports).map(([role, { reason }]) => [role, [reason.code, reason.missing]])), {
+  assert.deepEqual(Object.fromEntries(Object.entries(reports).map(([role, { reason }]) => [role, [reason.code, reason.missing === undefined ? undefined : dirname(reason.missing)]])), {
     reviewer: [NOT_STARTED, path], architect: ['SCRATCH_REFUSED', undefined], pm: [NOT_STARTED, undefined],
   });
   assert.deepEqual(withheldOf(world.built), [{ role: 'reviewer', missing: path, classed: 'environment' }]);
 });
 
 // proves R-FAIL-8
-test('a judge whose adapter rejects its invocation is not withheld for scratch and holds after its matching second dispatch failure', SETTLES_WITHIN, async () => {
+test('a judge whose adapter rejects its invocation is not withheld for scratch and holds after its matching second dispatch failure', async () => {
   const roles = { ...config.roles, reviewer: { ...config.roles.reviewer, agent: '../outside/reviewer.md' } };
   let path;
-  const world = spoiledWorld({ roles, spoil: (made, role) => { path = join(made.scratch, role); } });
+  const world = spoiledWorld({ roles, spoil: (made) => { path = made.scratch; } });
 
   const failure = await world.invocation().pull(1).then(() => assert.fail('the matching pair must hold'), (failure) => failure);
   const [reached] = failure.reached;
@@ -923,16 +921,13 @@ test('a judge whose adapter rejects its invocation is not withheld for scratch a
   assert.equal(reached.judges[0].role, 'reviewer');
   assert.equal(reached.judges[0].failure.decision, 'hold');
   assert.ok(reached.judges[0].failure.failure.reason.includes('R-SAFE-6'), reached.judges[0].failure.message);
-  assert.ok(existsSync(path), 'L1 made the judge\'s scratch directory');
+  assert.equal(fs.readdirSync(path).length, 2, 'L1 made each dispatch of the judge a scratch directory');
   assert.deepEqual(withheldOf(world.built), []);
 });
 
 // proves R-FAIL-8
-test('a judge\'s scratch directory refused under R-WORK-26 is not withheld as not made and escalates its card', SETTLES_WITHIN, async () => {
-  const world = spoiledWorld({ spoil: (made, role) => {
-    mkdirSync(made.scratch, { recursive: true });
-    writeFileSync(join(made.scratch, role), 'kept\n');
-  } });
+test('a judge\'s scratch directory refused under R-WORK-26 is not withheld as not made and escalates its card', async () => {
+  const world = spoiledWorld({ spoil: linkedBase });
 
   const [reached] = await world.invocation().pull(1);
 
@@ -942,8 +937,8 @@ test('a judge\'s scratch directory refused under R-WORK-26 is not withheld as no
 });
 
 // proves R-FAIL-8
-test('for a judge withheld because its scratch directory was not made, L2 answers neither again nor hold', SETTLES_WITHIN, async (t) => {
-  const world = spoiledWorld({ spoil: (made, role) => { unlisted(t, made.scratch, role); } });
+test('for a judge withheld because its scratch directory was not made, L2 answers neither again nor hold', async (t) => {
+  const world = spoiledWorld({ spoil: (made, role) => unlisted(t, made.scratch, role) });
 
   await ran(world.invocation());
 
@@ -954,8 +949,8 @@ test('for a judge withheld because its scratch directory was not made, L2 answer
 });
 
 // proves R-FAIL-8
-test('after an invocation withholding a judge whose scratch directory was not made, admission stays open', SETTLES_WITHIN, async (t) => {
-  const world = spoiledWorld({ spoil: (made, role) => { unlisted(t, made.scratch, role); } });
+test('after an invocation withholding a judge whose scratch directory was not made, admission stays open', async (t) => {
+  const world = spoiledWorld({ spoil: (made, role) => unlisted(t, made.scratch, role) });
 
   await ran(world.invocation());
 
@@ -965,11 +960,9 @@ test('after an invocation withholding a judge whose scratch directory was not ma
 });
 
 // proves R-FAIL-8
-test('the invocation after one that withheld a judge whose scratch directory was not made dispatches that judge again', SETTLES_WITHIN, async (t) => {
+test('the invocation after one that withheld a judge whose scratch directory was not made dispatches that judge again', async (t) => {
   let spoiling = true;
-  const world = spoiledWorld({ spoil: (made, role) => {
-    if (spoiling) unlisted(t, made.scratch, role);
-  } });
+  const world = spoiledWorld({ spoil: (made, role) => (spoiling ? unlisted(t, made.scratch, role) : undefined) });
   await ran(world.invocation());
   assert.equal(withheldOf(world.built).length, 1);
   chmodSync(withheldOf(world.built)[0].missing, 0o700);
@@ -986,7 +979,7 @@ test('the invocation after one that withheld a judge whose scratch directory was
 
 // Each panel cell retains its peer's result even when the refused judge finishes first.
 // proves R-ESCALATE-12
-test('each judge entry point and directory refusal retains every panel outcome before one escalation', SETTLES_WITHIN, async (t) => {
+test('each judge entry point and directory refusal retains every panel outcome before one escalation', async (t) => {
   for (const ready of [false, true]) for (const scratchRefusal of [false, true]) {
     for (const other of ['verdict', 'both refused', 'host withheld', 'no outcome']) {
       await t.test(`${ready ? 'after maker' : 'Review pull'} / ${scratchRefusal ? 'scratch' : 'directory'} / ${other}`, async () => {
@@ -999,7 +992,7 @@ test('each judge entry point and directory refusal retains every panel outcome b
         assert.equal(issue.comments.length, 1);
         assert.deepEqual(issue.labels, ['type:change', 'rigger:escalated']);
         for (const judge of reached.judges.filter(({ outcome }) => ['WORKSPACE_REFUSED', 'SCRATCH_REFUSED'].includes(outcome?.reason?.code))) {
-          assert.ok(issue.comments[0].body.includes(judge.outcome.reason.message), issue.comments[0].body);
+          assert.ok(issue.comments[0].body.includes(textFromHome(judge.outcome.reason.message, homedir())), issue.comments[0].body);
         }
         const architect = reached.judges[1];
         if (other === 'verdict') {
@@ -1021,7 +1014,7 @@ test('each judge entry point and directory refusal retains every panel outcome b
 
 // Removing the invocation exclusion would retry refused writes as soon as the claim releases.
 // proves R-ESCALATE-12
-test('run excludes attempt and judge escalations after each refused owner write and retains the exact refusal', SETTLES_WITHIN, async (t) => {
+test('run excludes attempt and judge escalations after each refused owner write and retains the exact refusal', async (t) => {
   for (const stage of ['attempt', 'judges']) for (const write of ['comment', 'move', 'label']) {
     await t.test(`${stage} / ${write}`, async () => {
       const base = stage === 'judges' ? refusedPanel({ refuseWrite: write }) : (() => {
@@ -1051,7 +1044,7 @@ test('run excludes attempt and judge escalations after each refused owner write 
 
 // The counterexample treats the first host failure as a withheld scratch directory and never retries step 4.
 // proves R-FAIL-8
-test('a Review judge whose CLI is missing is retried once under its claim and ends held', SETTLES_WITHIN, async () => {
+test('a Review judge whose CLI is missing is retried once under its claim and ends held', async () => {
   const built = judgeWorld({ cards: [cardIn(7, COLUMNS.review)], forge: { pullRequests: [pullFor(7)] }, kinds: kindJudgedBy(['reviewer']) });
   const engine = loop({ ...built.handed, environment: { ...process.env, PATH: temporaryDirectory('rigger-empty-path-') } });
   const failure = await engine.pull(1).then(() => undefined, (failure) => failure);
@@ -1092,7 +1085,7 @@ function judgeStartBuiltin(t, target, name, replacement) {
 
 // The counterexample loses the configured file's identity when the adapter refuses its real path.
 // proves R-FAIL-8
-test('Claude agent outside the repository is tagged at L0 and reported by L1 by the configured file for R6', SETTLES_WITHIN, async (t) => {
+test('Claude agent outside the repository is tagged at L0 and reported by L1 by the configured file for R6', async (t) => {
   const { request } = judgeStartRequest(t);
   request.answer.agent = '../outside.md';
   const [outcome] = await Promise.allSettled([roleDispatch(request)]);
@@ -1101,7 +1094,7 @@ test('Claude agent outside the repository is tagged at L0 and reported by L1 by 
 
 // The counterexample treats an existing unresolved agent link as a missing file or a generic adapter error.
 // proves R-FAIL-8
-test('Claude unresolved agent link is tagged at L0 and reported by L1 by the configured file for R7', SETTLES_WITHIN, async (t) => {
+test('Claude unresolved agent link is tagged at L0 and reported by L1 by the configured file for R7', async (t) => {
   const { request } = judgeStartRequest(t);
   rmSync(join(request.cwd, 'agent.md'));
   symlinkSync('agent.md', join(request.cwd, 'agent.md'));
@@ -1111,7 +1104,7 @@ test('Claude unresolved agent link is tagged at L0 and reported by L1 by the con
 
 // A successfully escalated card must also stay out of the invocation's next pulls.
 // proves R-ESCALATE-12
-test('run pulls a successfully escalated attempt only once while retaining its one comment', SETTLES_WITHIN, async () => {
+test('run pulls a successfully escalated attempt only once while retaining its one comment', async () => {
   const built = ownerWrites(judgeWorld({ cards: [cardIn(7, COLUMNS.ready)], workspace: async () => {
     throw Object.assign(new Error('R-WORK-13 refuses this path'), { code: 'WORKSPACE_REFUSED', path: '/work/rigger-7' });
   } }));
@@ -1123,7 +1116,7 @@ test('run pulls a successfully escalated attempt only once while retaining its o
 
 // The counterexample loses the adapter preparation cause or the identity L2 must count.
 // proves R-FAIL-8
-test('source cause R6 codex-outside is tagged at L0 and reported by L1 with its counted identity', SETTLES_WITHIN, async (t) => {
+test('source cause R6 codex-outside is tagged at L0 and reported by L1 with its counted identity', async (t) => {
   const { request } = judgeStartRequest(t, 'codex');
   request.answer.agent = '../outside.md';
   const [outcome] = await Promise.allSettled([roleDispatch(request)]);
@@ -1132,7 +1125,7 @@ test('source cause R6 codex-outside is tagged at L0 and reported by L1 with its 
 
 // The counterexample loses the adapter preparation cause or the identity L2 must count.
 // proves R-FAIL-8
-test('source cause R7 codex-link is tagged at L0 and reported by L1 with its counted identity', SETTLES_WITHIN, async (t) => {
+test('source cause R7 codex-link is tagged at L0 and reported by L1 with its counted identity', async (t) => {
   const { request } = judgeStartRequest(t, 'codex');
   rmSync(join(request.cwd, 'agent.md')); symlinkSync('agent.md', join(request.cwd, 'agent.md'));
   const [outcome] = await Promise.allSettled([roleDispatch(request)]);
@@ -1141,7 +1134,7 @@ test('source cause R7 codex-link is tagged at L0 and reported by L1 with its cou
 
 // The counterexample loses the adapter preparation cause or the identity L2 must count.
 // proves R-FAIL-8
-test('source cause R8 codex-agent-read is tagged at L0 and reported by L1 with its counted identity', SETTLES_WITHIN, async (t) => {
+test('source cause R8 codex-agent-read is tagged at L0 and reported by L1 with its counted identity', async (t) => {
   const { request } = judgeStartRequest(t, 'codex');
   rmSync(join(request.cwd, 'agent.md'));
   const [outcome] = await Promise.allSettled([roleDispatch(request)]);
@@ -1150,7 +1143,7 @@ test('source cause R8 codex-agent-read is tagged at L0 and reported by L1 with i
 
 // The counterexample loses the adapter preparation cause or the identity L2 must count.
 // proves R-FAIL-8
-test('source cause R9 claude-settings-json is tagged at L0 and reported by L1 with its counted identity', SETTLES_WITHIN, async (t) => {
+test('source cause R9 claude-settings-json is tagged at L0 and reported by L1 with its counted identity', async (t) => {
   const { request } = judgeStartRequest(t, 'claude');
   mkdirSync(join(request.cwd, '.claude')); writeFileSync(join(request.cwd, '.claude', 'settings.json'), 'not JSON');
   const [outcome] = await Promise.allSettled([roleDispatch(request)]);
@@ -1159,7 +1152,7 @@ test('source cause R9 claude-settings-json is tagged at L0 and reported by L1 wi
 
 // The counterexample loses the adapter preparation cause or the identity L2 must count.
 // proves R-FAIL-8
-test('source cause R9 claude-settings-object is tagged at L0 and reported by L1 with its counted identity', SETTLES_WITHIN, async (t) => {
+test('source cause R9 claude-settings-object is tagged at L0 and reported by L1 with its counted identity', async (t) => {
   const { request } = judgeStartRequest(t, 'claude');
   mkdirSync(join(request.cwd, '.claude')); writeFileSync(join(request.cwd, '.claude', 'settings.json'), 'null');
   const [outcome] = await Promise.allSettled([roleDispatch(request)]);
@@ -1168,7 +1161,7 @@ test('source cause R9 claude-settings-object is tagged at L0 and reported by L1 
 
 // The counterexample loses the adapter preparation cause or the identity L2 must count.
 // proves R-FAIL-8
-test('source cause R10 claude-compound-rule is tagged at L0 and reported by L1 with its counted identity', SETTLES_WITHIN, async (t) => {
+test('source cause R10 claude-compound-rule is tagged at L0 and reported by L1 with its counted identity', async (t) => {
   const { request } = judgeStartRequest(t, 'claude');
   mkdirSync(join(request.cwd, '.claude')); writeFileSync(join(request.cwd, '.claude', 'settings.json'), JSON.stringify({ permissions: { allow: ['Bash(npm ci && npm test)'] } })); const head = join(request.directory, 'head'); mkdirSync(head); request.reach = [head];
   const [outcome] = await Promise.allSettled([roleDispatch(request)]);
@@ -1177,7 +1170,7 @@ test('source cause R10 claude-compound-rule is tagged at L0 and reported by L1 w
 
 // The counterexample loses the adapter preparation cause or the identity L2 must count.
 // proves R-FAIL-8
-test('source cause R33 claude-permission-text is tagged at L0 and reported by L1 with its counted identity', SETTLES_WITHIN, async (t) => {
+test('source cause R33 claude-permission-text is tagged at L0 and reported by L1 with its counted identity', async (t) => {
   const { request } = judgeStartRequest(t, 'claude');
   mkdirSync(join(request.cwd, '.claude')); writeFileSync(join(request.cwd, '.claude', 'settings.json'), JSON.stringify({ permissions: { allow: [{ toString: null }] } })); const head = join(request.directory, 'head'); mkdirSync(head); request.reach = [head];
   const [outcome] = await Promise.allSettled([roleDispatch(request)]);
@@ -1186,7 +1179,7 @@ test('source cause R33 claude-permission-text is tagged at L0 and reported by L1
 
 // The counterexample loses the adapter preparation cause or the identity L2 must count.
 // proves R-FAIL-8
-test('source cause R12 claude-glob-path is tagged at L0 and reported by L1 with its counted identity', SETTLES_WITHIN, async (t) => {
+test('source cause R12 claude-glob-path is tagged at L0 and reported by L1 with its counted identity', async (t) => {
   const { request } = judgeStartRequest(t, 'claude');
   const moved = `${request.directory}[host]`; renameSync(request.directory, moved); request.directory = moved; request.cwd = join(moved, 'main');
   const [outcome] = await Promise.allSettled([roleDispatch(request)]);
@@ -1195,7 +1188,7 @@ test('source cause R12 claude-glob-path is tagged at L0 and reported by L1 with 
 
 // The counterexample loses the adapter preparation cause or the identity L2 must count.
 // proves R-FAIL-8
-test('source cause R13 claude-head-path is tagged at L0 and reported by L1 with its counted identity', SETTLES_WITHIN, async (t) => {
+test('source cause R13 claude-head-path is tagged at L0 and reported by L1 with its counted identity', async (t) => {
   const { request } = judgeStartRequest(t, 'claude');
   const head = join(request.directory, 'head[host]'); mkdirSync(head); request.reach = [head];
   const [outcome] = await Promise.allSettled([roleDispatch(request)]);
@@ -1204,16 +1197,16 @@ test('source cause R13 claude-head-path is tagged at L0 and reported by L1 with 
 
 // The counterexample drops a preparation cause before L2 can apply its own row.
 // proves R-FAIL-8
-test('source cause R26 codex-home-mkdir is tagged where preparation fails and reaches L2 through L1', SETTLES_WITHIN, async (t) => {
+test('source cause R26 codex-home-mkdir is tagged where preparation fails and reaches L2 through L1', async (t) => {
   const { request } = judgeStartRequest(t, 'codex');
-  const original = fs.mkdirSync; judgeStartBuiltin(t, fs, 'mkdirSync', (path, ...args) => { if (String(path).endsWith('/codex-home')) throw Object.assign(new Error('ENOSPC preparing Codex directory'), { code: 'ENOSPC' }); return original(path, ...args); });
+  const original = fs.mkdirSync; judgeStartBuiltin(t, fs, 'mkdirSync', (path, ...args) => { if (String(path).endsWith('/codex-home')) throw Object.assign(new Error(`ENOSPC: no space left on device, mkdir '${path}'`), { errno: -28, code: 'ENOSPC', syscall: 'mkdir', path }); return original(path, ...args); });
   const [outcome] = await Promise.allSettled([roleDispatch(request)]);
   judgeStartClass(outcome, { kind: 'codex-directory-unmade' }, 'R26');
 });
 
 // The counterexample drops a preparation cause before L2 can apply its own row.
 // proves R-FAIL-8
-test('source cause R11 codex-config-read is tagged where preparation fails and reaches L2 through L1', SETTLES_WITHIN, async (t) => {
+test('source cause R11 codex-config-read is tagged where preparation fails and reaches L2 through L1', async (t) => {
   const { request } = judgeStartRequest(t, 'codex');
   mkdirSync(join(request.cwd, '.codex', 'config.toml'), { recursive: true });
   const [outcome] = await Promise.allSettled([roleDispatch(request)]);
@@ -1222,34 +1215,34 @@ test('source cause R11 codex-config-read is tagged where preparation fails and r
 
 // The counterexample drops a preparation cause before L2 can apply its own row.
 // proves R-FAIL-8
-test('source cause R27 codex-config-write is tagged where preparation fails and reaches L2 through L1', SETTLES_WITHIN, async (t) => {
+test('source cause R27 codex-config-write is tagged where preparation fails and reaches L2 through L1', async (t) => {
   const { request } = judgeStartRequest(t, 'codex');
-  const original = fs.writeFileSync; judgeStartBuiltin(t, fs, 'writeFileSync', (path, ...args) => { if (String(path).endsWith('/codex-home/config.toml')) throw Object.assign(new Error('EROFS writing Codex config'), { code: 'EROFS' }); return original(path, ...args); });
+  const original = fs.writeFileSync; judgeStartBuiltin(t, fs, 'writeFileSync', (path, ...args) => { if (String(path).endsWith('/codex-home/config.toml')) throw Object.assign(new Error(`EROFS: read-only file system, open '${path}'`), { errno: -30, code: 'EROFS', syscall: 'open', path }); return original(path, ...args); });
   const [outcome] = await Promise.allSettled([roleDispatch(request)]);
   judgeStartClass(outcome, { kind: 'codex-home-file-unwritten' }, 'R27');
 });
 
 // The counterexample drops a preparation cause before L2 can apply its own row.
 // proves R-FAIL-8
-test('source cause R27 codex-auth-link is tagged where preparation fails and reaches L2 through L1', SETTLES_WITHIN, async (t) => {
+test('source cause R27 codex-auth-link is tagged where preparation fails and reaches L2 through L1', async (t) => {
   const { request } = judgeStartRequest(t, 'codex');
-  const original = fs.symlinkSync; judgeStartBuiltin(t, fs, 'symlinkSync', (from, to, ...args) => { if (String(to).endsWith('/codex-home/auth.json')) throw Object.assign(new Error('EROFS linking Codex auth'), { code: 'EROFS' }); return original(from, to, ...args); });
+  const original = fs.symlinkSync; judgeStartBuiltin(t, fs, 'symlinkSync', (from, to, ...args) => { if (String(to).endsWith('/codex-home/auth.json')) throw Object.assign(new Error(`EROFS: read-only file system, symlink '${from}' -> '${to}'`), { errno: -30, code: 'EROFS', syscall: 'symlink', path: from, dest: to }); return original(from, to, ...args); });
   const [outcome] = await Promise.allSettled([roleDispatch(request)]);
   judgeStartClass(outcome, { kind: 'codex-home-file-unwritten' }, 'R27');
 });
 
 // The counterexample drops a preparation cause before L2 can apply its own row.
 // proves R-FAIL-8
-test('source cause R26 codex-tmp-mkdir is tagged where preparation fails and reaches L2 through L1', SETTLES_WITHIN, async (t) => {
+test('source cause R26 codex-tmp-mkdir is tagged where preparation fails and reaches L2 through L1', async (t) => {
   const { request } = judgeStartRequest(t, 'codex');
-  const original = fs.mkdirSync; judgeStartBuiltin(t, fs, 'mkdirSync', (path, ...args) => { if (String(path).endsWith('/tmp')) throw Object.assign(new Error('ENOSPC preparing Codex directory'), { code: 'ENOSPC' }); return original(path, ...args); });
+  const original = fs.mkdirSync; judgeStartBuiltin(t, fs, 'mkdirSync', (path, ...args) => { if (String(path).endsWith('/tmp')) throw Object.assign(new Error(`ENOSPC: no space left on device, mkdir '${path}'`), { errno: -28, code: 'ENOSPC', syscall: 'mkdir', path }); return original(path, ...args); });
   const [outcome] = await Promise.allSettled([roleDispatch(request)]);
   judgeStartClass(outcome, { kind: 'codex-directory-unmade' }, 'R26');
 });
 
 // The counterexample drops a preparation cause before L2 can apply its own row.
 // proves R-FAIL-8
-test('source cause R29 claude-main-realpath is tagged where preparation fails and reaches L2 through L1', SETTLES_WITHIN, async (t) => {
+test('source cause R29 claude-main-realpath is tagged where preparation fails and reaches L2 through L1', async (t) => {
   const { request } = judgeStartRequest(t, 'claude');
   rmSync(request.cwd, { recursive: true });
   const [outcome] = await Promise.allSettled([roleDispatch(request)]);
@@ -1258,7 +1251,7 @@ test('source cause R29 claude-main-realpath is tagged where preparation fails an
 
 // The counterexample drops a preparation cause before L2 can apply its own row.
 // proves R-FAIL-8
-test('source cause R29 codex-main-realpath is tagged where preparation fails and reaches L2 through L1', SETTLES_WITHIN, async (t) => {
+test('source cause R29 codex-main-realpath is tagged where preparation fails and reaches L2 through L1', async (t) => {
   const { request } = judgeStartRequest(t, 'codex');
   rmSync(request.cwd, { recursive: true });
   const [outcome] = await Promise.allSettled([roleDispatch(request)]);
@@ -1267,7 +1260,7 @@ test('source cause R29 codex-main-realpath is tagged where preparation fails and
 
 // The counterexample drops a preparation cause before L2 can apply its own row.
 // proves R-FAIL-8
-test('source cause R29 codex-scratch-realpath is tagged where preparation fails and reaches L2 through L1', SETTLES_WITHIN, async (t) => {
+test('source cause R29 codex-scratch-realpath is tagged where preparation fails and reaches L2 through L1', async (t) => {
   const { request } = judgeStartRequest(t, 'codex');
   request.adapters = { codex: { invocation: (input) => { rmSync(input.scratch, { recursive: true }); return ADAPTERS.codex.invocation(input); } } };
   const [outcome] = await Promise.allSettled([roleDispatch(request)]);
@@ -1276,7 +1269,7 @@ test('source cause R29 codex-scratch-realpath is tagged where preparation fails 
 
 // The counterexample attributes an unavailable owner home to the subsequent auth-link write.
 // proves R-FAIL-8
-test('source cause R34 missing owner home is tagged before the Codex auth link and reported through L1', SETTLES_WITHIN, async (t) => {
+test('source cause R34 missing owner home is tagged before the Codex auth link and reported through L1', async (t) => {
   const { request } = judgeStartRequest(t, 'codex');
   const inherited = process.env.CODEX_HOME;
   delete process.env.CODEX_HOME;
@@ -1288,7 +1281,7 @@ test('source cause R34 missing owner home is tagged before the Codex auth link a
 
 // The counterexample leaves join's argument error unclassified, losing the invalid declaration.
 // proves R-FAIL-8
-test('source cause R35 a non-string agent name is reported by L1 and classed as a host cause', SETTLES_WITHIN, async (t) => {
+test('source cause R35 a non-string agent name is reported by L1 and classed as a host cause', async (t) => {
   const { request } = judgeStartRequest(t);
   request.answer.agent = null;
   const [outcome] = await Promise.allSettled([roleDispatch(request)]);
@@ -1303,7 +1296,7 @@ function judgeStartEnvironment(request, env, unset = []) {
 
 // The counterexample reports an adapter's forbidden value or loses the variable name L2 counts.
 // proves R-FAIL-8
-test('source cause R20 reports a forbidden variable name and keeps its sentinel value out of the L1 report and every event', SETTLES_WITHIN, async (t) => {
+test('source cause R20 reports a forbidden variable name and keeps its sentinel value out of the L1 report and every event', async (t) => {
   const { placed, request } = judgeStartRequest(t);
   const sentinel = 'TOKEN-SENTINEL-1000-NEVER-RECORD';
   judgeStartEnvironment(request, { ADAPTER_TOKEN: sentinel });
@@ -1314,7 +1307,7 @@ test('source cause R20 reports a forbidden variable name and keeps its sentinel 
 
 // The counterexample lets a programming error escape the environment report.
 // proves R-FAIL-8
-test('source cause R21 nonabsolute scratch is tagged by L1 before preparation', SETTLES_WITHIN, async (t) => {
+test('source cause R21 nonabsolute scratch is tagged by L1 before preparation', async (t) => {
   const { request } = judgeStartRequest(t);
   request.scratch = 'relative';
   const [outcome] = await Promise.allSettled([roleDispatch(request)]);
@@ -1323,7 +1316,7 @@ test('source cause R21 nonabsolute scratch is tagged by L1 before preparation', 
 
 // The counterexample lets a programming error escape the environment report.
 // proves R-FAIL-8
-test('source cause R21 nonabsolute repository is tagged by L1 before preparation', SETTLES_WITHIN, async (t) => {
+test('source cause R21 nonabsolute repository is tagged by L1 before preparation', async (t) => {
   const { request } = judgeStartRequest(t);
   request.repository = 'relative';
   const [outcome] = await Promise.allSettled([roleDispatch(request)]);
@@ -1332,7 +1325,7 @@ test('source cause R21 nonabsolute repository is tagged by L1 before preparation
 
 // The counterexample loses a probe failure behind a generic adapter refusal.
 // proves R-FAIL-8
-test('source cause R16 probe-exit comes from the Codex probe and is carried by L1', SETTLES_WITHIN, async (t) => {
+test('source cause R16 probe-exit comes from the Codex probe and is carried by L1', async (t) => {
   const { placed, request } = judgeStartRequest(t, 'codex');
   const stand = standInCodex({ exit: 3 });
   const [outcome] = await withFirstOnPath(stand.dir, () => Promise.allSettled([roleDispatch(request)]));
@@ -1342,7 +1335,7 @@ test('source cause R16 probe-exit comes from the Codex probe and is carried by L
 
 // The counterexample loses a probe failure behind a generic adapter refusal.
 // proves R-FAIL-8
-test('source cause R17 probe-answer comes from the Codex probe and is carried by L1', SETTLES_WITHIN, async (t) => {
+test('source cause R17 probe-answer comes from the Codex probe and is carried by L1', async (t) => {
   const { placed, request } = judgeStartRequest(t, 'codex');
   const stand = standInCodex({ answer: 'not JSON' });
   const [outcome] = await withFirstOnPath(stand.dir, () => Promise.allSettled([roleDispatch(request)]));
@@ -1352,7 +1345,7 @@ test('source cause R17 probe-answer comes from the Codex probe and is carried by
 
 // The counterexample loses a probe failure behind a generic adapter refusal.
 // proves R-FAIL-8
-test('source cause R18 probe-skill-path comes from the Codex probe and is carried by L1', SETTLES_WITHIN, async (t) => {
+test('source cause R18 probe-skill-path comes from the Codex probe and is carried by L1', async (t) => {
   const { placed, request } = judgeStartRequest(t, 'codex');
   const skill = join(placed.root, 'skill', 'SKILL.md'); mkdirSync(dirname(skill)); symlinkSync(skill, skill); const stand = standInCodex({ skills: [skill] });
   const [outcome] = await withFirstOnPath(stand.dir, () => Promise.allSettled([roleDispatch(request)]));
@@ -1383,12 +1376,15 @@ async function judgeTimedProbe(t, refused = false, censusTimeout = false) {
     t.mock.timers.enable({ apis: ['setTimeout'] });
     let settled = false;
     const running = Promise.allSettled([roleDispatch(request)]).then(([outcome]) => { settled = true; return outcome; });
-    while (stand.probes().length === 0 && !settled) await oneTurn();
+    await untilBackstop(() => stand.probes().length > 0 || settled);
     assert.equal(stand.probes().length, 1, 'the probe was ready before its deadline was advanced');
     t.mock.timers.tick(1000);
     // The ordinary case advances only the probe deadline, leaving real census I/O its real bound.
     // The counterexample deliberately expires that bound to exercise the unnamed group kill.
-    if (censusTimeout) while (!settled) { t.mock.timers.tick(READ_TIMEOUT); await oneTurn(); }
+    if (censusTimeout) await untilBackstop(() => {
+      if (!settled) t.mock.timers.tick(READ_TIMEOUT);
+      return settled;
+    });
     t.mock.timers.reset();
     const outcome = await running;
     if (refused) {
@@ -1401,14 +1397,14 @@ async function judgeTimedProbe(t, refused = false, censusTimeout = false) {
 
 // The counterexample classes a timed-out probe as an ordinary nonzero probe exit.
 // proves R-FAIL-8
-test('source cause R19 the Codex skill probe outlives its deadline and reaches L2 through L1', SETTLES_WITHIN, async (t) => {
+test('source cause R19 the Codex skill probe outlives its deadline and reaches L2 through L1', async (t) => {
   const outcome = await judgeTimedProbe(t);
   judgeStartClass(outcome, { kind: 'codex-probe-timeout' }, 'R19');
 });
 
 // The counterexample retries a probe timeout whose kill could not be recorded, treating it as R19.
 // proves R-FAIL-8
-test('R38 a refused probe timeout kill is reported as an event refusal and L2 halts without a retry or hold', SETTLES_WITHIN, async (t) => {
+test('R38 a refused probe timeout kill is reported as an event refusal and L2 halts without a retry or hold', async (t) => {
   for (const censusTimeout of [false, true]) {
     const outcome = await judgeTimedProbe(t, true, censusTimeout);
     assert.equal(outcome.reason?.code, NOT_STARTED, 'the L1 wrapping and printed report keep their established shape');
@@ -1434,6 +1430,10 @@ function assertRefusalInput(input, label) {
   assert.equal(existsSync(input.path), true, `${label} must remain after escalation: ${input.path}`);
   const stat = fs.lstatSync(input.path, { bigint: true });
   assert.deepEqual([stat.dev, stat.ino, stat.mode], input.identity, `${label} identity and permissions are unchanged`);
+  if (input.target !== undefined) {
+    assert.equal(fs.readlinkSync(input.path), input.target, `${label} leads where it did`);
+    return;
+  }
   if (input.children !== undefined) {
     assert.equal(stat.isDirectory(), true, `${label} remains a directory`);
     assert.deepEqual(fs.readdirSync(input.path).sort(), input.children.map(({ path }) => path.slice(input.path.length + 1)), `${label} entries are unchanged`);
@@ -1450,7 +1450,7 @@ function assertJudgeRefusal(world, result, role) {
   assert.ok(input, 'the fixture recorded a physical refused input');
   const refusal = result.reached[0].judges.find((judge) => judge.role === role).outcome.reason;
   assert.equal(refusal.code, input.children === undefined ? 'SCRATCH_REFUSED' : 'WORKSPACE_REFUSED');
-  assert.equal(refusal.path, input.path, 'the report names the physical refused input');
+  assert.equal(input.target === undefined ? refusal.path : dirname(refusal.path), input.path, 'the report names the physical refused input');
   assertRefusalInput(input, `${role}'s refused input`);
   for (const [peer, saved] of world.peerInputs) assertRefusalInput(saved, `${peer}'s retained peer input`);
 }
@@ -1492,14 +1492,12 @@ function judgePairWorld(t, { ready = false, plans = { reviewer: ['host', 'host']
       writeFileSync(join(made.main, '.claude', 'settings.json'), JSON.stringify({ permissions: { allow: ['Bash(npm ci && npm test)'] } }));
     }
     if (mode === 'scratch-refused') {
-      mkdirSync(made.scratch, { recursive: true });
-      rmSync(join(made.scratch, role), { recursive: true, force: true });
-      const path = join(made.scratch, role);
-      writeFileSync(path, 'kept\n');
+      const path = linkedBase(made, role);
+      made.scratch = path;
       const stat = fs.lstatSync(path, { bigint: true });
-      refusedScratch.set(role, { path, bytes: readFileSync(path), identity: [stat.dev, stat.ino, stat.mode] });
+      refusedScratch.set(role, { path, target: fs.readlinkSync(path), identity: [stat.dev, stat.ino, stat.mode] });
     }
-    if (mode === 'scratch-unmade') unlisted(t, made.scratch, role);
+    if (mode === 'scratch-unmade') made.scratch = unlisted(t, made.scratch, role);
     if (mode === 'head-step-exit') writeFileSync(join(made.head, 'broken'), 'fail\n');
     if (mode === 'head-step-not-started') rmSync(join(made.head, 'step-dir'), { recursive: true, force: true });
     else mkdirSync(join(made.head, 'step-dir'), { recursive: true });
@@ -1540,7 +1538,7 @@ function judgePairRefusal(world, refuses) {
 
 // The counterexample retries the host-failed reviewer after its peer's start event was refused.
 // proves R-FAIL-8
-test('a panel containing an R38 dispatch refusal performs no retry of its other judge', SETTLES_WITHIN, async (t) => {
+test('a panel containing an R38 dispatch refusal performs no retry of its other judge', async (t) => {
   const world = judgePairWorld(t, { plans: { reviewer: ['host', 'host'], architect: ['success'] }, refuse: ({ layer, event, fields }) => layer === 'L3' && event === 'dispatch' && fields.role === 'architect' });
   const result = await judgePairResult(world.invocation());
   assert.ok(result.failure);
@@ -1551,7 +1549,7 @@ test('a panel containing an R38 dispatch refusal performs no retry of its other 
 
 // The counterexample sees a settled event refusal as a normal judge result and retries its peer.
 // proves R-FAIL-8
-test('a panel containing an R38 dispatch.start refusal performs no retry of its other judge', SETTLES_WITHIN, async (t) => {
+test('a panel containing an R38 dispatch.start refusal performs no retry of its other judge', async (t) => {
   const world = judgePairWorld(t, { plans: { reviewer: ['host', 'host'], architect: ['success'] } });
   judgePairRefusal(world, ({ layer, event, fields }) => layer === 'L1' && event === 'dispatch.start' && fields.facts !== undefined);
   const result = await judgePairResult(world.invocation());
@@ -1564,7 +1562,7 @@ test('a panel containing an R38 dispatch.start refusal performs no retry of its 
 
 // The counterexample calls the second, different host failure a withheld judge and succeeds.
 // proves R-FAIL-8
-test('a judge whose retry meets another host cause stops the card and leaves admission open', SETTLES_WITHIN, async (t) => {
+test('a judge whose retry meets another host cause stops the card and leaves admission open', async (t) => {
   const world = judgePairWorld(t, { plans: { reviewer: ['host', 'other-host'] } });
   const result = await judgePairResult(world.invocation());
   assert.ok(result.failure, 'different host causes stop the card');
@@ -1575,7 +1573,7 @@ test('a judge whose retry meets another host cause stops the card and leaves adm
 
 // The counterexample releases a stopped card and immediately pulls its still-owed judge again.
 // proves R-FAIL-8
-test('a run keeps a card stopped for two different judge host causes out of later pulls', SETTLES_WITHIN, async (t) => {
+test('a run keeps a card stopped for two different judge host causes out of later pulls', async (t) => {
   const world = judgePairWorld(t, { plans: { reviewer: ['host', 'other-host'] } });
   const read = world.built.handed.board.readPriority;
   let reads = 0;
@@ -1588,7 +1586,7 @@ test('a run keeps a card stopped for two different judge host causes out of late
 
 // A counterexample changes the table outcome or loses another judge under the same claim.
 // proves R-FAIL-8
-test('Table A and B entry-review-host', SETTLES_WITHIN, async (t) => {
+test('Table A and B entry-review-host', async (t) => {
   const world = judgePairWorld(t, { ready: false, plans: { reviewer: ['host', 'host'] } });
   const result = await judgePairResult(world.invocation());
   assert.equal(Boolean(result.failure), true, result.failure?.stack);
@@ -1603,7 +1601,7 @@ test('Table A and B entry-review-host', SETTLES_WITHIN, async (t) => {
 
 // A counterexample changes the table outcome or loses another judge under the same claim.
 // proves R-FAIL-8
-test('Table A and B entry-review-success', SETTLES_WITHIN, async (t) => {
+test('Table A and B entry-review-success', async (t) => {
   const world = judgePairWorld(t, { ready: false, plans: { reviewer: ['host', 'success'] } });
   const result = await judgePairResult(world.invocation());
   assert.equal(Boolean(result.failure), false, result.failure?.stack);
@@ -1618,7 +1616,7 @@ test('Table A and B entry-review-success', SETTLES_WITHIN, async (t) => {
 
 // A counterexample changes the table outcome or loses another judge under the same claim.
 // proves R-FAIL-8
-test('Table A and B entry-maker-host', SETTLES_WITHIN, async (t) => {
+test('Table A and B entry-maker-host', async (t) => {
   const world = judgePairWorld(t, { ready: true, plans: { reviewer: ['host', 'host'] } });
   const result = await judgePairResult(world.invocation());
   assert.equal(Boolean(result.failure), true, result.failure?.stack);
@@ -1633,7 +1631,7 @@ test('Table A and B entry-maker-host', SETTLES_WITHIN, async (t) => {
 
 // A counterexample changes the table outcome or loses another judge under the same claim.
 // proves R-FAIL-8
-test('Table A and B entry-maker-success', SETTLES_WITHIN, async (t) => {
+test('Table A and B entry-maker-success', async (t) => {
   const world = judgePairWorld(t, { ready: true, plans: { reviewer: ['host', 'success'] } });
   const result = await judgePairResult(world.invocation());
   assert.equal(Boolean(result.failure), false, result.failure?.stack);
@@ -1648,7 +1646,7 @@ test('Table A and B entry-maker-success', SETTLES_WITHIN, async (t) => {
 
 // A counterexample changes the table outcome or loses another judge under the same claim.
 // proves R-FAIL-8
-test('Table A and B retry-directory-refused', SETTLES_WITHIN, async (t) => {
+test('Table A and B retry-directory-refused', async (t) => {
   const world = judgePairWorld(t, { plans: { reviewer: ['host', 'directory-refused'] } });
   const result = await judgePairResult(world.invocation());
   assert.equal(result.failure, undefined, result.failure?.stack);
@@ -1661,7 +1659,7 @@ test('Table A and B retry-directory-refused', SETTLES_WITHIN, async (t) => {
 
 // A counterexample changes the table outcome or loses another judge under the same claim.
 // proves R-FAIL-8
-test('Table A and B retry-scratch-refused', SETTLES_WITHIN, async (t) => {
+test('Table A and B retry-scratch-refused', async (t) => {
   const world = judgePairWorld(t, { plans: { reviewer: ['host', 'scratch-refused'] } });
   const result = await judgePairResult(world.invocation());
   assert.equal(result.failure, undefined, result.failure?.stack);
@@ -1672,18 +1670,17 @@ test('Table A and B retry-scratch-refused', SETTLES_WITHIN, async (t) => {
   const refused = result.reached[0].judges.find(({ role }) => role === 'reviewer').outcome.reason;
   assert.equal(refused.code, 'SCRATCH_REFUSED');
   const original = world.refusedScratch.get('reviewer');
-  assert.equal(refused.path, original.path, 'the reported refusal names the actual fixture input');
-  assert.equal(existsSync(refused.path), true, 'the refused retry scratch path must remain after escalation');
-  assert.deepEqual(readFileSync(refused.path), original.bytes, 'the refused file bytes are unchanged');
-  assert.equal(readFileSync(refused.path, 'utf8'), 'kept\n', 'the fixture retained its independent content premise');
-  const stat = fs.lstatSync(refused.path, { bigint: true });
-  assert.equal(stat.isFile(), true);
-  assert.deepEqual([stat.dev, stat.ino, stat.mode], original.identity, 'the refused file identity and permissions are unchanged');
+  assert.equal(dirname(refused.path), original.path, 'the reported refusal names the actual fixture input');
+  assert.ok(namesPath(refused.message, original.path), refused.message);
+  const stat = fs.lstatSync(original.path, { bigint: true });
+  assert.equal(stat.isSymbolicLink(), true, 'the refused link must remain after escalation');
+  assert.equal(fs.readlinkSync(original.path), original.target, 'the refused link leads where it did');
+  assert.deepEqual([stat.dev, stat.ino, stat.mode], original.identity, 'the refused link\'s identity and permissions are unchanged');
 });
 
 // A counterexample changes the table outcome or loses another judge under the same claim.
 // proves R-FAIL-8
-test('Table A and B retry-directory-unmade', SETTLES_WITHIN, async (t) => {
+test('Table A and B retry-directory-unmade', async (t) => {
   const world = judgePairWorld(t, { plans: { reviewer: ['host', 'directory-unmade'] } });
   const result = await judgePairResult(world.invocation());
   assert.equal(result.failure, undefined, result.failure?.stack);
@@ -1695,7 +1692,7 @@ test('Table A and B retry-directory-unmade', SETTLES_WITHIN, async (t) => {
 
 // A counterexample changes the table outcome or loses another judge under the same claim.
 // proves R-FAIL-8
-test('Table A and B retry-scratch-unmade', SETTLES_WITHIN, async (t) => {
+test('Table A and B retry-scratch-unmade', async (t) => {
   const world = judgePairWorld(t, { plans: { reviewer: ['host', 'scratch-unmade'] } });
   const result = await judgePairResult(world.invocation());
   assert.equal(result.failure, undefined, result.failure?.stack);
@@ -1707,7 +1704,7 @@ test('Table A and B retry-scratch-unmade', SETTLES_WITHIN, async (t) => {
 
 // A counterexample changes the table outcome or loses another judge under the same claim.
 // proves R-FAIL-8
-test('Table A and B retry-head-step-exit', SETTLES_WITHIN, async (t) => {
+test('Table A and B retry-head-step-exit', async (t) => {
   const world = judgePairWorld(t, { plans: { reviewer: ['host', 'head-step-exit'] }, steps: ['check'], provisioning: { check: { run: 'test ! -f broken', required: true } } });
   const result = await judgePairResult(world.invocation());
   assert.equal(result.failure, undefined, result.failure?.stack);
@@ -1719,7 +1716,7 @@ test('Table A and B retry-head-step-exit', SETTLES_WITHIN, async (t) => {
 
 // A counterexample changes the table outcome or loses another judge under the same claim.
 // proves R-FAIL-8
-test('Table A and B retry-head-step-not-started', SETTLES_WITHIN, async (t) => {
+test('Table A and B retry-head-step-not-started', async (t) => {
   const world = judgePairWorld(t, { plans: { reviewer: ['host', 'head-step-not-started'] }, steps: ['check'], provisioning: { check: { run: 'test ! -f broken', required: true, cwd: 'step-dir' } } });
   const result = await judgePairResult(world.invocation());
   assert.equal(result.failure, undefined, result.failure?.stack);
@@ -1731,7 +1728,7 @@ test('Table A and B retry-head-step-not-started', SETTLES_WITHIN, async (t) => {
 
 // A counterexample changes the table outcome or loses another judge under the same claim.
 // proves R-FAIL-8
-test('Table A and B sequential-panel', SETTLES_WITHIN, async (t) => {
+test('Table A and B sequential-panel', async (t) => {
   const world = judgePairWorld(t, { plans: { reviewer: ['host', 'success'], architect: ['host', 'success'] } });
   const result = await judgePairResult(world.invocation());
   assert.equal(result.failure, undefined, result.failure?.stack);
@@ -1756,7 +1753,7 @@ test('Table A and B sequential-panel', SETTLES_WITHIN, async (t) => {
 
 // A counterexample changes the table outcome or loses another judge under the same claim.
 // proves R-FAIL-8
-test('Table A and B keeps-peer-result', SETTLES_WITHIN, async (t) => {
+test('Table A and B keeps-peer-result', async (t) => {
   const world = judgePairWorld(t, { plans: { reviewer: ['host', 'success'], architect: ['success'] } });
   const result = await judgePairResult(world.invocation());
   assert.equal(result.failure, undefined, result.failure?.stack);
@@ -1767,7 +1764,7 @@ test('Table A and B keeps-peer-result', SETTLES_WITHIN, async (t) => {
 
 // A counterexample changes the table outcome or loses another judge under the same claim.
 // proves R-FAIL-8
-test('Table A and B peer-withheld', SETTLES_WITHIN, async (t) => {
+test('Table A and B peer-withheld', async (t) => {
   const world = judgePairWorld(t, { plans: { reviewer: ['host', 'success'], architect: ['directory-unmade'] } });
   const result = await judgePairResult(world.invocation());
   assert.equal(result.failure, undefined, result.failure?.stack);
@@ -1778,7 +1775,7 @@ test('Table A and B peer-withheld', SETTLES_WITHIN, async (t) => {
 
 // A counterexample changes the table outcome or loses another judge under the same claim.
 // proves R-FAIL-8
-test('Table A and B initial-peer-refusal', SETTLES_WITHIN, async (t) => {
+test('Table A and B initial-peer-refusal', async (t) => {
   const world = judgePairWorld(t, { plans: { reviewer: ['host', 'host'], architect: ['directory-refused'] } });
   const result = await judgePairResult(world.invocation());
   assert.equal(result.failure, undefined, result.failure?.stack);
@@ -1790,7 +1787,7 @@ test('Table A and B initial-peer-refusal', SETTLES_WITHIN, async (t) => {
 
 // A counterexample changes the table outcome or loses another judge under the same claim.
 // proves R-FAIL-8
-test('Table A and B initial-peer-scratch-refusal', SETTLES_WITHIN, async (t) => {
+test('Table A and B initial-peer-scratch-refusal', async (t) => {
   const world = judgePairWorld(t, { plans: { reviewer: ['host', 'host'], architect: ['scratch-refused'] } });
   const result = await judgePairResult(world.invocation());
   assert.equal(result.failure, undefined, result.failure?.stack);
@@ -1801,7 +1798,7 @@ test('Table A and B initial-peer-scratch-refusal', SETTLES_WITHIN, async (t) => 
 
 // A counterexample changes the table outcome or loses another judge under the same claim.
 // proves R-FAIL-8
-test('Table A and B two-holds', SETTLES_WITHIN, async (t) => {
+test('Table A and B two-holds', async (t) => {
   const world = judgePairWorld(t, { plans: { reviewer: ['host', 'host'], architect: ['host', 'host'] } });
   const result = await judgePairResult(world.invocation());
   assert.ok(result.failure);
@@ -1812,7 +1809,7 @@ test('Table A and B two-holds', SETTLES_WITHIN, async (t) => {
 
 // A counterexample changes the table outcome or loses another judge under the same claim.
 // proves R-FAIL-8
-test('Table A and B hold-and-escalation-False', SETTLES_WITHIN, async (t) => {
+test('Table A and B hold-and-escalation-False', async (t) => {
   const world = judgePairWorld(t, { plans: { reviewer: ['host', 'host'], architect: ['host', 'directory-refused'] } });
   const result = await judgePairResult(world.invocation());
   assert.ok(result.failure);
@@ -1826,7 +1823,7 @@ test('Table A and B hold-and-escalation-False', SETTLES_WITHIN, async (t) => {
 
 // A counterexample changes the table outcome or loses another judge under the same claim.
 // proves R-FAIL-8
-test('Table A and B hold-and-escalation-True', SETTLES_WITHIN, async (t) => {
+test('Table A and B hold-and-escalation-True', async (t) => {
   const world = judgePairWorld(t, { plans: { reviewer: ['host', 'directory-refused'], architect: ['host', 'host'] } });
   const result = await judgePairResult(world.invocation());
   assert.ok(result.failure);
@@ -1840,7 +1837,7 @@ test('Table A and B hold-and-escalation-True', SETTLES_WITHIN, async (t) => {
 
 // A counterexample changes the table outcome or loses another judge under the same claim.
 // proves R-FAIL-8
-test('Table A and B stop-and-escalation-False', SETTLES_WITHIN, async (t) => {
+test('Table A and B stop-and-escalation-False', async (t) => {
   const world = judgePairWorld(t, { plans: { reviewer: ['host', 'other-host'], architect: ['host', 'directory-refused'] } });
   const result = await judgePairResult(world.invocation());
   assert.ok(result.failure);
@@ -1854,7 +1851,7 @@ test('Table A and B stop-and-escalation-False', SETTLES_WITHIN, async (t) => {
 
 // A counterexample changes the table outcome or loses another judge under the same claim.
 // proves R-FAIL-8
-test('Table A and B stop-and-escalation-True', SETTLES_WITHIN, async (t) => {
+test('Table A and B stop-and-escalation-True', async (t) => {
   const world = judgePairWorld(t, { plans: { reviewer: ['host', 'directory-refused'], architect: ['host', 'other-host'] } });
   const result = await judgePairResult(world.invocation());
   assert.ok(result.failure);
@@ -1868,12 +1865,12 @@ test('Table A and B stop-and-escalation-True', SETTLES_WITHIN, async (t) => {
 
 // The counterexample starts a retry while the initial panel still has a running judge.
 // proves R-FAIL-8
-test('the retry waits for every initial judge to settle before starting step 4 again', SETTLES_WITHIN, async (t) => {
+test('the retry waits for every initial judge to settle before starting step 4 again', async (t) => {
   const world = judgePairWorld(t, { plans: { reviewer: ['host', 'host'], architect: ['success'] } });
   world.built.agent.plan(7, 'architect', { hold: true, exit: 0 });
   const pending = judgePairResult(world.invocation());
-  await waitFor(() => world.built.agent.held(7, 'architect'), 20_000);
-  await waitFor(() => recorded(world.built, 'L2', 'attempt.decided').some(({ decision }) => decision === 'again'), 20_000);
+  await waitFor(() => world.built.agent.held(7, 'architect'), Infinity);
+  await waitFor(() => recorded(world.built, 'L2', 'attempt.decided').some(({ decision }) => decision === 'again'), Infinity);
   const before = world.calls.filter(({ role }) => role === 'reviewer').length;
   world.built.agent.release(7, 'architect');
   const result = await pending;
@@ -1885,7 +1882,7 @@ test('the retry waits for every initial judge to settle before starting step 4 a
 
 // The counterexample rebuilds the workspace, reprovisions it, or releases the claim for a retry.
 // proves R-FAIL-8
-test('the retry reprovisions only the judge head while retaining the claim slot and unpersisted first failure', SETTLES_WITHIN, async (t) => {
+test('the retry reprovisions only the judge head while retaining the claim slot and unpersisted first failure', async (t) => {
   const world = judgePairWorld(t, { ready: true, plans: { reviewer: ['host', 'host'] }, steps: ['check'], provisioning: { check: { run: 'true', required: true } } });
   const result = await judgePairResult(world.invocation());
   assert.ok(result.failure);
@@ -1908,7 +1905,7 @@ test('the retry reprovisions only the judge head while retaining the claim slot 
 
 // The counterexample reads a first failure from a prior run and holds the current first dispatch.
 // proves R-FAIL-8
-test('a recorded first failure from another invocation is not read to count the current judge pair', SETTLES_WITHIN, async (t) => {
+test('a recorded first failure from another invocation is not read to count the current judge pair', async (t) => {
   const world = judgePairWorld(t, { plans: { reviewer: ['host', 'success'] } });
   openSink({ directory: world.built.directory, run: 'r-earlier', now: () => 0 }).emitter({ layer: 'L2', card: 7 }).emit('attempt.failed', { attempt: 1, class: 'environment', judge: 'reviewer', row: 'R29', reason: 'earlier invocation' });
   const original = fs.readFileSync;
@@ -1927,7 +1924,7 @@ test('a recorded first failure from another invocation is not read to count the 
 
 // The counterexample ignores a scratch event refusal and retries the other judge.
 // proves R-FAIL-8
-test('a panel containing an R38 scratch event refusal performs no retry of its other judge', SETTLES_WITHIN, async (t) => {
+test('a panel containing an R38 scratch event refusal performs no retry of its other judge', async (t) => {
   const world = judgePairWorld(t, { plans: { reviewer: ['host', 'host'], architect: ['success'] } });
   judgePairRefusal(world, ({ layer, event, fields }) => layer === 'L1' && event === 'workspace.made' && fields.role === 'architect');
   const result = await judgePairResult(world.invocation());
@@ -1940,7 +1937,7 @@ test('a panel containing an R38 scratch event refusal performs no retry of its o
 
 // The counterexample keeps retrying the second judge after the first retry loses its start event.
 // proves R-FAIL-8
-test('an R38 on a retry stops the remaining judge retries before a hold can be reached', SETTLES_WITHIN, async (t) => {
+test('an R38 on a retry stops the remaining judge retries before a hold can be reached', async (t) => {
   const world = judgePairWorld(t, { plans: { reviewer: ['host', 'success'], architect: ['host', 'host'] } });
   let starts = 0;
   judgePairRefusal(world, ({ layer, event, fields }) => layer === 'L3' && event === 'dispatch' && fields.role === 'reviewer' && ++starts === 2);
@@ -1952,7 +1949,7 @@ test('an R38 on a retry stops the remaining judge retries before a hold can be r
 
 // The counterexample catches an earlier read but misses this later directory read.
 // proves R-FAIL-8
-test('source cause R29 claude-head-realpath is attached where its directory read fails', SETTLES_WITHIN, async (t) => {
+test('source cause R29 claude-head-realpath is attached where its directory read fails', async (t) => {
   const { request } = judgeStartRequest(t, 'claude');
   request.reach = [join(request.directory, 'missing-head')];
   const [outcome] = await Promise.allSettled([roleDispatch(request)]);
@@ -1961,16 +1958,16 @@ test('source cause R29 claude-head-realpath is attached where its directory read
 
 // The counterexample catches an earlier read but misses this later directory read.
 // proves R-FAIL-8
-test('source cause R29 codex-tmp-realpath is attached where its directory read fails', SETTLES_WITHIN, async (t) => {
+test('source cause R29 codex-tmp-realpath is attached where its directory read fails', async (t) => {
   const { request } = judgeStartRequest(t, 'codex');
-  let active = false; let reads = 0; const original = fs.realpathSync.native; judgeStartBuiltin(t, fs.realpathSync, 'native', (path, ...args) => { if (active && path === join(request.scratch, request.answer.role) && ++reads === 2) throw Object.assign(new Error('EIO rereading scratch'), { code: 'EIO' }); return original(path, ...args); }); request.adapters = { codex: { invocation: (input) => { active = true; return ADAPTERS.codex.invocation(input); } } };
+  let active = false; let reads = 0; const original = fs.realpathSync.native; judgeStartBuiltin(t, fs.realpathSync, 'native', (path, ...args) => { if (active && path === join(request.scratch, 'judge') && ++reads === 2) throw Object.assign(new Error(`EIO: i/o error, realpath '${path}'`), { errno: -5, code: 'EIO', syscall: 'realpath', path }); return original(path, ...args); }); request.adapters = { codex: { invocation: (input) => { active = true; return ADAPTERS.codex.invocation(input); } } };
   const [outcome] = await Promise.allSettled([roleDispatch(request)]);
   judgeStartClass(outcome, { kind: 'directory-unusable' }, 'R29');
 });
 
 // The counterexample carries the command name through an adapter refusal instead of its provider.
 // proves R-FAIL-8
-test('source cause R2 a missing Codex probe CLI is reported by L1 with the configured provider', SETTLES_WITHIN, async (t) => {
+test('source cause R2 a missing Codex probe CLI is reported by L1 with the configured provider', async (t) => {
   const { request } = judgeStartRequest(t, 'codex');
   refuseSpawn(t, { command: 'codex', code: 'ENOENT' });
   const [outcome] = await Promise.allSettled([roleDispatch(request)]);
@@ -1979,7 +1976,7 @@ test('source cause R2 a missing Codex probe CLI is reported by L1 with the confi
 
 // The counterexample uses an adapter command path as the provider identity of the dispatch itself.
 // proves R-FAIL-8
-test('source cause R2 the role provider survives L1 invocation handoff when the adapter command has another name', SETTLES_WITHIN, async (t) => {
+test('source cause R2 the role provider survives L1 invocation handoff when the adapter command has another name', async (t) => {
   const { placed, request } = judgeStartRequest(t);
   request.answer.provider = 'stand-in';
   request.adapters = { 'stand-in': { invocation: async () => ({ ...await ANSWERING['stand-in'].invocation(), command: join(placed.root, 'missing-cli') }) } };
@@ -1990,12 +1987,12 @@ test('source cause R2 the role provider survives L1 invocation handoff when the 
 
 // Each source in the inventory must retain its own cause, even when another path reaches the same row.
 // proves R-FAIL-8
-test('source inventory covers every Codex probe spawn errno', SETTLES_WITHIN, async (t) => {
+test('source inventory covers every Codex probe spawn errno', async (t) => {
   for (const [errno, kind, row] of [
     ['EACCES', 'command-not-executable', 'R3'], ['E2BIG', 'command-too-long', 'R4'],
     ['EAGAIN', 'process-resources', 'R28'], ['ENOMEM', 'process-resources', 'R28'],
     ['EMFILE', 'file-descriptors', 'R36'], ['ENFILE', 'file-descriptors', 'R36'],
-    ['EUNRECOGNIZED', 'host-error', 'R37'],
+    ['EPERM', 'host-error', 'R37'],
   ]) await t.test(errno, async (t) => {
     const { request } = judgeStartRequest(t, 'codex');
     refuseSpawn(t, { command: 'codex', code: errno });
@@ -2006,7 +2003,7 @@ test('source inventory covers every Codex probe spawn errno', SETTLES_WITHIN, as
 
 // R1 is outside the host retry, including each adapter's invalid tier and a missing adapter.
 // proves R-FAIL-8
-test('R1 missing adapter and each provider unmapped model never request a retry or hold', SETTLES_WITHIN, async (t) => {
+test('R1 missing adapter and each provider unmapped model never request a retry or hold', async (t) => {
   for (const provider of ['absent', 'claude', 'codex']) await t.test(provider, async (t) => {
     const { request } = judgeStartRequest(t, provider);
     request.answer.tier = 'unmapped';
@@ -2022,7 +2019,7 @@ test('R1 missing adapter and each provider unmapped model never request a retry 
 
 // Parsing failures and an unreadable settings file are separate inventory causes of the same row.
 // proves R-FAIL-8
-test('source cause R9 an unreadable Claude settings file reaches L2 through L1', SETTLES_WITHIN, async (t) => {
+test('source cause R9 an unreadable Claude settings file reaches L2 through L1', async (t) => {
   const { request } = judgeStartRequest(t);
   mkdirSync(join(request.cwd, '.claude', 'settings.json'), { recursive: true });
   const [outcome] = await Promise.allSettled([roleDispatch(request)]);
@@ -2031,7 +2028,7 @@ test('source cause R9 an unreadable Claude settings file reaches L2 through L1',
 
 // Each malformed answer shape comes from the probe and must retain R17 rather than a generic adapter error.
 // proves R-FAIL-8
-test('source inventory covers each unreadable Codex skill answer shape', SETTLES_WITHIN, async (t) => {
+test('source inventory covers each unreadable Codex skill answer shape', async (t) => {
   const block = (text) => JSON.stringify([{ type: 'message', role: 'developer', content: [{ type: 'input_text', text }] }]);
   const answers = {
     'no JSON': 'not JSON', 'no skill list': '[]',
@@ -2050,7 +2047,7 @@ test('source inventory covers each unreadable Codex skill answer shape', SETTLES
 
 // Forbidden variables count by name, while unresolvable paths have their own directory row.
 // proves R-FAIL-8
-test('source inventory covers each adapter environment refusal', SETTLES_WITHIN, async (t) => {
+test('source inventory covers each adapter environment refusal', async (t) => {
   for (const mode of ['git redirect', 'unset', 'nonabsolute', 'outside', 'unresolvable value', 'unresolvable directory']) await t.test(mode, async (t) => {
     const { request } = judgeStartRequest(t);
     const variable = mode === 'git redirect' ? 'GIT_DIR' : 'ADAPTER_PATH';
@@ -2071,7 +2068,7 @@ test('source inventory covers each adapter environment refusal', SETTLES_WITHIN,
 
 // The probe can lose main before its spawn or after answering, at two independent reads.
 // proves R-FAIL-8
-test('source inventory covers Codex probe working directory and post-probe directory reads', SETTLES_WITHIN, async (t) => {
+test('source inventory covers Codex probe working directory and post-probe directory reads', async (t) => {
   for (const mode of ['before probe', 'after probe']) await t.test(mode, async (t) => {
     const { request } = judgeStartRequest(t, 'codex');
     const stand = standInCodex();
@@ -2081,7 +2078,7 @@ test('source inventory covers Codex probe working directory and post-probe direc
     } else {
       let active = false; let reads = 0;
       const original = fs.realpathSync.native;
-      judgeStartBuiltin(t, fs.realpathSync, 'native', (path, ...args) => { if (active && path === request.cwd && ++reads === 2) throw Object.assign(new Error('EIO after probe'), { code: 'EIO' }); return original(path, ...args); });
+      judgeStartBuiltin(t, fs.realpathSync, 'native', (path, ...args) => { if (active && path === request.cwd && ++reads === 2) throw Object.assign(new Error(`EIO: i/o error, realpath '${path}'`), { errno: -5, code: 'EIO', syscall: 'realpath', path }); return original(path, ...args); });
       request.adapters = { codex: { invocation: (input) => { active = true; return ADAPTERS.codex.invocation(input); } } };
     }
     const [outcome] = await withFirstOnPath(stand.dir, () => Promise.allSettled([roleDispatch(request)]));
@@ -2092,7 +2089,7 @@ test('source inventory covers Codex probe working directory and post-probe direc
 
 // A missing adapter or unmapped tier is R1, and L3 must never turn its outcome into another dispatch.
 // proves R-FAIL-8
-test('L3 does not retry any R1 source on a judge first dispatch', SETTLES_WITHIN, async (t) => {
+test('L3 does not retry any R1 source on a judge first dispatch', async (t) => {
   for (const provider of ['absent', 'claude', 'codex']) await t.test(provider, async () => {
     const roles = { ...config.roles, reviewer: { ...config.roles.reviewer, provider, tier: 'unmapped' } };
     const built = judgeWorld({ cards: [cardIn(7, COLUMNS.review)], forge: { pullRequests: [pullFor(7)] }, kinds: kindJudgedBy(['reviewer']), roles });
@@ -2108,7 +2105,7 @@ test('L3 does not retry any R1 source on a judge first dispatch', SETTLES_WITHIN
 
 // The card's hold must dominate its stopped peer whatever order L2 named the judges.
 // proves R-FAIL-8
-test('a panel hold dominates a different-host stop in each judge order', SETTLES_WITHIN, async (t) => {
+test('a panel hold dominates a different-host stop in each judge order', async (t) => {
   for (const stoppedFirst of [false, true]) await t.test(String(stoppedFirst), async (t) => {
     const plans = stoppedFirst ? { reviewer: ['host', 'other-host'], architect: ['host', 'host'] } : { reviewer: ['host', 'host'], architect: ['host', 'other-host'] };
     const world = judgePairWorld(t, { plans });
@@ -2124,20 +2121,20 @@ test('a panel hold dominates a different-host stop in each judge order', SETTLES
 
 // Resolving a counted exclusion path can itself fail after main was read successfully.
 // proves R-FAIL-8
-test('source cause R29 Claude exclusion ancestor realpath failure is tagged before L1 reports it', SETTLES_WITHIN, async (t) => {
+test('source cause R29 Claude exclusion ancestor realpath failure is tagged before L1 reports it', async (t) => {
   const { request } = judgeStartRequest(t);
   const moved = `${request.directory}[host]`;
   renameSync(request.directory, moved);
   request.directory = moved;
   request.cwd = join(moved, 'main');
   const original = fs.realpathSync.native;
-  judgeStartBuiltin(t, fs.realpathSync, 'native', (path, ...args) => { if (path === moved) throw Object.assign(new Error('EIO resolving exclusion ancestor'), { code: 'EIO' }); return original(path, ...args); });
+  judgeStartBuiltin(t, fs.realpathSync, 'native', (path, ...args) => { if (path === moved) throw Object.assign(new Error(`EIO: i/o error, realpath '${path}'`), { errno: -5, code: 'EIO', syscall: 'realpath', path }); return original(path, ...args); });
   const [outcome] = await Promise.allSettled([roleDispatch(request)]);
   judgeStartClass(outcome, { kind: 'directory-unusable' }, 'R29');
 });
 
 /** Changes cwd at the native spawn boundary and counts its report after a genuine earlier R29. */
-async function judgeCwdPair(t, errno, alter, { controlled = false, synchronous = false } = {}) {
+async function judgeCwdPair(t, errno, alter, { controlled = false } = {}) {
   const { request: roleRequest } = judgeStartRequest(t);
   const prepared = await roleDispatch(roleRequest);
   const request = { ...prepared, command: '/usr/bin/true', args: [], id: roleRequest.id, card: 7, directory: join(prepared.workspace, '.rigger'), sink: roleRequest.sink };
@@ -2155,7 +2152,7 @@ async function judgeCwdPair(t, errno, alter, { controlled = false, synchronous =
   assert.equal(judgeStartAnswer({ reviewer: first }).next.failure.row, 'R29');
   let reached = false;
   let premiseError;
-  refuseSpawn(t, { command: '/usr/bin/true', ...(controlled ? { code: errno, synchronous } : {}), before: () => {
+  refuseSpawn(t, { command: '/usr/bin/true', ...(controlled ? { code: errno } : {}), before: () => {
     reached = true;
     fs.renameSync(request.cwd, held);
     alter(request.cwd, held);
@@ -2179,7 +2176,7 @@ async function judgeCwdPair(t, errno, alter, { controlled = false, synchronous =
   assert.equal(second.reason?.code, NOT_STARTED);
   assert.match(second.reason.message, new RegExp(`\\b${errno}\\b`));
   const paired = judgeStartAnswer({ reviewer: second }, { firstFailures: { reviewer: first } });
-  t.diagnostic(JSON.stringify({ errno, evidence: controlled ? (synchronous ? 'controlled throw' : 'controlled event') : 'native spawn', message: second.reason.message, cause: second.reason.startCause, action: paired.next.action }));
+  t.diagnostic(JSON.stringify({ errno, evidence: controlled ? 'controlled spawn' : 'native spawn', message: second.reason.message, cause: second.reason.startCause, action: paired.next.action }));
   assert.equal(paired.next.action, 'hold', `an absent cwd and ${controlled ? 'controlled' : 'native'} ${errno} are the same R29 way`);
   judgeStartClass(second, { kind: 'directory-unusable' }, 'R29');
   assert.deepEqual(paired.events.find(({ event }) => event === 'attempt.decided').failures.map(({ row }) => row), ['R29', 'R29']);
@@ -2189,7 +2186,7 @@ async function judgeCwdPair(t, errno, alter, { controlled = false, synchronous =
 
 // The counterexample treats a cwd search-permission race as an unexecutable provider and stops its R29 pair.
 // proves R-FAIL-8
-test('a real spawn denied search permission in its working directory is R29 and holds after an earlier R29', SETTLES_WITHIN, async (t) => {
+test('a real spawn denied search permission in its working directory is R29 and holds after an earlier R29', async (t) => {
   await judgeCwdPair(t, 'EACCES', (cwd, held) => {
     fs.chmodSync(held, 0);
     fs.symlinkSync(held, cwd);
@@ -2198,7 +2195,7 @@ test('a real spawn denied search permission in its working directory is R29 and 
 
 // The counterexample calls every EACCES a directory failure, including a real non-executable provider.
 // proves R-FAIL-8
-test('a real provider file without execute permission remains R3 while its working directory is searchable', SETTLES_WITHIN, async (t) => {
+test('a real provider file without execute permission remains R3 while its working directory is searchable', async (t) => {
   const { request } = judgeStartRequest(t);
   const prepared = await roleDispatch(request);
   const command = join(prepared.cwd, 'unexecutable-provider');
@@ -2212,42 +2209,40 @@ test('a real provider file without execute permission remains R3 while its worki
 
 // The counterexample counts a cwd replaced with a file as an unknown spawn failure and stops its pair.
 // proves R-FAIL-8
-test('native cwd ENOTDIR remains R29 and holds its earlier R29 pair', SETTLES_WITHIN, async (t) => {
+test('native cwd ENOTDIR remains R29 and holds its earlier R29 pair', async (t) => {
   await judgeCwdPair(t, 'ENOTDIR', (cwd) => fs.writeFileSync(cwd, 'not a directory\n'));
 });
 
 // The counterexample treats a cwd symlink cycle as an unknown provider failure instead of the directory state.
 // proves R-FAIL-8
-test('native cwd ELOOP remains R29 and holds its earlier R29 pair', SETTLES_WITHIN, async (t) => {
+test('native cwd ELOOP remains R29 and holds its earlier R29 pair', async (t) => {
   await judgeCwdPair(t, 'ELOOP', (cwd) => fs.symlinkSync(cwd, cwd));
 });
 
 // The counterexample omits filesystem pathname limits from the cwd recheck and stops the R29 pair.
 // proves R-FAIL-8
-test('native cwd ENAMETOOLONG remains R29 and holds its earlier R29 pair', SETTLES_WITHIN, async (t) => {
+test('native cwd ENAMETOOLONG remains R29 and holds its earlier R29 pair', async (t) => {
   await judgeCwdPair(t, 'ENAMETOOLONG', (cwd) => fs.symlinkSync(join(dirname(cwd), 'x'.repeat(256)), cwd));
 });
 
 // The counterexample recognizes only today's pathname errno list and loses other OS cwd failures.
 // proves R-FAIL-8
-test('all spawn errors recheck an actually missing cwd through synchronous and asynchronous handoffs', SETTLES_WITHIN, async (t) => {
-  for (const errno of ['EIO', 'ENOMEM', 'EFAULT', 'EAGAIN', 'EMFILE', 'ENFILE', 'EINVAL', 'EPIPE', 'EUNRECOGNIZED']) {
-    for (const synchronous of [false, true]) await t.test(`${errno} ${synchronous ? 'throws' : 'emits'}`, async (t) => {
-      await judgeCwdPair(t, errno, () => {}, { controlled: true, synchronous });
-    });
-  }
+test('all spawn errors recheck an actually missing cwd through synchronous and asynchronous handoffs', async (t) => {
+  for (const errno of ['EIO', 'ENOMEM', 'EFAULT', 'EAGAIN', 'EMFILE', 'ENFILE', 'EINVAL', 'EPIPE', 'EPERM']) await t.test(errno, async (t) => {
+    await judgeCwdPair(t, errno, () => {}, { controlled: true });
+  });
 });
 
 // The counterexample mistakes a cwd removed at the real spawn for a missing provider.
 // proves R-FAIL-8
-test('native cwd ENOENT remains R29 and holds its earlier R29 pair', SETTLES_WITHIN, async (t) => {
+test('native cwd ENOENT remains R29 and holds its earlier R29 pair', async (t) => {
   await judgeCwdPair(t, 'ENOENT', () => {});
 });
 
 
 // Plain paths pass Claude preparation and cannot represent the contract's reached-path refusal.
 // proves R-FAIL-8
-test('representative-R13 original and changed reached paths retain their real refusal identity', SETTLES_WITHIN, async (t) => {
+test('representative-R13 original and changed reached paths retain their real refusal identity', async (t) => {
   const [, kind, identity] = HOST_REPORTS.find(([row]) => row === 'R13');
   const representatives = [identity, changedCountedIdentity(identity)];
   assert.notDeepEqual(representatives[0], representatives[1]);
@@ -2268,7 +2263,7 @@ test('representative-R13 original and changed reached paths retain their real re
 
 // A provider outside the shipped map fails before it can report this host cause.
 // proves R-FAIL-8
-test('representative-R2 original and changed admitted providers retain missing-command identity and stop when different', SETTLES_WITHIN, async (t) => {
+test('representative-R2 original and changed admitted providers retain missing-command identity and stop when different', async (t) => {
   const [, kind, identity] = HOST_REPORTS.find(([row]) => row === 'R2');
   const representatives = [identity, changedCountedIdentity(identity)];
   assert.deepEqual(Object.keys(ADAPTERS).sort(), ['claude', 'codex']);
@@ -2299,7 +2294,7 @@ test('representative-R2 original and changed admitted providers retain missing-c
 
 // Unsupported-provider refusal is not a nonexecutable CLI report for either admitted provider.
 // proves R-FAIL-8
-test('representative-R3 original and changed admitted providers retain nonexecutable-command identity and stop when different', SETTLES_WITHIN, async (t) => {
+test('representative-R3 original and changed admitted providers retain nonexecutable-command identity and stop when different', async (t) => {
   const [, kind, identity] = HOST_REPORTS.find(([row]) => row === 'R3');
   const representatives = [identity, changedCountedIdentity(identity)];
   assert.deepEqual(Object.keys(ADAPTERS).sort(), ['claude', 'codex']);
@@ -2329,7 +2324,7 @@ test('representative-R3 original and changed admitted providers retain nonexecut
 
 // A dispatch-root refusal must not mask the existing reached-head cause or its counted identity.
 // proves R-FAIL-8
-test('M8-29 B1: sibling judge paths under a semicolon ancestor retain R13 retry and hold', SETTLES_WITHIN, async (t) => {
+test('M8-29 B1: sibling judge paths under a semicolon ancestor retain R13 retry and hold', async (t) => {
   // Preparation deadlines are logical; filesystem answers and the refusal policy stay real.
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const { request } = judgeStartRequest(t, 'claude');

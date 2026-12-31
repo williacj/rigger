@@ -4,6 +4,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { dirname } from 'node:path';
+import { readlinkSync, symlinkSync } from 'node:fs';
 import { loop } from '../src/scheduling/loop.mjs';
 import { admission } from '../src/scheduling/admission.mjs';
 import { columnChanges } from '../src/workflow/transitions.mjs';
@@ -139,9 +141,10 @@ async function ownerAfter(options, expectedMakes, reason) {
 
 const unstarted = (message) => Object.assign(new Error(message), { code: 'NOT_STARTED' });
 const refusedDirectory = () => Object.assign(new Error('R-WORK-32 refuses /escalations/rigger-12/pm'), { code: 'WORKSPACE_REFUSED' });
+/** Puts a person's symbolic link, leading to the role's own directory, where the scratch base goes (`R-WORK-27`). */
 const refusedScratch = (made) => {
-  mkdirSync(made.scratch, { recursive: true });
-  writeFileSync(join(made.scratch, 'pm'), 'a person left this file\n');
+  mkdirSync(dirname(made.scratch), { recursive: true });
+  symlinkSync(made.path, made.scratch);
 };
 
 // proves R-ESCALATE-21, R-ESCALATE-26
@@ -163,8 +166,8 @@ test('a refused escalation directory goes through the existing card-local escala
 // proves R-ESCALATE-12
 test('a refused scratch directory goes through the existing card-local escalation without retry', { timeout: 20000 }, async () => {
   const here = await ownerAfter({ beforeDispatch: refusedScratch }, 1, /pm.*scratch.*rigger-12/);
-  const path = join(here.directories.made[0].path, '..', '..', '..', 'scratch', 'rigger-12', 'pm');
-  assert.equal(readFileSync(path, 'utf8'), 'a person left this file\n');
+  const path = join(here.directories.made[0].path, '..', '..', '..', 'scratch', 'rigger-12');
+  assert.equal(readlinkSync(path), here.directories.made[0].path);
   assert.deepEqual(here.agent.runs().map((run) => run.role), ['engineer']);
 });
 
@@ -345,7 +348,7 @@ test('run leaves a handled pushed line in Coding and only the later invocation r
 import { judgeWorld as relayJudgeWorld, cardIn as relayJudgeCard } from './judge-world.mjs';
 import { COLUMNS as relayColumns } from './loop-world.mjs';
 
-// Architecture boundary 4 identity: R-RECORD-9 and R-SCHED-23 concern reporting/reopening,
+// Architecture boundary 4 identity: R-RECORD-9 and R-SCHED-175 concern reporting/reopening,
 // not original settlement facts or stdout Buffer identity.
 for (const verb of ['pull', 'run']) for (const mixed of [false, true]) {
   // Host reason: wiring.
@@ -431,7 +434,7 @@ function relayJudgeAppend(t, predicate) {
 // Host reason: wiring.
 // Rigger decision: test/hold-notice-loop.test.mjs — controlled judge refusals retain siblings without retry or hold.
 // Boundary rule 4 infrastructure identity: R-RECORD-9 does not require the same Error;
-// R-SCHED-23 concerns reopening rather than the J/noOutcome carrier.
+// R-SCHED-175 concerns reopening rather than the J/noOutcome carrier.
 test('P10/P11/P12 actual judge-directory failure and successful sibling', async (t) => {
   const built = relayJudgeEntry();
   let original;

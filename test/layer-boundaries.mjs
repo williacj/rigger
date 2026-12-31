@@ -11,6 +11,65 @@ import { fileURLToPath } from 'node:url';
 
 import { parse } from 'acorn';
 
+/**
+ * The Temporal SDK's packages, which L0's Temporal adapter alone names: no module under src/, so
+ * each check that resolves imports admits them there and nowhere else.
+ */
+export const TEMPORAL_SDK = Object.freeze({ adapter: 'src/substrate/temporal.mjs', packages: Object.freeze(['@temporalio/client', '@temporalio/worker']) });
+
+/** L3's activity boundary, and the one import by which it names the SDK package an activity runs under. */
+export const TEMPORAL_ACTIVITIES = Object.freeze({
+  file: 'src/scheduling/activities.mjs', specifier: '@temporalio/activity',
+  text: "import { activityInfo, ApplicationFailure, CancelledFailure, cancellationSignal, heartbeat, log } from '@temporalio/activity';",
+});
+
+/** L3's card workflow, and the one import by which it names the SDK package workflow code runs under, which reaches no Service. */
+export const TEMPORAL_WORKFLOW = Object.freeze({
+  file: 'src/scheduling/workflows.mjs', specifier: '@temporalio/workflow',
+  text: "import { ApplicationFailure, CancellationScope, CancelledFailure, isCancellation, proxyActivities, upsertSearchAttributes, workflowInfo } from '@temporalio/workflow';",
+});
+
+/** L3's failure converter, and the one import by which it names the SDK's failure types and default converter, which reach no Service. */
+export const TEMPORAL_FAILURES = Object.freeze({
+  file: 'src/scheduling/failures.mjs', specifier: '@temporalio/common',
+  text: "import { ApplicationFailure, CancelledFailure, DefaultFailureConverter } from '@temporalio/common';",
+});
+
+/** The card workflow's choices, and the one import by which they name the SDK's failure types, which reach no Service (`D45` rule 2). */
+export const TEMPORAL_CARD_STEPS = Object.freeze({
+  file: 'src/scheduling/card-steps.mjs', specifier: '@temporalio/common',
+  text: "import { ActivityFailure, ApplicationFailure, CancelledFailure, TimeoutFailure } from '@temporalio/common';",
+});
+
+/** Each L3 module that names a Temporal SDK package, by its one reviewed import. */
+export const TEMPORAL_L3 = Object.freeze([TEMPORAL_ACTIVITIES, TEMPORAL_WORKFLOW, TEMPORAL_FAILURES, TEMPORAL_CARD_STEPS]);
+
+/** Whether `node`, a statement of `file`'s `source`, is that module's reviewed import, name for name: any other name, `getClient` among them, is refused. */
+export const temporalL3Import = (file, source, node) => TEMPORAL_L3.some((reviewed) => file === reviewed.file && source.slice(node.start, node.end) === reviewed.text);
+
+/** Other ways that module might name the package, each reaching what the one import leaves out: the worker's client, or the whole package. */
+export const UNREVIEWED_ACTIVITY = Object.freeze([
+  TEMPORAL_ACTIVITIES.text.replace('import { ', 'import { getClient, '),
+  `${TEMPORAL_ACTIVITIES.text}\nimport { Context } from '@temporalio/activity';`,
+  "import * as activity from '@temporalio/activity';",
+  "export { getClient } from '@temporalio/activity';",
+]);
+
+/**
+ * The live settings' re-read, the one module under src/config/ that may import
+ * `node:worker_threads`, by this one import. Its worker runs that module itself, from
+ * `import.meta.url`, which rules 7, 8 and 9 read with the rest of src/ (card #1599).
+ */
+export const LIVE_REREAD = Object.freeze({
+  file: 'src/config/live.mjs', specifier: 'node:worker_threads',
+  text: "import { isMainThread, parentPort, Worker, workerData } from 'node:worker_threads';",
+  worker: 'new Worker(new URL(import.meta.url),',
+});
+
+/** Whether `file`, whose source is `source`, imports `node:worker_threads` as the re-read does: that one import, and one worker, which runs the module itself and evaluates no string. */
+export const rereadImport = (file, source, from) => file === LIVE_REREAD.file && from === LIVE_REREAD.specifier
+  && source.split(LIVE_REREAD.text).length === 2 && source.split('Worker(').length === 2 && source.includes(LIVE_REREAD.worker) && !source.includes('eval');
+
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 /**
@@ -115,6 +174,9 @@ const LOADERS = ['createRequire', 'getBuiltinModule', 'require', 'mainModule'];
 
 /** The built-in whose exports reach `require` by routes no name or string shows. */
 const LOADER_MODULES = ['node:module', 'module'];
+
+/** The one file that imports two of `node:module`'s names by name: the config pin's guard against a pinned config's imports. */
+const IMPORT_GUARD = { file: 'src/config/pin.mjs', names: ['isBuiltin', 'registerHooks'] };
 
 /**
  * What runs code a module builds from a string, refused wherever a module names one, as a name or
@@ -1307,6 +1369,10 @@ export function boundaryReport(tree) {
       return path;
     }
     if (builtinModules.includes(specifier.replace(/^node:/, ''))) return null;
+    // Boundary rule 2: L0's Temporal adapter alone names the Temporal SDK, which is no module under src/.
+    if (file === TEMPORAL_SDK.adapter && TEMPORAL_SDK.packages.includes(specifier)) return null;
+    if (TEMPORAL_L3.some((reviewed) => reviewed.specifier === specifier) && parse(tree.get(file), { ecmaVersion: 'latest', sourceType: 'module' }).body
+      .every((node) => node.source?.value !== specifier || temporalL3Import(file, tree.get(file), node))) return null;
     throw new Error(`\`${specifier}\` is neither a module under src/ nor a Node built-in`);
   };
 
@@ -1514,7 +1580,7 @@ export function boundaryReport(tree) {
     }
     const loaded = [...module.imports, ...[...module.exported.values()].filter((held) => held.from !== undefined), ...module.stars];
     for (const entry of loaded) {
-      if (LOADER_MODULES.includes(entry.from)) report(file, entry.line, 'the dynamic-import rule', `it imports \`${entry.from}\`, whose loaders bind modules this test cannot follow`);
+      if (LOADER_MODULES.includes(entry.from) && !(file === IMPORT_GUARD.file && module.imports.includes(entry) && IMPORT_GUARD.names.includes(entry.imported))) report(file, entry.line, 'the dynamic-import rule', `it imports \`${entry.from}\`, whose loaders bind modules this test cannot follow`);
     }
 
     // Code built at run time or run in a worker imports and names what it likes, out of rules 7, 8
@@ -1524,7 +1590,7 @@ export function boundaryReport(tree) {
       if (ADDON_LOADERS.includes(value) && !key) report(file, line, 'the code-generation rule', `it names \`${value}\`${UNPARSED}`);
     }
     for (const entry of loaded) {
-      if (GENERATOR_MODULES.has(entry.from)) report(file, entry.line, 'the code-generation rule', `it imports \`${entry.from}\`${GENERATOR_MODULES.get(entry.from)}`);
+      if (GENERATOR_MODULES.has(entry.from) && !rereadImport(file, tree.get(file), entry.from)) report(file, entry.line, 'the code-generation rule', `it imports \`${entry.from}\`${GENERATOR_MODULES.get(entry.from)}`);
     }
 
     // Who may spawn a process, and who may name the forge's command.

@@ -4,7 +4,7 @@
 import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { O, S, PTOOL, log, run } from '../src/lib.mjs';
 
-const W = '/Users/cjwilliams/GitHub/rigger-worktrees/1501-spike-engineer';
+const W = '~/GitHub/rigger-worktrees/1501-spike-engineer';
 const CLANG = '/Library/Developer/CommandLineTools/usr/bin/clang';
 const LD = '/Library/Developer/CommandLineTools/usr/bin/ld';
 const SDK = '/Library/Developer/CommandLineTools/SDKs/MacOSX27.2.sdk';

@@ -8,6 +8,7 @@ import { openSink, readEvents, streamPath } from '../src/observation/sink.mjs';
 import { loop } from '../src/scheduling/loop.mjs';
 import { nextAction } from '../src/workflow/next-action.mjs';
 import { columnChanges } from '../src/workflow/transitions.mjs';
+import { refusingWrites } from './notice-forge.mjs';
 import { createFakeRepository } from './fake-repository.mjs';
 import { KINDS, boardOf, factsOverNothing, handleOn, makingJudgeDirectories } from './loop-world.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
@@ -66,7 +67,7 @@ export function armingWorld(clock, { triggers, cards = [], record, named = true,
   const readRecord = Object.assign(() => (existsSync(streamPath(directory)) ? readEvents(directory) : []), { stream: streamPath(directory) });
   const fake = boardOf(cards);
   const decide = (card, outcomes, options = {}) => nextAction(card, KINDS, undefined, { roles: settings.roles, provisioning: {}, outcomes, sink, ...options });
-  const l2 = columnChanges({ config: settings, sink, items: fake.operations, reads: createFakeRepository().operations });
+  const l2 = columnChanges({ config: settings, sink, items: fake.operations, reads: createFakeRepository().operations, repositoryWrites: refusingWrites(), board: fake.operations });
   const scratch = temporaryDirectory('rigger-arming-scratch-');
   // Each workspace asked for is held until `releaseWorkspaces()`, then refused, so a pulled card
   // starts no process and its claim ends once the test lets it.

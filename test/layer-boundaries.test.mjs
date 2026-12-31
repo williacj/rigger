@@ -9,6 +9,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { boundaryReport, sourceTree } from './layer-boundaries.mjs';
+import { TEMPORAL_ACTIVITIES, UNREVIEWED_ACTIVITY } from './layer-boundaries.mjs';
+import { LIVE_REREAD } from './layer-boundaries.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 
 /**
@@ -693,6 +695,15 @@ test('the source tree carries a package.json under src/, so the whole-tree run m
 test('importing node:module fails, because its loaders reach require by routes this test cannot follow', () => {
   for (const source of ["import { Module } from 'node:module';", "import * as loaders from 'module';", "export { Module } from 'node:module';", "export * from 'node:module';"]) {
     assertBreaks({ 'src/workflow/load.mjs': source }, 'src/workflow/load.mjs', 'the dynamic-import rule');
+  }
+});
+
+test('src/config/pin.mjs alone may import isBuiltin and registerHooks from node:module, by name, and no other name or form of it', () => {
+  const guard = "import { isBuiltin, registerHooks } from 'node:module';\nexport const guarded = [isBuiltin, registerHooks];";
+  assert.deepEqual(messages({ 'src/config/pin.mjs': guard }), []);
+  assertBreaks({ 'src/workflow/load.mjs': guard }, 'src/workflow/load.mjs', 'the dynamic-import rule');
+  for (const source of ["import { createRequire } from 'node:module';", "import { isBuiltin, Module } from 'node:module';", "import * as loaders from 'node:module';", "import loaders from 'node:module';", "export { isBuiltin } from 'node:module';", "export * from 'node:module';"]) {
+    assertBreaks({ 'src/config/pin.mjs': source }, 'src/config/pin.mjs', 'the dynamic-import rule');
   }
 });
 
@@ -1591,6 +1602,20 @@ test('the code-generation rule: a module importing node:worker_threads or worker
   for (const source of imports) assertBreaks({ 'src/execution/build.mjs': source }, 'src/execution/build.mjs', 'the code-generation rule');
 });
 
+test('the live settings\' re-read imports node:worker_threads by its one reviewed line to run itself, and any other worker, module or import of it is reported', () => {
+  const reported = (file, source) => boundaryReport(new Map(sourceTree()).set(file, source)).violations.filter((violation) => violation.file === file);
+  const source = sourceTree().get(LIVE_REREAD.file);
+  assert.ok(source.includes(LIVE_REREAD.text) && source.includes(LIVE_REREAD.worker));
+  assert.deepEqual(reported(LIVE_REREAD.file, source), []);
+  for (const changed of [
+    source.replace(LIVE_REREAD.worker, 'new Worker(workerData.path,'),
+    source.replace(LIVE_REREAD.worker, 'new Worker(new URL(import.meta.url), { eval: true },'),
+    `${source}\nexport const other = (path) => new Worker(path);\n`,
+    source.replace(LIVE_REREAD.text, "import * as threads from 'node:worker_threads';\nconst { isMainThread, parentPort, Worker, workerData } = threads;"),
+  ]) assert.notDeepEqual(reported(LIVE_REREAD.file, changed), [], changed.slice(0, 200));
+  assert.notDeepEqual(reported('src/config/other.mjs', `${LIVE_REREAD.text}\nexport const go = () => ${LIVE_REREAD.worker} {});\n`), []);
+});
+
 /*
  * A native addon runs code the rules never read, so the code-generation rule refuses
  * `process.dlopen`, which loads one, in every module under src/, the process adapter's included.
@@ -1669,4 +1694,14 @@ test('rule 11: a module outside src/observation/ importing src/substrate/data-re
 
 test('rule 11: a module under src/observation/ importing src/substrate/data-ref.mjs is not reported', () => {
   assert.deepEqual(messages({ ...PUSH_SIDE, 'src/observation/push.mjs': "import { pushStream } from '../substrate/data-ref.mjs';\nexport const push = pushStream;" }), []);
+});
+
+// Boundary rule 2, with the import card #1747 names for L3's activity boundary.
+test('the activity boundary naming the Temporal activity package by any import but its one reviewed line, or another module by that line, is reported', () => {
+  const reported = (file, source) => boundaryReport(new Map(sourceTree()).set(file, source)).violations.filter((violation) => violation.file === file);
+  const source = sourceTree().get(TEMPORAL_ACTIVITIES.file);
+  assert.ok(source.includes(TEMPORAL_ACTIVITIES.text));
+  assert.deepEqual(reported(TEMPORAL_ACTIVITIES.file, source), []);
+  for (const text of UNREVIEWED_ACTIVITY) assert.notDeepEqual(reported(TEMPORAL_ACTIVITIES.file, source.replace(TEMPORAL_ACTIVITIES.text, text)), [], text);
+  assert.notDeepEqual(reported('src/scheduling/other.mjs', `${TEMPORAL_ACTIVITIES.text}\nexport const logged = log;\n`), []);
 });

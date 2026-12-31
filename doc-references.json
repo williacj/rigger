@@ -4,6 +4,7 @@
     "docs/spec/decisions.md": "strict",
     "docs/spec/decisions/": "strict",
     "docs/spec/requirements.md": "strict",
+    "docs/spec/requirements/": "strict",
     "docs/host-bootstrap.md": "strict",
     ".claude/agents/architect.md": "strict",
     ".claude/agents/engineer.md": "strict",
@@ -18,6 +19,8 @@
     ".claude/skills/tdd/SKILL.md": "strict",
     "templates/claude/agents/architect.md": "strict",
     "templates/claude/agents/engineer.md": "strict",
+    "templates/claude/agents/judge.md": "strict",
+    "templates/claude/agents/maker.md": "strict",
     "templates/claude/agents/pm.md": "strict",
     "templates/claude/agents/reviewer.md": "strict",
     "templates/claude/agents/spike-engineer.md": "strict",
@@ -54,19 +57,24 @@
     "docs/spikes/non-elevated-job-object.md": "strict",
     "docs/spikes/whole-tree-without-a-session.md": "strict",
     "docs/spikes/engine-deaths.md": "strict",
-    "docs/spikes/macos-whole-tree-as-a-user.md": "strict"
+    "docs/spikes/macos-whole-tree-as-a-user.md": "strict",
+    "docs/spikes/wait-for-close-engine-abort.md": "strict",
+    "docs/spikes/one-off-runner-layouts.md": "strict",
+    "docs/spikes/app-owner-and-installation-read.md": "strict",
+    "docs/spikes/what-the-apps-page-shows.md": "strict",
+    "docs/spikes/merge-heartbeat-deadline.md": "strict"
   },
   "exempt": {
     "paths": {
-      "rigger.pin.json": "D38 names the config pin, which this repository adds only at the last step of D38 rule 6"
+      "temporal.tls": "R-CONFIG-17 to R-CONFIG-20 name the config key temporal.tls, which is no file"
     }
   },
   "preflight": {
     "retiredIdEvidence": {
       "path": "docs/spikes/existing-suite-audit.json",
       "gitMode": "100644",
-      "sha256": "fe98d55e74975c3d8ddfd9b223b48f070079d11baba44cf6003ea66f68e675b1",
-      "reason": "Owner-approved immutable historical audit; changed bytes require new approval (#1212)."
+      "sha256": "15f89ca004858d7846775ce133a8a316ba83d6c49b6c01e196376d589208e3d1",
+      "reason": "Owner-approved immutable historical audit; changed bytes require new approval (#1212). The owner approved #1894's bytes: https://github.com/williacj/rigger/issues/1542#issuecomment-8066900709 and https://github.com/williacj/rigger/issues/1542#issuecomment-8105774758."
     }
   }
 }
