@@ -348,7 +348,7 @@ test('run leaves a handled pushed line in Coding and only the later invocation r
 import { judgeWorld as relayJudgeWorld, cardIn as relayJudgeCard } from './judge-world.mjs';
 import { COLUMNS as relayColumns } from './loop-world.mjs';
 
-// Architecture boundary 4 identity: R-RECORD-9 and R-SCHED-23 concern reporting/reopening,
+// Architecture boundary 4 identity: R-RECORD-9 and R-SCHED-175 concern reporting/reopening,
 // not original settlement facts or stdout Buffer identity.
 for (const verb of ['pull', 'run']) for (const mixed of [false, true]) {
   // Host reason: wiring.
@@ -434,7 +434,7 @@ function relayJudgeAppend(t, predicate) {
 // Host reason: wiring.
 // Rigger decision: test/hold-notice-loop.test.mjs — controlled judge refusals retain siblings without retry or hold.
 // Boundary rule 4 infrastructure identity: R-RECORD-9 does not require the same Error;
-// R-SCHED-23 concerns reopening rather than the J/noOutcome carrier.
+// R-SCHED-175 concerns reopening rather than the J/noOutcome carrier.
 test('P10/P11/P12 actual judge-directory failure and successful sibling', async (t) => {
   const built = relayJudgeEntry();
   let original;

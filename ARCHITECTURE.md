@@ -1526,7 +1526,7 @@ fires").
 
 | State | What happens |
 |---|---|
-| admission closed | the poll claims nothing (`R-SCHED-3`), and `run` hands the verb each closer and what the board holds, as set out below |
+| admission closed | the poll removes each usage limit's closer that has reset, and claims nothing unless a trial is due ("Admission after a usage limit"); it names each closer left as "Failure model" says |
 | admission open, and no card to pull | the poll claims nothing, and `run` hands the verb what the board holds, as set out below |
 | a read of the board, the priority, the facts or admission fails | the next poll fires on schedule, and `run` hands the failure to the verb as set out below |
 | the sink refuses the poll's `trigger` event | the poll claims nothing, under the halt ("Failure model"); the next poll fires on schedule, and `run` hands the refusal to the verb |
@@ -3174,7 +3174,9 @@ open where no closer exists, and that is its only open state. An entry in it who
 with `.`, whatever its type, is not a closer, and no reader opens it. That covers each temporary
 file, named `.tmp-<id>`, and a file such as `.DS_Store` that the operating system or a person's
 tools leave there. Every other entry in it is a closer. A closer file names the reason, the time and
-the run id, and no closer file's content changes after it appears. A closer whose name or content
+the run id. A usage limit's hold also names the provider, the time the limit resets where its CLI
+gave one, and whether a trial's dispatch met it. No closer file's content changes after it appears.
+A closer whose name or content
 does not parse is unreadable. An entry of no closer form whose name does not start with `.` is
 therefore an unreadable closer. L3's `src/scheduling/admission.mjs` is the one
 module that reads, closes and opens it, and `pause` and `resume` are the CLI's thin callers of that
@@ -3193,7 +3195,7 @@ removes the owner's closers. A `pause` adds its closer beside a hold's, and repl
 
 An opening removes its closer by name. Where the status issue's close opens admission, L3 removes
 exactly that hold's closer and never the owner's, so closing the issue never lifts the owner's own
-`pause` (`R-SCHED-23`). An opening on the status issue's close removes a hold's closer only where L3
+`pause` (`R-SCHED-175`). An opening on the status issue's close removes a hold's closer only where L3
 read the issue's state after it listed that closer by name. `resume` reads the directory. Where any
 closer is unreadable, it names that closer and changes nothing. Otherwise it removes every closer it
 read, and removes a hold's closer under whatever name its id now carries, reading the directory
@@ -3282,7 +3284,7 @@ reaches the owner.
 
 Where `resume` changes nothing, it removes no label and closes no issue, and reads no config.
 Otherwise `resume` reads `rigger.config.mjs` only after step 2, so a missing config or the forge
-never keeps admission closed (`R-SCHED-23`). What step 3 then closes depends on what fails:
+never keeps admission closed (`R-SCHED-175`). What step 3 then closes depends on what fails:
 
 - Where the config is missing or does not validate, `resume` reaches no forge and closes no
   issue.
@@ -3447,8 +3449,8 @@ none of the classes above. Its answer passes through the layers in this order:
 
 Reading for a usage limit is the only reading Rigger makes of what an agent's CLI wrote in a
 dispatch. A message the adapter does not recognise changes nothing, and its dispatch is answered as
-any other non-zero exit. The reset time is for the owner to read. No layer acts on it, and it never
-reopens admission (`R-SCHED-23`).
+any other non-zero exit. The reset time, or its absence, decides when admission reopens, as
+"Admission after a usage limit" sets out. No layer reads anything else of the dispatch for it.
 
 The memories L3 keeps of cards and actions are unchanged, so a maker a limit stopped is still
 bound by `R-LOOP-19` in the invocation that ran it.
@@ -3457,6 +3459,38 @@ What would reverse this placement: a provider whose CLI reports a limit somewher
 standard output, or an adapter's answer that closed admission where no limit had been reached. What
 would reverse the removal coming first: cards claimed between a limited dispatch's end and the close
 of admission, often enough to matter.
+
+**Admission after a usage limit.** No timer reopens admission. At each trigger the engine reads the
+time from the clock it is handed, and `admission.mjs` answers from the closers and that time which
+limits have reset and whether a trial is due. A limit with a reset time has reset once that time has
+passed. For each provider whose closers give no reset time, the wait is an hour, doubled for each of
+those closers a trial's dispatch met, and never more than 24 hours. It runs from the latest of those
+closers. Where every closer is a limit's, a trial is due once every reset time given has passed and
+each such wait has run. The record holds the wait, so it outlives the invocation, and no workflow,
+Schedule or activity holds it.
+
+1. At a trigger, before it reads admission to claim, L3 removes each limit's closer that has reset,
+   recording `admission.open` raised by the reset. Where admission is then open, L3 has L2 close the
+   status issue through the notice function, in the order the hold's notices take, and only where
+   no closer left names that issue.
+2. Where a trial is due, `take` admits one card: the first in pull order whose answer dispatches a
+   role, under N and any claim limit. Its `pull` event carries `trial`. The engine's admission handle
+   holds the trial in memory, and `take` admits no other card while it is held.
+3. A dispatch on a limited provider that started and exited within its time answers for that
+   provider, in the settle that hands L2 the outcome for a limit: `limited` on v0's loop,
+   `limitHeld` on the card workflow, each in the engine's process over that one handle. A limit
+   closes admission again, and where the trial's card dispatched it, the handle marks its closer a
+   trial's. No limit has L3 remove that provider's closers, which ends its wait, and reopen
+   admission where no closer is left, as step 1 does. The trial ends at its card's first such
+   dispatch.
+4. A trial whose claim is released before such a dispatch ends with no answer, and the next trigger
+   may admit another. A trial ends with the engine that holds it. One engine works a repository
+   (`D11`), so no other process holds one.
+
+What would reverse the reading at a trigger: a requirement that a run with no clock trigger wait
+for a reset. The wait would then be L3's, and never a workflow timer. What would reverse holding the
+trial in memory: a second engine on one repository, or trials lost at restarts shown to cost the
+owner. The trial would then be a file in `.rigger/admission/`.
 
 An environment failure retries the card once, with three exceptions:
 
@@ -3998,7 +4032,7 @@ The halt keeps no state, so it adds nothing to `.rigger/`. Every later start tri
 first, and the halt lifts at the first start whose event the sink accepts. Lifting it needs
 neither the owner nor any action outside Rigger.
 
-The halt is not the admission hold. It neither closes admission nor reopens it, and `R-SCHED-172`
+The halt is not the admission hold. It neither closes admission nor reopens it, and `R-SCHED-174`
 names what does. The halt stops starts alone. L3 still hands L2 the outcome of every dispatch
 already running, as running cards finish under a closed admission (`R-SCHED-3`).
 
@@ -5579,13 +5613,13 @@ CLI and config row.
 |---|---|
 | L0 | 4,220 |
 | L1 | 2,120 |
-| L2 | 2,380 |
+| L2 | 2,395 |
 | The gate | 50 |
-| L3 | 3,160 |
+| L3 | 3,285 |
 | L5 | 530 |
-| L6 | 10 |
+| L6 | 0 |
 | CLI and config | 3,190 |
-| **Package** | **15,660** |
+| **Package** | **15,790** |
 
 The re-platform moves 250 lines to L0, for the Temporal adapter, and 300 to L3, for the workflows,
 the activities and the workers. Both come from L6's row, which no code spends yet. The sizes of the
@@ -5643,6 +5677,16 @@ row and the package total by 150 each, on 2026-12-29: by 100, and by 50 more on 
 2130#8199694492. The sizes are judgments. Their premise is `src/execution/` at 1,903 lines on `main`
 at `f1b246d3`, measured by `npm run budget:package`, and 2,063 at #2130's head. Work that card
 does not name is outside the premise.
+
+Reopening admission by itself after a provider's usage limit resets (#2133) raises L3's row by 115,
+L2's by 15 and the package total by 130, on 2026-12-30, on the owner's ruling at
+2133#8222254981. Each row's rise is the lines by which that card's pull request, merged with `main`
+at `390ecac5`, takes the row past its budget, rounded up to the next five; the package total rises by
+their sum. `npm run budget:package` measures `src/scheduling/` there at 3,273 lines and
+`src/workflow/` without `gate.mjs` at 2,392. Merged with `main` at `b324f8d3`, it raises L3's row by
+10 more, on the owner's ruling at 2133#8230465199. L6's row gives the 10, which it does not spend, so
+the package total does not change. `npm run budget:package` measures `src/scheduling/` there at 3,283
+lines.
 
 #2056 deletes v0's path for a card's work, which the card workflow replaces. Its pull request lowers
 L3's row and the package total by the production lines it takes out of `src/scheduling/`, less those it

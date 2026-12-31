@@ -93,7 +93,8 @@ export const RECORD_REFUSED = 'RECORD_REFUSED';
  * naming the event, the dispatch and its card. A process kept running past its ending has the call
  * settle as before, and records nothing more of the dispatch.
  *
- * `usageLimit`, a role's provider adapter's read of its CLI's standard output, is asked about a
+ * A result names the role's `provider` where it was handed one. `usageLimit`, a role's provider
+ * adapter's read of its CLI's standard output, is asked about a
  * command that exited non-zero within its time, and about no other. Where it answers that a usage
  * limit refused the dispatch, the result carries that answer beside the `provider`, as `usageLimit`
  * ("Failure model", "A provider's usage limit").
@@ -346,17 +347,19 @@ export async function dispatch({ id, card, attemptId, stopping, directory, sink,
 }
 
 /**
- * The field `result` gains where `usageLimit` answers that a usage limit of `provider` refused the
- * dispatch, as `dispatch` says, or none. An output it cannot read is one it answers nothing for, so
- * a read that throws fails no dispatch.
+ * The fields `result` gains, as `dispatch` says: the role's `provider` where it was handed one, and
+ * `usageLimit` where the adapter's read answers that a usage limit of `provider` refused the
+ * dispatch. An output it cannot read is one it answers nothing for, so a read that throws fails no
+ * dispatch.
  */
 function limitedBy({ exit, timedOut, stdout }, provider, usageLimit) {
-  if (usageLimit === undefined || timedOut || exit === 0) return {};
+  const named = provider === undefined ? {} : { provider };
+  if (usageLimit === undefined || timedOut || exit === 0) return named;
   try {
     const limit = usageLimit(stdout);
-    return limit === undefined ? {} : { usageLimit: { provider, ...limit } };
+    return limit === undefined ? named : { ...named, usageLimit: { provider, ...limit } };
   } catch {
-    return {};
+    return named;
   }
 }
 
