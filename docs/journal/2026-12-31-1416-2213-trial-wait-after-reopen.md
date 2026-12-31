@@ -24,50 +24,55 @@ base is `d2efe5bb`, the merge of #2218's pull request.
   cards again once that card's dispatch on <provider> meets no usage limit" where it is given, in
   the comment and in a new issue's body. `loop.mjs`'s `noticed` and `activities.mjs`'s `quietly`
   hand it.
-- **The `-beside-` name** (Delta 2). `admission.mjs` reads and makes `hold-<id>-beside-<n>.json`. In
-  step 4, a trial's refusal reads the picked issue's timeline first. Where it owes no comment, L3
-  renames it `-beside-<n>` and L2 writes nothing; otherwise it is renamed `-issue-<n>` and comments.
-  Following a closer that names an issue, only a `-beside-` closer borrows the notices of the holds
-  beside it. So a refusal whose owed comment failed is `-issue-<n>`: it is followed as its own
+- **The `-beside-` name** (Delta 2, as the architect's third ruling amends it). `admission.mjs`
+  reads and makes `hold-<id>-issue-<n>-beside-<h>.json`. In step 4, a trial's refusal reads the
+  picked issue's timeline first. Where it owes no comment, L2 finds the hold `<h>` whose notice is
+  the latest on the issue, the opening or a comment, by `latestNotice`. Where no labelled close
+  follows that notice, L3 renames the closer `-issue-<n>-beside-<h>` and L2 writes nothing;
+  otherwise it is renamed `-issue-<n>` and comments. Following, only a `-beside-` closer borrows a
+  notice, `<h>`'s alone, read from the issue, so which closers the directory lists changes nothing
+  (rows 9f, 9g, 9h). A refusal whose owed comment failed is `-issue-<n>`: it is followed as its own
   notice, commented at the next trigger, and lifted only by a close after that comment (rows 9 to
-  9d).
+  9d). L3 no longer hands L2 `beside`.
+- **A trial's wording once the owner's close has lifted the limit** (row 6g). A trial's refusal with
+  a reset time follows the status issues before its own notice, in `loop.mjs`'s settle and in
+  `activities.mjs`'s hold notice, so the holds a close of the owner's followed are gone before
+  `trialAt` counts them. A trigger follows a limit's closer with a reset time last, and each call
+  counts the closers left as it starts.
+- **A later limit after the announced time** (row 6d, the other order). `trialAt` also gives the time
+  for a closer after a trial's refusal with a reset time, so that closer's notice says the later
+  time it moves the trial to.
+- **One clock reading in `follow`** (round 3's first finding). The closers `follow` notifies and
+  those it resets are decided from one reading of the clock, so none crosses its reset time during
+  the forge reads and is removed without its notice.
 - **Where L3 hands `quiet`.** `loop.mjs` hands `quiet` only for a closer that names no issue; L2
   reads the rest from the closer's name, as "Lands in" says.
-- **`ARCHITECTURE.md`**: the five pinned blocks, and "Budgets".
+- **`ARCHITECTURE.md`**: the pinned blocks, in the third ruling's text, and "Budgets".
 
 ## The rows
 
-`npm run budget:package`, summed by layer as #2218's journal sums it. "Head" is the head this
-journal is committed at, after round 2's fix:
+`npm run budget:package`, summed by directory as #2218's journal sums it, at `031d52a3`, the head this
+journal is committed with, after round 4's fixes. Under the owner's ruling at 2213#8263127714 the
+gate's row gives 5 lines to L1's; under 2213#8255246183, ratified again for round 4 at
+2213#8266647218, the L2 and L3 rows rise to their counts rounded up to the next five:
 
-| Layer | Merge base `d2efe5bb` | Head | Row at the base | Row at the head |
+| Row | Merge base `d2efe5bb` | Measured at the head | Row at the base | Row at the head |
 |---|---|---|---|---|
-| L3, `src/scheduling/` | 3,271 | 3,282 | 3,280 | 3,285 |
-| L2, `src/workflow/` without `gate.mjs` | 2,392 | 2,395 | 2,395 | 2,395 |
-| Package | 15,762 | 15,776 | 15,785 | 15,790 |
+| L0, `src/substrate/` | 4,217 | 4,217 | 4,220 | 4,220 |
+| L1, `src/execution/` | 2,121 | 2,121 | 2,120 | 2,125 |
+| L2, `src/workflow/` without `gate.mjs` | 2,392 | 2,397 | 2,395 | 2,400 |
+| The gate, `gate.mjs` | 43 | 43 | 50 | 45 |
+| L3, `src/scheduling/` | 3,271 | 3,290 | 3,280 | 3,290 |
+| L5, `src/observation/` | 529 | 529 | 530 | 530 |
+| L6 | 0 | 0 | 0 | 0 |
+| CLI and config | 3,189 | 3,189 | 3,190 | 3,190 |
+| Package | 15,762 | 15,786 | 15,785 | 15,800 |
 
-L3 measured 3,281 at `20a37f4a`, 3,283 at `e58b1315` and 3,282 at the head.
-
-On the owner's ruling at 2213#8263127714, the gate's row gives 5 lines to L1's: L1 goes from
-2,120 to 2,125, and the gate from 50 to 45. `npm run budget:package` at the head, summed by
-directory, measures every row at or under its value:
-
-| Row | Measured | Row |
-|---|---|---|
-| L0, `src/substrate/` | 4,217 | 4,220 |
-| L1, `src/execution/` | 2,121 | 2,125 |
-| L2, `src/workflow/` without `gate.mjs` | 2,395 | 2,395 |
-| The gate, `gate.mjs` | 43 | 45 |
-| L3, `src/scheduling/` | 3,282 | 3,285 |
-| L5, `src/observation/` | 529 | 530 |
-| L6 | 0 | 0 |
-| CLI and config | 3,189 | 3,190 |
-| Package | 15,776 | 15,790 |
-
-The rows sum to 15,790. L3's row is 3,282 rounded up to the next five, a rise of 5 against the cap of 20. L2's count meets
-its row, so the row is not raised. The package row is the sum of the table's other rows, a rise of 5
-against the cap of 50. One dated paragraph under "Budgets" cites the owner's ruling at
-2213#8255246183 and gives the counts.
+The rows sum to 15,800. L2's row rises by 5 against its cap of 30, L3's by 10 against its cap of
+20, and the package row, the sum of the others, by 15 against its cap of 50. One dated paragraph
+under "Budgets" cites the rulings and gives the counts. L3 measured 3,281 at `20a37f4a`, 3,283 at
+`e58b1315`, 3,282 at `2d893297` and 3,291 at `03a94f27`; L2 2,395 at `2d893297` and 2,385 at
+`920944cc`.
 
 ## Test lines changed
 
@@ -75,13 +80,14 @@ Each line below is an existing line this card changes outside the tests it adds.
 in", and each is reached by `D33` rule 3: the test is one the acceptance names, or it passes at the
 merge base and fails at the head unless changed.
 
-- `test/network-boundary.test.mjs`: five inventory entries take the head's text of the
-  `status-issue.mjs` lines Delta 2 changes:
-  - `holdBody`'s signature;
-  - `followed`'s comment;
-  - the timeline read, with a reason that now says it is read for a trial's refusal;
-  - `written`'s comment;
-  - `openIssue`.
+- `test/network-boundary.test.mjs`: its inventory follows the `status-issue.mjs` and `loop.mjs`
+  lines this card changes:
+  - `holdBody`'s signature, `followed`'s comment, the timeline read, `written`'s comment and
+    `openIssue` take the head's text;
+  - `followed`'s permission read keeps its text at its new line, and the opener's permission read
+    and the picked issue's read in `written` are added;
+  - the entries for `noticed`'s `const listed = issueState?.listed ?? closers;` and for `follow`'s
+    notice call handing `listed` are removed, as those lines no longer hand the trigger's listing.
 
   The test asserts the same property: every protected mention sits on a reviewed line.
 - `test/loop-admission-observer.mjs` line 18 re-exports `trialAt`, which `loop.mjs` now imports from
@@ -112,6 +118,12 @@ requirements the acceptance gives its row.
 | "row 6f…" | a refused comment naming the time is not made again at the next trigger |
 | "row 8…" (guard) | the second undated refusal comments |
 | "row 8, two providers…" | another provider's refused trial makes the first trial refused on Claude quiet, attached `-beside-` with no comment |
+| "row 6d…", subtest "the other limit met after the refusal's comment named the reset time" | a limit met after the refusal's notice moves the trial later, and the issue still names the earlier time |
+| "row 6f…", subtests "the next trigger 0 ms / 1000 ms before the reset time, which passes while it reads the issue's state" | the reset time passes during `follow`'s forge read, and the reset removes an unattached refusal without its notice |
+| "row 6g…", subtests "as row 1a", "as row 1b", "as row 9", and "as row 9, the owner closing and reopening the issue after the refusal" | the trial wording counts the limit the owner's close lifted, so the issue says a trial card comes at the reset time, though admission reopens then |
+| "rows 1a to 4b and 9g…", subtest "row 9g…" | another provider's comment after the owner's close and reopen lets a later refusal lean on notices from before the close, and be lifted by it |
+| "row 9f…", one subtest for each route | the `-beside-` closer's borrowed notice is lost once the closers before it are gone, by a failed read, a restart or a clearance |
+| "row 9h…" | step 4 reads only comments, not the opening, for the latest notice |
 | "row 9…" | a refusal whose owed comment failed borrows the earlier holds' notices, so the owner's earlier close lifts it |
 | "rows 9b, 9c and 9d…", subtests 9b, 9c and 9d | a second comment after a restart; a close after the comment that does not lift the hold; an older close that does |
 | "row 9e…" (guard) | the owner's close after a quiet refusal lifts only one hold |
@@ -129,7 +141,9 @@ for a maker and a judge, and for a routed role:
 | "row 6f: a maker's and a judge's settle…" | the engine's follow does not make the refused comment again |
 | "row 8: a maker's and a judge's settle…" | the settle attaches a second undated refusal as `-issue-`, or comments |
 | "rows 9 and 9c: a maker's and a judge's settle…" | the settle's refusal after the owner's close borrows the earlier notices, or a close after the comment does not lift it |
-| "rows 1a, 6, 6b, 6f, 8, 9 and 9c: a routed role's settle…" | a routed role's settle answers otherwise than a maker's |
+| "row 6g, as rows 1a and 9: a maker's and a judge's settle…" | the settle's notice counts the limits the owner's close lifted, made at once or retried |
+| "row 9g: a maker's and a judge's settle…" | a later refusal leans on notices from before the owner's close |
+| "rows 1a, 6, 6b, 6f, 6g, 8, 9 and 9c: a routed role's settle…" | a routed role's settle answers otherwise than a maker's |
 
 ## Readings
 
@@ -211,6 +225,37 @@ and 9c", for a maker and a judge; "R" is `test/activities.test.mjs`, "^rows 1a, 
     closer naming no issue is left to the reset. Against "^row 6f": killed. The subtest with
     `readIssueTimeline` refused failed: the issue lacked "one trial card at
     2026-12-25T22:00:00.000Z".
+
+Receipts 14 to 16 and 18 to 20 ran at `03a94f27`, and 13, 17 and 21 at `031d52a3`, on round 4's fixes. "U" is
+`test/usage-limit.test.mjs`, "D" `test/dispatch-activities.test.mjs`, "R" `test/activities.test.mjs`.
+
+13. **One clock reading in `follow`** (round 3's first finding). The reset's
+    `limitsAt(listed.closers, at)` became `limitsAt(listed.closers, now())`. U, "^row 6f": killed,
+    "the next trigger 1000 ms before the reset time…", "the reset removed the closer without its
+    notice".
+14. **A `-beside-` closer borrows `<h>`'s notice.** `followed`'s borrow became `const { closed,
+    reached } = own;`. U, "^row 9[efh]": killed, row 9e and each route of row 9f, "'closed' !==
+    'open'".
+15. **No close after the notice leaned on.** `latestNotice`'s line `if (entry.kind === 'closed' &&
+    labelled) latest = null;` was removed. U, "^rows 1a to 4b and 9g": killed, "row 2", "the
+    refusal's notice is made".
+16. **The opening counts as a notice.** `let latest = opened;` became `let latest = null;`. U, "^row
+    9h": killed, "the second refusal adds no comment".
+17. **The settle follows the issues first, in the loop.** `? await follow() : {};` became `? {} :
+    {};`. U, "^row 6g": killed, as rows 1a and 1b, "no trial card is said to come at the reset
+    time". As row 9, the comment retried at the next trigger is right without it.
+18. **The settle follows the issues first, in the activity.** `following`'s condition became
+    `false`. D, "^row 6g": killed, maker and judge, at once and retried. R, the routed rows test:
+    killed, both 6g subtests.
+19. **A later closer says the later time.** `trialAt`'s check `refused.some(({ time }) => time <=
+    closer.time)` became `refused.some(({ id }) => id === closer.id)`, the refusal's own notice
+    alone. U, "^row 6d": killed, "the status issue says the later time".
+20. **The name records `<h>`.** `rename`'s suffix became empty. D, "^row 8": killed, maker and
+    judge, the closer named `-issue-30.json` where `-issue-30-beside-abc123.json` was expected.
+21. **A dated limit's closer is followed last.** `follow`'s sort was reversed, so such a closer is
+    followed first. U, "^row 6g": killed, "as row 9, the owner closing and reopening the issue after the
+    refusal", "no trial card is said to come at the reset time". Removing the sort leaves the order to the directory
+    listing, which a test cannot fix, so the reversed order is the mutant.
 
 ### `npm run proof:diff`
 
@@ -618,7 +663,50 @@ scripts`, outside `admission.mjs`:
 - the rest, in `scripts/preflight.mjs` and `src/substrate/forge/`, are the forge's word "issue", not
   closer names.
 
+Round 4's fault classes, searched at `031d52a3`:
+
+- **A closer removed on a clock reading other than the one that chose its notice** (round 3's
+  first finding). `git grep -n "now()" -- src/scheduling/loop.mjs` hits lines 214 (a comment), 337,
+  790, 899, 1191, 1404, 1409, 2068 and 2092. Only 1191, `follow`'s one reading, decides a removal.
+  Line 337, `take`'s `limitsAt`, decides whether a trial is due and removes nothing; a closer that
+  crosses its reset there keeps its notice to the trigger's retry of unnamed holds, as the round-4
+  attacker's report also reads it. The rest time runs, not closers.
+- **A silent closer's borrowed notice rebuilt from the closers listed** (round 3's second finding,
+  F3). `git grep -n -E "\.beside|beside:" -- src` hits `admission.mjs` 49, the name's parse, and
+  `status-issue.mjs` 225, `followed`'s borrow of `closer.beside`, the id the name records; the other
+  hits, in `src/substrate/forge/app.mjs`, are an unrelated function named `beside`. No hit computes
+  a borrowed set from the directory.
+- **A trial's wording counting closers the owner's close followed** (F1). `git grep -n -E
+  "trialAt\(|refusedAgain\(" -- src` hits `activities.mjs` 747, `quietly`, which reads the closers
+  after `following` has followed the issues; `admission.mjs` 99, the definition; and `loop.mjs`
+  1126, `noticed`, which counts the closers as the call starts. That last was an instance: a
+  trigger handed each call the closers as the trigger listed them, so a refusal's comment retried
+  at the trigger that lifted the limit before it still named a trial. It is fixed at `031d52a3`,
+  with the subtest "as row 9, the owner closing and reopening the issue after the refusal", red
+  before the fix. `git grep -n -E "issueState\?\.listed|listed: listed" -- src` now hits only
+  `src/substrate/process.mjs`, an unrelated `listed`.
+
 ### Checks
+
+- **Round 4**, on both judges' round-3 verdicts at `2d893297`, the round-4 attacker's F1 and F2, and
+  the architect's third ruling for F3, ratified at 2213#8266647218:
+  - **Round 3's first finding**, a reset during `follow`'s state read: the architect's probe is two
+    subtests of row 6f. The 1000 ms one failed at `2d893297` ("the reset removed the closer without
+    its notice"); the 0 ms one passed there. Fixed at `a6ff9c1b`.
+  - **Round 3's second finding**, row 9g: red at `a6ff9c1b` ("the refusal's own notice is made",
+    which the third ruling then replaced by the refusal leaning on Codex's later notice). Fixed
+    first at `920944cc`, then by F3's design at `03a94f27`.
+  - **F1**, row 6g: red at `920944cc` in the loop and the settle tests; fixed at `5d246eaf`, and the
+    retried-comment instance at `031d52a3`.
+  - **F2**, row 6d's other order: red at `920944cc`; fixed at `5d246eaf`.
+  - **F3**, rows 9f and 9h: row 9f red at `5d246eaf` on all three routes ("'closed' !== 'open'"); row
+    9h passed there, and receipt 16 shows it discriminates. Fixed at `03a94f27`.
+  - The commit hooks ran the deterministic suite: 7,141 tests at `a6ff9c1b`, 7,334 at `920944cc`,
+    8,128 at `5d246eaf`, 8,136 at `03a94f27` and 7,164 at `031d52a3`, each with 0 fail and 2 todo.
+    The first try at `5d246eaf` failed only on the test matrix, regenerated before the retry.
+  - `npm run budget:package` at `031d52a3`: 15,786 against 15,800. `npm run lint:spec-style`: 0
+    findings.
+  - `npm run proof:diff` above ran at `b64bc44a` and was not run again.
 
 - **Round 2**, on both judges' verdicts at `75c43398`:
   - **A refused timeline read before the reset** (architect A). A trial's refusal reads the issue's
