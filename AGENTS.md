@@ -30,12 +30,12 @@ permission first.
   additions here, work your change orphaned, or test edits `D33` rule 3 permits.
 - **Finished means finished.** Every piece of work states what done means before it starts, and
   you finish against that. A follow-up issue may only cover what falls outside it. Anything
-  inside it that you left undone means the work is not done, and a defect you introduced is
-  never a follow-up. Finishing includes deleting what is obsolete and updating the references
-  and the docs. If you cannot finish, say what is left and leave the card open. Where you make
-  the thing, escalate it in one of the three categories `R-ESCALATE-19` defines, spelled in its
-  order as the engine routes them: `recorded-decision`, `critical` or `ambiguous`. Judging it,
-  you return a verdict and never an escalation (`R-ESCALATE-4`).
+  inside it left undone means the work is not done, and a defect you introduced is never a
+  follow-up unless a judge lists it as non-blocking. Finishing includes deleting what is obsolete
+  and updating references and docs. If you cannot finish, say what is left and leave the card
+  open. Where you make the thing, escalate it in one of the three categories `R-ESCALATE-19`
+  defines, spelled in its order as the engine routes them: `recorded-decision`, `critical` or
+  `ambiguous`. Judging it, you return a verdict and never an escalation (`R-ESCALATE-4`).
 - **Write the acceptance before the work.** The filer loads the acceptance skill first and
   states what done means. Only the author revises it. Judges apply it to makers. Outside work
   gets its own card and acceptance unless `R-CARD-42` makes a test fault the card's own.
