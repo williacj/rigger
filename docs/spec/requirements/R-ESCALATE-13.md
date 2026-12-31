@@ -11,7 +11,7 @@ ABOUTME: Requirement R-ESCALATE-13 of Rigger's requirement register, with any ro
 | no `escalate` key | every category goes to the owner | in |
 | a category's key absent | that category goes to the owner | in |
 | a category's destination `owner` | it goes to the owner | in |
-| `ambiguous` to a declared role | a maker-raised ambiguity goes to that role; every other goes to the owner | in |
+| `ambiguous` to a declared role | a maker-raised ambiguity goes to that role; every other goes to the owner, except as `R-ESCALATE-37` gives | in |
 | `ambiguous` to the kind's maker or one of its judges | the card goes to the owner | in |
 | `critical` or `recorded-decision` to a declared role | refused, naming the category | in |
 | any category to a role the configuration does not declare | refused, naming the role | in |

@@ -322,22 +322,27 @@ test('spent rounds, a continuing maker that answered nothing, a card-local refus
   const roles = Object.fromEntries(['engineer', 'reviewer', 'architect'].map((role) => [role, { agent: 'a.md', provider: 'claude' }]));
   const configured = { escalate: { ambiguous: 'pm' }, roles, sink: silent };
 
-  const spent = nextAction(reviewCard([needsRevision]), ROUNDS, undefined, configured);
-  assert.deepEqual([spent.action, spent.code, spent.destination], ['escalate', 'rounds-spent', 'owner'], 'spent rounds');
-
-  const held = nextAction({ number: 7, title: 'Add a verb', body: BODY, labels: ['type:change'],
-    forge: { stage: 'coding', line: 'rigger-7', branch: true, open: [], merged: [], closed: [] } }, ROUNDS, undefined, configured);
-  assert.deepEqual([held.action, held.class, held.destination], ['escalate', 'card-local', 'owner'], 'a card-local refusal');
-
   const judge = (role) => ({ action: 'escalate', category: 'ambiguous', raiser: 'loop', loopCause: 'judge-failed-twice', pull: 70, head: HEAD, reason: `Judge ${role} failed twice.` });
   const both = { change: { ...ROUNDS.change, judges: ['reviewer', 'architect'] } };
-  const two = nextAction(reviewCard([]), both, undefined, { ...configured, judged: { reviewer: { decision: judge('reviewer') }, architect: { decision: judge('architect') } } });
-  assert.deepEqual([two.action, two.destination, two.loopCause], ['escalate', 'owner', undefined], 'two judges');
-  const one = nextAction(reviewCard([]), both, undefined, { ...configured, judged: { reviewer: { decision: judge('reviewer') }, architect: { decision: undefined } } });
+  const judged = (...failed) => ({ ...configured, judged: Object.fromEntries(both.change.judges.map((role) => [role, { decision: failed.includes(role) ? judge(role) : undefined }])) });
+  const one = nextAction(reviewCard([]), both, undefined, judged('reviewer'));
   assert.deepEqual([one.destination, one.loopCause], ['pm', 'judge-failed-twice'], 'the premise: one judge alone goes to the role');
 
-  const here = await escalationWorld({ pull: true });
-  const continued = await here.l2.settled(here.card, { status: 'fulfilled', value: { exit: 0 } },
-    { dispatch: DISPATCH, continuing: true, startHead: PULL_HEAD, expectedHead: PULL_HEAD, rulings: [], last: true });
-  assert.deepEqual([continued.action, continued.destination], ['escalate', 'owner'], 'a continuing maker that answered nothing');
+  // Each row is a name, L2's answer, and the fields that show the answer is the case named.
+  const rows = [
+    ['spent rounds', () => nextAction(reviewCard([needsRevision]), ROUNDS, undefined, configured), { code: 'rounds-spent' }],
+    ['a continuing maker that answered nothing', async () => {
+      const here = await escalationWorld({ pull: true });
+      return here.l2.settled(here.card, { status: 'fulfilled', value: { exit: 0 } },
+        { dispatch: DISPATCH, continuing: true, startHead: PULL_HEAD, expectedHead: PULL_HEAD, rulings: [], last: true });
+    }, { raiser: 'loop' }],
+    ['a card-local refusal', () => nextAction({ number: 7, title: 'Add a verb', body: BODY, labels: ['type:change'],
+      forge: { stage: 'coding', line: 'rigger-7', branch: true, open: [], merged: [], closed: [] } }, ROUNDS, undefined, configured), { class: 'card-local' }],
+    ['two judges that each failed twice', () => nextAction(reviewCard([]), both, undefined, judged('reviewer', 'architect')), { pull: 70 }],
+  ];
+  for (const [what, answered, shows] of rows) {
+    const answer = await answered();
+    assert.deepEqual([answer.action, answer.destination, answer.loopCause], ['escalate', 'owner', undefined], what);
+    for (const [field, value] of Object.entries(shows)) assert.equal(answer[field], value, `${what}: ${field}`);
+  }
 });
