@@ -130,39 +130,37 @@ in the publish tests left the mutant waiting on an input that had ended. The sam
 engine's tests, and the Ctrl-C row, cover it. Taking any number of arguments did the same, and the row
 for a second argument replaced it.
 
-## Runs at the first round's commit
+## The full suite
 
-At `d0a15ae0`, on macOS with Node v26.15.1 and npm 11.21.3, `npm test` exited 0. Only this entry
-and a merge of `main` at `b36eacba` follow that commit. The merge brings #2225's journal entry and
-`test/judge-dispatch.test.mjs`, and none of this card's files.
+At `08199491`, on macOS with Node v26.15.1 and npm 11.21.3, `npm test` exited 0. After that commit only
+this entry changes.
 
 ```
-ℹ tests 11799
+ℹ tests 11831
 ℹ suites 0
-ℹ pass 11796
+ℹ pass 11828
 ℹ fail 0
 ℹ cancelled 0
 ℹ skipped 1
 ℹ todo 2
-ℹ duration_ms 353146.857708
+ℹ duration_ms 360056.193084
 ```
 
-The full run before it, at `2e110f46`, failed one test of 11799: `every repository a test builds is
-built in the one fixture, and no other route reaches git blind`. "What was found" says why.
+In the first round it passed at `d0a15ae0` with 11796 passes. The run before that, at `2e110f46`, failed
+one test of 11799: `every repository a test builds is built in the one fixture, and no other route
+reaches git blind`. "What was found" says why.
 
 ## The hand run for v0.4.0
 
-This run is of the first round's command, which has changed since.
-
-The coordinator ran the publish command on 2026-12-30 at `1a8cda9e`, after v0.4.0 was out, with its
-arguments naming v0.4.0, the commit and the release notes, and standard input from `/dev/null`. It reached
-the real npm and GitHub. Every check passed, it asked nothing, and it exited 0:
+The coordinator ran the publish command at `08199491`, after v0.4.0 was out, with its arguments naming
+v0.4.0, the commit and the release notes, and standard input from `/dev/null`. It reached the real npm
+and GitHub. Every check passed, it asked nothing, and it exited 0:
 
 ```
 passed: main reaches b324f8d3113a11298c221d63785e60f543a9f37c, and its main run succeeded
 passed: package.json at the commit says 0.4.0
 
-added 148 packages, and audited 149 packages in 1s
+added 148 packages, and audited 149 packages in 4s
 
 40 packages are looking for funding
   run `npm fund` for details
@@ -186,7 +184,8 @@ exit 0
 ```
 
 The coordinator checked before and after: the tags, the GitHub release and npm's modified time for the
-package were unchanged, and the command's temporary folder was gone.
+package were unchanged, and the command's temporary folder was gone. The first round's command passed the
+same run at `1a8cda9e` on 2026-12-30.
 
 ## The first round of judging
 
