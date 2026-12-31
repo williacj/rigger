@@ -64,7 +64,8 @@ function world({ answers = [], terminal = true, programs, fail = [] }) {
       }
       if (!Object.hasOwn(programs, program)) throw new Error(`no stand-in for ${line}`);
       const took = made.takes[program] ?? 0;
-      // As for `spawnSync`, a timeout of 0 is none.
+      // As for `spawnSync`, a timeout of 0 is none, and one below it throws.
+      if (timeout < 0) throw new RangeError(`the timeout ${timeout} is out of range`);
       const bound = timeout || Infinity;
       clock += Math.min(took, bound);
       if (took > bound) return refused(`spawnSync ${program} ETIMEDOUT`, null);

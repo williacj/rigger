@@ -206,7 +206,7 @@ test("output that is not Rigger's usage text is no help", async () => {
   assert.equal(where.asked.length, 2);
 });
 
-for (const [program, took, serving] of [['npx', 295_000, 1], ['npm', 400_000, 0], ['npm', 300_000, 0]]) {
+for (const [program, took, serving] of [['npx', 295_000, 1], ['npm', 400_000, 0], ['npm', 300_000, 0], ['npm', 7_000, 1_000]]) {
   test(`with ${program} taking ${took} ms to answer, the wait still ends at five minutes, and no later answer counts`, async () => {
     const where = publishing();
     where.npm.serving = serving;
