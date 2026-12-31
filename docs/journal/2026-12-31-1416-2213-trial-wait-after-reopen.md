@@ -45,7 +45,23 @@ base is `d2efe5bb`, the merge of #2218's pull request.
 | L2, `src/workflow/` without `gate.mjs` | 2,392 | 2,395 | 2,395 | 2,395 |
 | Package | 15,762 | 15,775 | 15,785 | 15,790 |
 
-L3's row is 3,281 rounded up to the next five, a rise of 5 against the cap of 20. L2's count meets
+On the owner's ruling at 2213#8263127714, the gate's row gives 5 lines to L1's: L1 goes from
+2,120 to 2,125, and the gate from 50 to 45. `npm run budget:package` at `e58b1315`, summed by
+directory, measures every row at or under its value:
+
+| Row | Measured | Row |
+|---|---|---|
+| L0, `src/substrate/` | 4,217 | 4,220 |
+| L1, `src/execution/` | 2,121 | 2,125 |
+| L2, `src/workflow/` without `gate.mjs` | 2,395 | 2,395 |
+| The gate, `gate.mjs` | 43 | 45 |
+| L3, `src/scheduling/` | 3,283 | 3,285 |
+| L5, `src/observation/` | 529 | 530 |
+| L6 | 0 | 0 |
+| CLI and config | 3,189 | 3,190 |
+| Package | 15,777 | 15,790 |
+
+The rows sum to 15,790. L3's row is 3,281 rounded up to the next five, a rise of 5 against the cap of 20. L2's count meets
 its row, so the row is not raised. The package row is the sum of the table's other rows, a rise of 5
 against the cap of 50. One dated paragraph under "Budgets" cites the owner's ruling at
 2213#8255246183 and gives the counts.

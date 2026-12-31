@@ -5626,9 +5626,9 @@ CLI and config row.
 | Budget | Production lines |
 |---|---|
 | L0 | 4,220 |
-| L1 | 2,120 |
+| L1 | 2,125 |
 | L2 | 2,395 |
-| The gate | 50 |
+| The gate | 45 |
 | L3 | 3,285 |
 | L5 | 530 |
 | L6 | 0 |
@@ -5712,7 +5712,9 @@ Waiting an hour for the first limit after the owner reopens admission during a t
 L3's row and the package total by 5 each, on 2026-12-31, on the owner's ruling at 2213#8255246183.
 `npm run budget:package` measures `src/scheduling/` at 3,281 lines at the head, and `src/workflow/`
 without `gate.mjs` at 2,395. L3's row is its count rounded up to the next five, L2's row is not
-raised, and the package total is the sum of the rows.
+raised, and the package total is the sum of the rows. On 2026-12-31, on the owner's ruling at
+2213#8263127714, the gate's row gives 5 lines to L1's, where `npm run budget:package` measures
+`src/execution/` at 2,121 lines at the head and `gate.mjs` at 43.
 
 #2056 deletes v0's path for a card's work, which the card workflow replaces. Its pull request lowers
 L3's row and the package total by the production lines it takes out of `src/scheduling/`, less those it
