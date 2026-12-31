@@ -134,17 +134,52 @@ test('given a card whose maker\'s outcome moves it to Review, L3 dispatches the 
   assert.equal(releases.length, 1);
 });
 
-test('in that case, the fake forge reads only the settle\'s pull facts and moved card\'s acceptance history before the judges\' dispatch', SETTLES_WITHIN, async () => {
-  const built = await readyPull();
-
-  const settle = built.log.findLastIndex((entry) => entry.read?.[0] === 'readPullRequests' && entry.read[1] === 'rigger-3');
-  const judges = at(built, (entry) => appended(entry, 'L3', 'dispatch', (each) => each.fields.role === 'reviewer'));
-  assert.ok(settle > 0 && judges > settle, JSON.stringify(built.log));
+// L3 starts a card's judges at once, in no fixed order, and reads the forge again after each one
+// ends. So the window of reads made before the judges ends at whichever judge's dispatch is first.
+// It starts at the first pull-request read after the maker ends, so a repeated one falls inside it.
+function assertOnlySettleReads(built) {
+  const dispatched = at(built, (entry) => appended(entry, 'L3', 'dispatch', (each) => each.fields.role === 'engineer'));
+  const ended = at(built, (entry) => appended(entry, 'L1', 'dispatch.end', (each) => each.dispatch === built.log[dispatched]?.append.dispatch));
+  assert.ok(dispatched >= 0 && ended > dispatched, `the maker's dispatch did not end: ${JSON.stringify(built.log)}`);
+  const settle = built.log.findIndex((entry, index) => index > ended && entry.read?.[0] === 'readPullRequests' && entry.read[1] === 'rigger-3');
+  const judges = at(built, (entry) => appended(entry, 'L3', 'dispatch', (each) => ['reviewer', 'architect'].includes(each.fields.role)));
+  assert.ok(settle > ended && judges > settle, JSON.stringify(built.log));
   const between = built.log.slice(settle + 1, judges).filter((entry) => entry.read !== undefined);
   // The settle reads its pull facts once; the accepted move also reads this card's history.
   assert.deepEqual(between.map((entry) => entry.read).sort(), [['readCheckStates', HEAD], ['readComments', 1003], ['readDiff', 1003], ['readEffectiveRules', 'main'], ['readIssueHistory', 3], ['readMergeBase', 1003], ['readMergeable', 1003]]);
-  const dispatched = at(built, (entry) => appended(entry, 'L3', 'dispatch', (each) => each.fields.role === 'engineer'));
-  assert.ok(built.log.slice(dispatched, settle).some((entry) => appended(entry, 'L1', 'dispatch.end')), 'the settle read came before the maker ended');
+}
+
+test('in that case, the fake forge reads only the settle\'s pull facts and moved card\'s acceptance history before the judges\' dispatch', SETTLES_WITHIN, async () => {
+  assertOnlySettleReads(await readyPull());
+});
+
+// The world of `readyPull` with the `second` judge's directory held back until the `first` judge's
+// dispatch has ended and the pull request's comments have been read after it, pulled once.
+async function judgedInTurn(first, second) {
+  let built;
+  let making;
+  const dispatchOf = (role) => at(built, (entry) => appended(entry, 'L3', 'dispatch', (each) => each.fields.role === role));
+  const endOf = (role) => at(built, (entry) => appended(entry, 'L1', 'dispatch.end', (each) => each.dispatch === built.log[dispatchOf(role)]?.append.dispatch));
+  const firstEndedAndRead = () => endOf(first) >= 0 && built.log.slice(endOf(first)).some((entry) => entry.read?.[0] === 'readComments' && entry.read[1] === 1003);
+  const judgeDirectory = async (card, role, head) => {
+    if (role === second) await waitFor(firstEndedAndRead, 20_000);
+    making ??= makingJudgeDirectories(join(built.scratch, 'workspaces'));
+    return making(card, role, head);
+  };
+  built = judgeWorld({ cards: [cardIn(3, COLUMNS.ready)], judgeDirectory });
+
+  await built.loop.pull();
+
+  assert.ok(endOf(first) >= 0 && dispatchOf(second) > endOf(first), `the ${first}'s dispatch did not end before the ${second}'s started: ${JSON.stringify(built.log)}`);
+  return built;
+}
+
+test('in that case, where the architect\'s dispatch starts and ends before the reviewer\'s starts, the forge serves no other read before the first judge\'s dispatch', SETTLES_WITHIN, async () => {
+  assertOnlySettleReads(await judgedInTurn('architect', 'reviewer'));
+});
+
+test('in that case, where the reviewer\'s dispatch starts and ends before the architect\'s starts, the forge serves no other read before the first judge\'s dispatch', SETTLES_WITHIN, async () => {
+  assertOnlySettleReads(await judgedInTurn('reviewer', 'architect'));
 });
 
 test('in that case, the ask after the settle carries exactly the facts the settle answered, its review reads fulfilled, and the judges are dispatched at the head and base the forge served', SETTLES_WITHIN, async () => {
