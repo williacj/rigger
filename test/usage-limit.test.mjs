@@ -1735,6 +1735,29 @@ test('row 8: of two trials refused in a row with no reset time, the second adds 
   assert.equal(issue.comments.length, comments);
 });
 
+// The break: another provider's refused trial makes the first trial refused on Claude quiet, so it
+// adds no comment and is attached beside the issue's notices.
+// proves R-SCHED-176
+test('row 8, two providers: the first trial refused on one provider comments, whatever trial another provider refused before', SETTLES_WITHIN, async () => {
+  const world = followingWorld();
+  const start = world.clock.now();
+  await limitedUndated(world);
+  closedBy(world, 'hold-cq.json', start, { provider: 'codex' });
+  closedBy(world, 'hold-tq.json', start + HOUR, { provider: 'codex', trial: true });
+  await pullAt(world, start + HOUR);
+  const [issue] = openStatus(world);
+  const comments = issue.comments.length;
+  world.agent.plan(7, 'reviewer', { print: UNDATED, exit: 1 });
+  const before = world.dispatched('reviewer').length;
+  assert.equal(await pullAt(world, start + 3 * HOUR), before + 1, 'the premise: a trial at three hours, both waits run');
+  const refusal = world.admission().closers.find(({ time }) => time === world.clock.now());
+  assert.equal(refusal?.limit?.trial, true, 'the premise: Claude\'s first trial refused');
+  assert.equal(refusal.limit.provider, 'claude', 'the premise: the refusal is on Claude');
+  assert.ok(issue.comments.length > comments, 'Claude\'s first refused trial comments on the status issue');
+  assert.match(refusal.name, /^hold-[0-9a-z]+-issue-[1-9][0-9]*\.json$/);
+  world.agent.plan(7, 'reviewer', { exit: 0 });
+});
+
 /** Row 9's refusal, its comment refused, and the next trigger, a fresh invocation's a millisecond after it. */
 async function commentFailed() {
   const scene = await reopenedDuringTrial({ refused: 1, failing: 'postIssueComment' });

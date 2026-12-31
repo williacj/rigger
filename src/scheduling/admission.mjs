@@ -79,11 +79,11 @@ const doubles = ({ id, time, limit }, closers) => limit?.trial === true && limit
   && closers.some((other) => other.id !== id && other.limit?.provider === limit.provider && other.limit.resetsAt === undefined && other.time <= time);
 
 /**
- * Whether `closer` is a trial's refusal that doubles the wait after another among `closers` that
- * did, whose notice then links it to the status issue without a comment (`R-SCHED-176`).
+ * Whether `closer` is a trial's refusal that doubles the wait after another of its provider's among
+ * `closers` that did, whose notice then links it to the status issue without a comment (`R-SCHED-176`).
  */
-export const refusedAgain = (closer, closers) => doubles(closer, closers)
-  && closers.some((other) => other.id !== closer.id && other.time <= closer.time && doubles(other, closers));
+export const refusedAgain = (closer, closers) => doubles(closer, closers) && closers.some((other) => other.id !== closer.id
+  && other.limit?.provider === closer.limit.provider && other.time <= closer.time && doubles(other, closers));
 
 /** When the wait of `its`, one provider's closers with no reset time, has run: an hour, doubled for each that doubles it, never more than 24 hours, from the latest. */
 const waited = (its) => Math.max(...its.map(({ time }) => time)) + Math.min(HOUR * 2 ** its.filter((closer) => doubles(closer, its)).length, LONGEST);
