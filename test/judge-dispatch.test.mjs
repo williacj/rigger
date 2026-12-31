@@ -2270,9 +2270,8 @@ test('the role a judge\'s two failures go to is given the card, its acceptance, 
   built.repository.comment(1007, `${judgeVerdict(undefined, 'architect')}\nPRIVATE JUDGE VERDICT`, '2026-11-21T00:00:00Z');
   await causing(built, cause);
   const [run] = runsOf(built, 7, 'pm');
-  const given = JSON.stringify(run);
-  const [{ body }] = routingComments(built);
-  const [, reason] = /Rigger gave this reason:\n([^\n]*)/.exec(body);
+  const given = run.input;
+  const [{ reason }] = escalationsOf(built);
   assert.match(reason, /^Judge reviewer failed twice/);
   for (const text of [reason, 'card #7', HEAD, '#1007', 'The verb prints its help.']) assert.ok(given.includes(text), `the instruction holds ${text}`);
   assert.doesNotMatch(given, /PRIVATE JUDGE VERDICT/);
