@@ -16,3 +16,6 @@ the engine: its branch, its route and what the reading found.
   `event-refused`, because `endRecordedGroups` throws an error with no code
   (`src/execution/run.mjs:778-781`). Read, not run. It is outside this card and needs its own.
 - **`doc-references.json`:** unchanged; `check:references` asked for no entry.
+- **Preflight:** `npm run preflight -- 2240` at `51326c4d` reported `clean: failed` on one untracked
+  file under `.claude-tmp/`, the session shell's own output file for the running command. Every
+  other line it reported passed.
