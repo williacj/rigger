@@ -1444,7 +1444,8 @@ test('row 8: a maker\'s and a judge\'s settle of a second trial refused with no 
     const scene = await sharedTrial({ judges, role, end: limitedExit(), closers: undatedBefore(3, 1) });
     const refusal = scene.refusal();
     assert.equal(scene.told(refusal.id).length, 0, 'no comment');
-    assert.equal(refusal.name, `hold-${refusal.id}-beside-${STATUS_ISSUE.number}.json`);
+    // The issue's opening, naming hold `abc123`, is the latest notice on it.
+    assert.equal(refusal.name, `hold-${refusal.id}-issue-${STATUS_ISSUE.number}-beside-abc123.json`);
   });
 });
 
@@ -1452,13 +1453,12 @@ test('row 8: a maker\'s and a judge\'s settle of a second trial refused with no 
 // taken for one written since that close, so the trial refused after it is attached beside the
 // earlier holds, with no comment, and the close before it lifts it.
 // proves R-SCHED-175, R-SCHED-176, R-SCHED-181
-test('row 2, two providers: a maker\'s and a judge\'s settle of a trial refused after the owner\'s close and reopen and another provider\'s notice since then comments, and waits its own hour', async (t) => {
+test('row 9g: a maker\'s and a judge\'s settle of a trial refused after the owner\'s close and reopen and another provider\'s notice since then is lifted by no close before it, and waits its own hour', async (t) => {
   for (const [whose, judges, role] of SETTLED) await t.test(whose, async () => {
     const scene = await sharedTrial({ judges, role, end: limitedExit(), linked: true, reopened: true, another: true });
     const { id, name, limit } = scene.refusal();
     assert.equal(limit.provider, 'claude', 'the premise: the trial\'s refusal is on Claude');
-    assert.equal(name, `hold-${id}-issue-${STATUS_ISSUE.number}.json`, 'attached as its own notice');
-    assert.equal(scene.told(id).length, 1, 'its comment is made');
+    assert.equal(name, `hold-${id}-issue-${STATUS_ISSUE.number}-beside-x.json`, 'it leans on Codex\'s notice, the latest, made after the close');
     await scene.follow();
     assert.deepEqual(scene.read().closers.map((closer) => closer.id).sort(), [id, 'x'].sort(), 'the owner\'s close lifts the earlier holds, and not the refusal or Codex\'s');
     assert.equal(limitsAt(scene.read().closers, NOW + HOUR - 1).due, false, 'no trial short of the refusal\'s hour');
@@ -1468,8 +1468,8 @@ test('row 2, two providers: a maker\'s and a judge\'s settle of a trial refused 
 
 // The break: a trial refused with a reset time after the owner's close and reopen counts the limits
 // that close lifted, so the status issue says a trial card comes at that time, though cards are admitted then.
-// proves R-SCHED-177
-test('rows 1a and 9, the trial refused with a reset time: a maker\'s and a judge\'s settle after the owner\'s close and reopen says cards are admitted again at that time', async (t) => {
+// proves R-SCHED-175, R-SCHED-177
+test('row 6g, as rows 1a and 9: a maker\'s and a judge\'s settle after the owner\'s close and reopen says cards are admitted again at that time', async (t) => {
   for (const [whose, judges, role] of SETTLED) for (const failing of [false, true]) await t.test(`${whose}${failing ? ', its comment refused and made at the engine\'s follow' : ''}`, async () => {
     const refused = failing ? {} : undefined;
     const scene = await sharedTrial({ judges, role, end: limitedExit(RESETS), linked: true, reopened: true, refused });

@@ -1554,9 +1554,9 @@ async function trialAfter(world, from, wait = HOUR) {
 
 // The break: the owner's reopening during a trial leaves the trial's refusal counted as a refusal of
 // the limit the owner lifted, so the next limit's trial waits two hours, or more, in place of one;
-// or the reopening lifts the refusal itself.
+// or the reopening lifts the refusal itself, or a later notice of another hold lets it.
 // proves R-SCHED-175, R-SCHED-176, R-SCHED-181
-test('rows 1a to 4b: a limit a trial meets after the owner reopened admission while it ran waits an hour, whatever reopened it, however many trials were refused before, and whichever trigger comes first', SETTLES_WITHIN, async (t) => {
+test('rows 1a to 4b and 9g: a limit a trial meets after the owner reopened admission while it ran waits an hour, whatever reopened it, however many trials were refused before, and whichever trigger comes first', SETTLES_WITHIN, async (t) => {
   for (const [row, given] of [['1a', {}], ['1b', { left: true }], ['2', { refused: 1 }], ['3', { resume: true }]]) await t.test(`row ${row}: ${JSON.stringify(given)}`, async () => {
     const { world, issue, refusal } = await reopenedDuringTrial(given);
     const told = given.left || given.resume ? world.statusIssues().find((each) => names(each, refusal.id)) : issue;
@@ -1564,33 +1564,20 @@ test('rows 1a to 4b: a limit a trial meets after the owner reopened admission wh
     if (given.left) assert.equal(told.state ?? 'open', 'open', 'on a new status issue');
     await trialAfter(world, refusal.time);
   });
-  // Row 2 with a second provider: Codex's limit, met by a card of its own, comments on the status
-  // issue after the reopening, a second before the trial meets Claude's limit.
-  await t.test('row 2: {"refused":1}, a second provider\'s notice made between the reopening and the refusal', async () => {
+  // Row 9g: row 2, whose refusal is the second in a row, as in row 8, with Codex's limit, met by a
+  // card of its own, commenting on the status issue after the reopening, a second before the refusal.
+  await t.test('row 9g: a second provider\'s notice made between the reopening and the refusal', async () => {
     const { world, issue, refusal } = await reopenedDuringTrial({ refused: 1, between: async (world, issue) => {
       closedBy(world, `hold-x-issue-${issue.number}.json`, world.clock.now(), { provider: 'codex' });
       await world.issues.writes.postIssueComment(issue.number, 'Another limit on codex\n\nHold: `x`\n');
       await world.clock.advance(world.clock.now() + 1000);
     } });
     assert.equal(refusal.limit.provider, 'claude', 'the premise: the refusal is on Claude');
-    assert.ok(names(issue, refusal.id), 'the refusal\'s own notice is made');
+    assert.equal(refusal.beside, 'x', 'the refusal leans on Codex\'s notice, the latest, made after the close');
     world.agent.plan(7, 'reviewer', { exit: 0 });
     assert.equal(await pullAt(world, refusal.time + 1), 3, 'no trial just after the refusal');
     assert.deepEqual(world.admission().closers.map(({ id }) => id).sort(), [refusal.id, 'x'].sort(), 'the closers before the reopening are removed, and the refusal and Codex\'s hold remain');
     await trialAfter(world, refusal.time);
-  });
-  // Rows 1a, 1b and 9 with a reset time: the owner's close lifts the limit before the refusal, so
-  // no limit with no reset time is left, whether the refusal's comment is made at once or, refused, at the next trigger.
-  for (const [row, given] of [['1a', {}], ['1b', { left: true }], ['9', { failing: 'postIssueComment' }]]) await t.test(`row ${row}, the trial refused with a reset time: the status issue says cards are admitted again at it`, async () => {
-    const { world, refusal } = await reopenedDuringTrial({ ...given, print: REFUSED, start: Date.parse(RESETS) - 5 * HOUR });
-    assert.equal(refusal.limit.resetsAt, RESETS, 'the premise: the refusal gives the reset time');
-    await pullAt(world, refusal.time + 1);
-    assert.deepEqual(world.admission().closers.map(({ id }) => id), [refusal.id], 'the premise: the owner\'s close lifted the limit before the refusal');
-    const said = world.statusIssues().flatMap((issue) => [issue.body, ...issue.comments]).filter((text) => text.includes(`Hold: \`${refusal.id}\``)).join('\n');
-    assert.doesNotMatch(said, trialSaid(RESETS), 'no trial card is said to come at the reset time');
-    assert.match(said, new RegExp(`admits cards again at ${RESETS.replace(/[.]/g, '\\.')}`));
-    await pullAt(world, Date.parse(RESETS));
-    assert.equal(world.admission().state, 'open', 'admission reopens at the reset time');
   });
   // Row 4a: the refusal and the triggers after it, before the hour and at it, are one invocation's,
   // the one whose trial met the limit; its first trigger removes the closers before the refusal.
@@ -1615,6 +1602,23 @@ test('rows 1a to 4b: a limit a trial meets after the owner reopened admission wh
     world.agent.plan(7, 'reviewer', { exit: 0 });
     assert.equal(await pullAt(world, refusal.time + at), 2 + trials, 'a trial only at the hour');
     assert.equal(world.admission().state, trials === 1 ? 'open' : 'closed');
+  });
+});
+
+// The break: a trial refused with a reset time after the owner's close counts the limit that close
+// lifted, so the status issue says one trial card comes at that time, though admission reopens then.
+// proves R-SCHED-175, R-SCHED-177
+test('row 6g: a trial refused with a reset time after the owner\'s close, the limit before it lifted, says cards are admitted again at that time, and they are', SETTLES_WITHIN, async (t) => {
+  for (const [row, given] of [['1a', {}], ['1b', { left: true }], ['9', { failing: 'postIssueComment' }]]) await t.test(`as row ${row}`, async () => {
+    const { world, refusal } = await reopenedDuringTrial({ ...given, print: REFUSED, start: Date.parse(RESETS) - 5 * HOUR });
+    assert.equal(refusal.limit.resetsAt, RESETS, 'the premise: the refusal gives the reset time');
+    await pullAt(world, refusal.time + 1);
+    assert.deepEqual(world.admission().closers.map(({ id }) => id), [refusal.id], 'the premise: the owner\'s close lifted the limit before the refusal');
+    const said = world.statusIssues().flatMap((issue) => [issue.body, ...issue.comments]).filter((text) => text.includes(`Hold: \`${refusal.id}\``)).join('\n');
+    assert.doesNotMatch(said, trialSaid(RESETS), 'no trial card is said to come at the reset time');
+    assert.match(said, new RegExp(`admits cards again at ${RESETS.replace(/[.]/g, '\\.')}`));
+    await pullAt(world, Date.parse(RESETS));
+    assert.equal(world.admission().state, 'open', 'admission reopens at the reset time');
   });
 });
 
@@ -1900,6 +1904,79 @@ test('row 9e: the owner\'s close of the status issue after a second trial refuse
   world.agent.plan(7, 'reviewer', { exit: 0 });
   await world.pull();
   assert.equal(world.admission().state, 'open');
+});
+
+// The break: a hold attached beside another's notice borrows it from the closers still listed, so
+// once those are gone the owner's close after it lifts nothing, and Rigger opens another status issue.
+// proves R-SCHED-175, R-SCHED-176
+test('row 9f: the owner\'s close after a second trial refused without a comment lifts its hold, however the closers before it went', SETTLES_WITHIN, async (t) => {
+  for (const how of ['its timeline read failing once after they were followed', 'Rigger stopping between their removal and its follow', 'a dispatch started between the two refusals meeting no limit after the close']) await t.test(how, async () => {
+    const world = followingWorld();
+    await limitedUndated(world);
+    await pullAt(world, world.clock.now() + HOUR);
+    await pullAt(world, world.clock.now() + 2 * HOUR);
+    const closers = world.admission().closers;
+    const quiet = closers.find(({ beside }) => beside !== undefined);
+    assert.ok(quiet !== undefined, 'the premise: the second refusal is attached beside a notice');
+    const [issue] = openStatus(world);
+    await world.issues.writes.closeIssue(issue.number);
+    const handle = moduleOver(world.directory);
+    if (how.startsWith('a dispatch')) await handle.unlimited({ provider: 'claude', started: quiet.time - 1, card: 99 });
+    else for (const each of closers.filter(({ id }) => id !== quiet.id)) await handle.open(each.name, { issue: issue.number });
+    assert.deepEqual(world.admission().closers.map(({ id }) => id), [quiet.id], 'the premise: only the second refusal\'s closer is left');
+    world.agent.plan(7, 'reviewer', { exit: 0 });
+    if (how.startsWith('its timeline')) {
+      const read = world.issues.reads.readIssueTimeline;
+      world.issues.reads.readIssueTimeline = async () => {
+        world.issues.reads.readIssueTimeline = read;
+        throw new Error('HTTP 502 refusing the timeline once');
+      };
+      await world.pull();
+      assert.deepEqual(world.admission().closers.map(({ id }) => id), [quiet.id], 'the premise: the failed read leaves the hold');
+    }
+    await world.pull();
+    assert.equal(world.admission().state, 'open', 'the close lifts the hold');
+    assert.deepEqual(world.statusIssues().map(({ number }) => number), [issue.number], 'no other status issue is opened');
+  });
+});
+
+// The break: a hold attached beside the issue's notices reads only their comments, so where the
+// first refusal's notice opened the issue, the second comments, or the owner's close lifts it not.
+// proves R-SCHED-175, R-SCHED-176
+test('row 9h: where the first trial refused opened a new status issue, the second adds no comment, and the owner\'s close of that issue lifts both holds', SETTLES_WITHIN, async () => {
+  const world = followingWorld();
+  // The limit's own notice is refused each time, so the first refusal's opening is the first notice.
+  const limitOf = (text) => world.admission().closers?.find(({ id }) => text.includes(`Hold: \`${id}\``) && !world.admission().closers.find((each) => each.id === id).limit?.trial);
+  const { openIssue, postIssueComment } = world.issues.writes;
+  world.issues.writes.openIssue = async (title, body, ...rest) => {
+    if (limitOf(body)) throw new Error('HTTP 502 refusing the limit\'s notice');
+    return openIssue(title, body, ...rest);
+  };
+  world.issues.writes.postIssueComment = async (number, body) => {
+    if (limitOf(body)) throw new Error('HTTP 502 refusing the limit\'s notice');
+    return postIssueComment(number, body);
+  };
+  // Each pull fails only by the limit's refused notice, which it reports.
+  const pulling = async (at) => {
+    await world.clock.advance(at);
+    await world.pull();
+  };
+  world.agent.plan(7, 'reviewer', { print: UNDATED, exit: 1 });
+  await pulling(world.clock.now());
+  assert.equal(openStatus(world).length, 0, 'the premise: the limit\'s notice was refused');
+  await pulling(world.clock.now() + HOUR);
+  const [issue] = openStatus(world);
+  const [first] = world.admission().closers.filter(({ limit }) => limit.trial);
+  assert.ok(issue?.body.includes(`Hold: \`${first?.id}\``), 'the premise: the first refusal opened the status issue');
+  await pulling(world.clock.now() + 2 * HOUR);
+  const second = world.admission().closers.find(({ limit, id }) => limit.trial && id !== first.id);
+  assert.ok(second !== undefined, 'the premise: the second trial refused');
+  assert.ok(!names(issue, second.id), 'the second refusal adds no comment');
+  await world.issues.writes.closeIssue(issue.number);
+  world.agent.plan(7, 'reviewer', { exit: 0 });
+  await pulling(world.clock.now());
+  const left = (world.admission().closers ?? []).map(({ id }) => id);
+  assert.ok(!left.includes(first.id) && !left.includes(second.id), 'the owner\'s close lifts both holds');
 });
 
 // The break: a refused close of the status issue keeps admission closed, or the issue left open goes

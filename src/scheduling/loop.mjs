@@ -1099,11 +1099,10 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
    * issue numbers the other hold closers name. L3 makes each rename L2 answers through `admission.mjs`
    * and hands L2 the outcome unread, as `Promise.allSettled` records it, before L2 writes again.
    * A closer naming an issue is followed only where L3 read that issue's state, `issueState`, as `{
-   * issue, state, listed }`, `listed` the closers as the trigger listed them. From them L3 hands L2
-   * `beside`, the ids of the other closers naming the issue, or of every other closer where it names
-   * none, and `trialAt`, as `admission.mjs` says it; a closer naming no issue is also handed `quiet`,
-   * whether `refusedAgain` calls it a silent refusal. It is followed only while the closer still names the issue that state was read for: a
-   * call queued behind another that renamed the closer hands L2 nothing, and the next trigger reads
+   * issue, state, listed }`, `listed` the closers as the trigger listed them, from which L3 hands L2
+   * `trialAt`, as `admission.mjs` says it; a closer naming no issue is handed `quiet`, whether
+   * `refusedAgain` calls it a silent refusal. It is followed only while the closer still names the
+   * issue that state was read for: a call queued behind another that renamed the closer hands L2 nothing, and the next trigger reads
    * the issue it now names. L3 hands L2 that state; where L2 answers that the notice closed for that
    * hold, L3 removes its closer through `admission.mjs`, the event naming the issue's close as what
    * reopened admission. A removal whose event the sink refused answers as `unrecorded`, the refusal,
@@ -1126,7 +1125,7 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
       // A trigger's call reads the closers as the trigger listed them, so that the closers it removed
       // first do not make a silent link look like a notice owed.
       const listed = issueState?.listed ?? closers;
-      const steps = l2.notice({ closer, others, hold, admission: admissionPath(state), trialAt: trialAt(closer, listed), ...(issueState === undefined ? { quiet: refusedAgain(closer, listed) } : { state: issueState.state }), beside: listed.filter((each) => each.issue === (closer.issue ?? each.issue) && each.id !== id).map((each) => each.id) });
+      const steps = l2.notice({ closer, others, hold, admission: admissionPath(state), trialAt: trialAt(closer, listed), ...(issueState === undefined ? { quiet: refusedAgain(closer, listed) } : { state: issueState.state }) });
       let { done, value } = await steps.next();
       while (!done) {
         const asked = value;

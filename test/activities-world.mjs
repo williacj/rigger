@@ -130,7 +130,7 @@ export const noticeQueue = (admission = '/state/admission') => ({
  * and `follow` in `src/scheduling/loop.mjs` drive them: each rename a call asks for is made through
  * that handle, and its outcome handed back. A hold's call is handed its closer. A follow of issue
  * `issue` makes one call for each closer naming it, as the closers were listed as it started: each
- * is handed the state `open`, the ids of the other closers naming it and `trialAt`, and its closer
+ * is handed the state `open` and `trialAt`, and its closer
  * is removed where L2 answers the notice closed for it. The follow answers the last call's answer,
  * or the first that failed.
  */
@@ -152,8 +152,7 @@ export const sharedQueue = (handle, admission = '/state/admission') => {
       const listed = handle().read().closers ?? [];
       let answer;
       for (const closer of listed.filter((each) => each.issue === String(issue))) {
-        const beside = listed.filter((each) => each.issue === closer.issue && each.id !== closer.id).map(({ id }) => id);
-        answer = await driven(closer, notice({ closer, others: [], state: 'open', beside, trialAt: trialAt(closer, listed) }));
+        answer = await driven(closer, notice({ closer, others: [], state: 'open', trialAt: trialAt(closer, listed) }));
         if (answer?.failed !== undefined) return answer;
       }
       return answer;

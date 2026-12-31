@@ -741,11 +741,10 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
   const notified = (card) => {
     const hold = holds.get(card);
     // A trial's refused dispatch is noticed as v0's `noticed` has it: without a comment where it
-    // doubles the wait after another, and naming when its trial card comes where it gives a reset time;
-    // `beside`, the other closers' ids, are the holds whose notice it would follow without one.
+    // doubles the wait after another, and naming when its trial card comes where it gives a reset time.
     const quietly = (notice, closer) => (asked) => {
       const listed = closer?.limit?.trial === true ? admission.read().closers ?? [] : undefined;
-      return notice({ ...asked, ...(listed && { quiet: refusedAgain(closer, listed), trialAt: trialAt(closer, listed), beside: listed.filter(({ id }) => id !== closer.id).map(({ id }) => id) }) });
+      return notice({ ...asked, ...(listed && { quiet: refusedAgain(closer, listed), trialAt: trialAt(closer, listed) }) });
     };
     // One with a reset time first follows each status issue the closers name, as L3's trigger does, so
     // a close of the owner's has lifted the holds it followed before the notice says when a trial card

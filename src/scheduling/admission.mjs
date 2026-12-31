@@ -14,10 +14,11 @@ const ID = /^[0-9a-z]+$/;
 
 /**
  * A closer's name, by its kind; a hold's may carry the number after `after-`, 0 for a repository
- * that held no issue or pull request, or the positive number after `issue-` or `beside-`.
+ * that held no issue or pull request, or the positive number after `issue-`, which `beside-` and a
+ * hold's id may follow.
  */
 const OWNER = /^owner-([0-9a-z]+)\.json$/;
-const HOLD = /^hold-([0-9a-z]+)(?:-after-(0|[1-9][0-9]*)|-(issue|beside)-([1-9][0-9]*))?\.json$/;
+const HOLD = /^hold-([0-9a-z]+)(?:-after-(0|[1-9][0-9]*)|-issue-([1-9][0-9]*)(?:-beside-([0-9a-z]+))?)?\.json$/;
 
 /** The admission directory inside state directory `directory`. */
 export const admissionPath = (directory) => join(directory, 'admission');
@@ -38,14 +39,14 @@ const randomId = () => randomBytes(16).toString('hex');
 /**
  * What a closer's name says of it, or undefined where the name is of no closer form. A hold's
  * number is the string of digits its name writes, so a number of any length reads back exactly; a
- * `beside-` name also says `beside`, that the notices of the other holds naming its issue stand for its own.
+ * `beside-` name also says `beside`, the id of the hold whose notice on its issue stands for its own.
  */
 function parseName(name) {
   const owner = OWNER.exec(name);
   if (owner) return { kind: 'owner', id: owner[1] };
   const hold = HOLD.exec(name);
   if (!hold) return undefined;
-  return { kind: 'hold', id: hold[1], ...(hold[2] !== undefined && { after: hold[2] }), ...(hold[4] !== undefined && { issue: hold[4] }), ...(hold[3] === 'beside' && { beside: true }) };
+  return { kind: 'hold', id: hold[1], ...(hold[2] !== undefined && { after: hold[2] }), ...(hold[3] !== undefined && { issue: hold[3] }), ...(hold[4] !== undefined && { beside: hold[4] }) };
 }
 
 /** The first wait for a trial after a usage limit with no reset time, and the longest (`R-SCHED-181`). */
@@ -378,12 +379,13 @@ export function admission({ directory, run, now, sink, ids = randomId, fs = node
    * id, which may be 0 after `after` alone. Answers `{ name }`, the new name, and records one `admission.rename` event; or `{ gone }`
    * where the closer was gone, recording nothing.
    */
-  function rename(name, { rename: to, number }) {
+  function rename(name, { rename: to, number, beside }) {
     const named = parseName(name);
-    if (named?.kind !== 'hold' || !['after', 'issue', 'beside'].includes(to) || !Number.isSafeInteger(number) || number < (to === 'after' ? 0 : 1)) {
-      throw new Error(`admission renames only a hold closer to after, issue or beside a number, not ${JSON.stringify(name)} to ${JSON.stringify({ to, number })}`);
+    if (named?.kind !== 'hold' || !['after', 'issue'].includes(to) || !Number.isSafeInteger(number) || number < (to === 'after' ? 0 : 1)
+      || (beside !== undefined && (to !== 'issue' || !ID.test(beside)))) {
+      throw new Error(`admission renames only a hold closer to after or issue a number, beside a hold's id only after issue, not ${JSON.stringify(name)} to ${JSON.stringify({ to, number, beside })}`);
     }
-    const renamed = `hold-${named.id}-${to}-${number}.json`;
+    const renamed = `hold-${named.id}-${to}-${number}${beside === undefined ? '' : `-beside-${beside}`}.json`;
     try {
       fs.renameSync(join(dir, name), join(dir, renamed));
     } catch (error) {

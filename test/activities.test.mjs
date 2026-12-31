@@ -1341,7 +1341,7 @@ const trialSaid = (at) => new RegExp(`one trial card at ${at.replace(/[.]/g, '\\
 // a refusal the owner's reopening made the first, keeps a reset time from the status issue, comments
 // on a second undated refusal, or leaves a refused comment unmade or lifted by an earlier close.
 // proves R-SCHED-175, R-SCHED-176, R-SCHED-177, R-SCHED-181
-test('rows 1a, 6, 6b, 6f, 8, 9 and 9c: a routed role\'s settle of a trial\'s refusal answers as a maker\'s does', async (t) => {
+test('rows 1a, 6, 6b, 6f, 6g, 8, 9 and 9c: a routed role\'s settle of a trial\'s refusal answers as a maker\'s does', async (t) => {
   await t.test('row 1a: after the owner closed and reopened the issue, the refusal comments, and its limit waits an hour once the closers before it are gone', async () => {
     const scene = await routedShared({ first: 1, reopened: true });
     const refusal = scene.refusal();
@@ -1367,11 +1367,26 @@ test('rows 1a, 6, 6b, 6f, 8, 9 and 9c: a routed role\'s settle of a trial\'s ref
     await scene.follow();
     assert.match(scene.told(id)[0]?.body ?? '', trialSaid('2026-12-25T22:00:00.000Z'));
   });
+  for (const failing of [false, true]) await t.test(`row 6g: after the owner closed and reopened the issue, a refusal with a reset time says cards are admitted again at it${failing ? ', its comment refused and made at the engine\'s follow' : ''}`, async () => {
+    const refused = failing ? {} : undefined;
+    const scene = await routedShared({ resetsAt: '2026-12-25T22:00:00.000Z', first: 3, trials: 1, linked: true, reopened: true, refused });
+    const { id } = scene.refusal();
+    if (failing) {
+      assert.equal(scene.told(id).length, 0, 'the premise: the comment was refused');
+      refused.lifted = true;
+      await scene.follow();
+    }
+    assert.deepEqual(scene.admission.read().closers.map((closer) => closer.id), [id], 'the premise: the owner\'s close lifted the limits before the refusal');
+    const said = scene.told(id).map(({ body }) => body).join('\n');
+    assert.doesNotMatch(said, trialSaid('2026-12-25T22:00:00.000Z'), 'no trial card is said to come at the reset time');
+    assert.match(said, /admits cards again at 2026-12-25T22:00:00\.000Z/);
+  });
   await t.test('row 8: a second refusal with no reset time is attached beside the issue\'s notices, with no comment', async () => {
     const scene = await routedShared({ first: 3, trials: 1 });
     const refusal = scene.refusal();
     assert.equal(scene.told(refusal.id).length, 0);
-    assert.equal(refusal.name, `hold-${refusal.id}-beside-30.json`);
+    // The issue's opening, naming hold `abc123`, is the latest notice on it.
+    assert.equal(refusal.name, `hold-${refusal.id}-issue-30-beside-abc123.json`);
   });
   await t.test('rows 9 and 9c: after the owner\'s close and reopen, its comment refused, the hold stands until a close after the comment the follow makes', async () => {
     const refused = {};

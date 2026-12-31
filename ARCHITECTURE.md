@@ -3236,8 +3236,11 @@ A hold runs in this order:
    to `hold-<id>-issue-<n>.json`. L2 then comments on it as `R-SCHED-25` requires, naming the
    hold's id.
    For a trial's refusal, L2 first reads `<n>`'s timeline. Where the refusal owes no comment
-   (`R-SCHED-176`), L3 attaches `<n>` by renaming the closer to `hold-<id>-beside-<n>.json` in
-   place of `hold-<id>-issue-<n>.json`, and L2 writes nothing.
+   (`R-SCHED-176`), L2 finds the hold `<h>` whose notice is the latest on `<n>`: the last of the
+   issue's opening and its comments that names a hold. Where no close, made while `<n>` carried the
+   status label, follows that notice, L3 attaches `<n>` by renaming the closer to
+   `hold-<id>-issue-<n>-beside-<h>.json` in place of `hold-<id>-issue-<n>.json`, and L2 writes
+   nothing. Otherwise the refusal comments as this step says.
 5. Where L2 picked none, it reads the number `<k>` of the repository's newest issue or pull request.
    L3 renames the closer to `hold-<id>-after-<k>.json`. L2 then opens issue `<n>`, its body naming
    the hold's id, and L3 attaches `<n>` by renaming the closer to `hold-<id>-issue-<n>.json`.
@@ -3251,9 +3254,9 @@ acts on the closer under the name L3 lists when that call starts.
 
 Each name the closer takes says where its notice can be: `hold-<id>.json` that L2 has written
 none, `hold-<id>-after-<k>.json` that an issue numbered above `<k>` may hold it, and
-`hold-<id>-issue-<n>.json` that issue `<n>` holds it. A closer named `hold-<id>-beside-<n>.json`
-says that the notices of the other holds naming `<n>` stand for its own. A closer names issue
-`<n>` under either of the last two. A crash between any two steps therefore
+`hold-<id>-issue-<n>.json` that issue `<n>` holds it. A closer named
+`hold-<id>-issue-<n>-beside-<h>.json` says that hold `<h>`'s notice on `<n>` stands for its own.
+A closer names issue `<n>` under either of the last two. A crash between any two steps therefore
 leaves a name from which L2 finds the notice by the hold's id, whatever labels or state that issue
 then has. One module under `src/workflow/` composes the comment and the body, and parses the hold's
 id back from them, as `escalation.mjs` does for notes. L2 reads only those written by an account
@@ -3267,7 +3270,7 @@ earlier one attached, and reads that issue by number. One engine works a reposit
 A rename needs no temporary file. Where `resume` already removed that file, the rename fails, so the
 hold does not come back. Where the issue a hold's closer names is deleted or transferred, or is
 otherwise no longer that hold's notice, L2's notice finds or opens another, `<m>`. L3 then has
-`admission.mjs` rename `hold-<id>-issue-<n>.json` or `hold-<id>-beside-<n>.json` to
+`admission.mjs` rename `hold-<id>-issue-<n>.json` or `hold-<id>-issue-<n>-beside-<h>.json` to
 `hold-<id>-issue-<m>.json`. Where L2 opens
 `<m>`, the closer passes through `hold-<id>-after-<k>.json` first, as step 5 says. Every name a rename
 gives carries the hold's id, so no other write reuses it. No write touches another closer's file.
@@ -3334,9 +3337,9 @@ stays closed, and the next trigger reads again. At each trigger, after it lists 
 - For a hold's closer naming an issue whose state L3 read, L3 hands L2's notice function the hold's
   id and that number. Where neither the issue's opening nor a comment on it names the hold's id, as
   after a crash in step 4, the notice never reached it.
-  For `hold-<id>-beside-<n>.json`, where its own notice never reached the issue, its notice is the
-  first notice of the holds whose closers name `<n>` as that trigger lists them. Where none of
-  those reached it either, its notice never reached it. L2 then comments as step 4 says where the
+  For `hold-<id>-issue-<n>-beside-<h>.json`, its notice reached the issue where its own or hold
+  `<h>`'s did, at the first of the two. Where neither did, its notice never reached it. Which
+  closers the directory lists changes neither. L2 then comments as step 4 says where the
   issue is open and labelled, and otherwise answers that it is no longer the notice. L2 answers one
   of three things:
   - the notice closed for that hold, and L3 removes that hold's closer;
@@ -5627,13 +5630,13 @@ CLI and config row.
 |---|---|
 | L0 | 4,220 |
 | L1 | 2,125 |
-| L2 | 2,395 |
+| L2 | 2,400 |
 | The gate | 45 |
-| L3 | 3,285 |
+| L3 | 3,295 |
 | L5 | 530 |
 | L6 | 0 |
 | CLI and config | 3,190 |
-| **Package** | **15,790** |
+| **Package** | **15,805** |
 
 The re-platform moves 250 lines to L0, for the Temporal adapter, and 300 to L3, for the workflows,
 the activities and the workers. Both come from L6's row, which no code spends yet. The sizes of the
@@ -5709,10 +5712,10 @@ both. Each row is the lesser of its row at the merge base and the smallest multi
 the layer's count at the head.
 
 Waiting an hour for the first limit after the owner reopens admission during a trial (#2213) raises
-L3's row and the package total by 5 each, on 2026-12-31, on the owner's ruling at 2213#8255246183.
-`npm run budget:package` measures `src/scheduling/` at 3,283 lines at the head, and `src/workflow/`
-without `gate.mjs` at 2,385. L3's row is its count rounded up to the next five, L2's row is not
-raised, and the package total is the sum of the rows. On 2026-12-31, on the owner's ruling at
+L2's row by 5, L3's by 15 and the package total by 20, on 2026-12-31, on the owner's ruling at
+2213#8255246183. `npm run budget:package` measures `src/scheduling/` at 3,291 lines at the head,
+and `src/workflow/` without `gate.mjs` at 2,397. Each of the two rows is its count rounded up to
+the next five, and the package total is the sum of the rows. On 2026-12-31, on the owner's ruling at
 2213#8263127714, the gate's row gives 5 lines to L1's, where `npm run budget:package` measures
 `src/execution/` at 2,121 lines at the head and `gate.mjs` at 43.
 
