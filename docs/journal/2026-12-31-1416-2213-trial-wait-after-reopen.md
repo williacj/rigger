@@ -37,16 +37,19 @@ base is `d2efe5bb`, the merge of #2218's pull request.
 
 ## The rows
 
-`npm run budget:package`, summed by layer as #2218's journal sums it:
+`npm run budget:package`, summed by layer as #2218's journal sums it. "Head" is the head this
+journal is committed at, after round 2's fix:
 
 | Layer | Merge base `d2efe5bb` | Head | Row at the base | Row at the head |
 |---|---|---|---|---|
-| L3, `src/scheduling/` | 3,271 | 3,281 | 3,280 | 3,285 |
+| L3, `src/scheduling/` | 3,271 | 3,282 | 3,280 | 3,285 |
 | L2, `src/workflow/` without `gate.mjs` | 2,392 | 2,395 | 2,395 | 2,395 |
-| Package | 15,762 | 15,775 | 15,785 | 15,790 |
+| Package | 15,762 | 15,776 | 15,785 | 15,790 |
+
+L3 measured 3,281 at `20a37f4a`, 3,283 at `e58b1315` and 3,282 at the head.
 
 On the owner's ruling at 2213#8263127714, the gate's row gives 5 lines to L1's: L1 goes from
-2,120 to 2,125, and the gate from 50 to 45. `npm run budget:package` at `e58b1315`, summed by
+2,120 to 2,125, and the gate from 50 to 45. `npm run budget:package` at the head, summed by
 directory, measures every row at or under its value:
 
 | Row | Measured | Row |
@@ -55,13 +58,13 @@ directory, measures every row at or under its value:
 | L1, `src/execution/` | 2,121 | 2,125 |
 | L2, `src/workflow/` without `gate.mjs` | 2,395 | 2,395 |
 | The gate, `gate.mjs` | 43 | 45 |
-| L3, `src/scheduling/` | 3,283 | 3,285 |
+| L3, `src/scheduling/` | 3,282 | 3,285 |
 | L5, `src/observation/` | 529 | 530 |
 | L6 | 0 | 0 |
 | CLI and config | 3,189 | 3,190 |
-| Package | 15,777 | 15,790 |
+| Package | 15,776 | 15,790 |
 
-The rows sum to 15,790. L3's row is 3,281 rounded up to the next five, a rise of 5 against the cap of 20. L2's count meets
+The rows sum to 15,790. L3's row is 3,282 rounded up to the next five, a rise of 5 against the cap of 20. L2's count meets
 its row, so the row is not raised. The package row is the sum of the table's other rows, a rise of 5
 against the cap of 50. One dated paragraph under "Budgets" cites the owner's ruling at
 2213#8255246183 and gives the counts.
@@ -202,6 +205,12 @@ and 9c", for a maker and a judge; "R" is `test/activities.test.mjs`, "^rows 1a, 
     `if (answers) held = { card: -1, providers: [] };`, a trial slot left held. Against
     `test/usage-limit.test.mjs`, "^rows 1a to 4b": killed, "row 4a…", "one trial at the hour,
     2 !== 3".
+
+12. **An unnamed hold that resets has its notice made first** (round 2, A). At `85f82e78`,
+    `follow`'s skip became `if (kind !== 'hold' || issue === undefined) continue;` again, so a
+    closer naming no issue is left to the reset. Against "^row 6f": killed. The subtest with
+    `readIssueTimeline` refused failed: the issue lacked "one trial card at
+    2026-12-25T22:00:00.000Z".
 
 ### `npm run proof:diff`
 
@@ -611,6 +620,20 @@ scripts`, outside `admission.mjs`:
 
 ### Checks
 
+- **Round 2**, on both judges' verdicts at `75c43398`:
+  - **A refused timeline read before the reset** (architect A). A trial's refusal reads the issue's
+    timeline before it is attached. Where that read is refused, the dated closer names no issue, so
+    `follow` skipped it, the reset removed it, and the trigger's retry of unnamed holds never saw
+    it. `follow` now hands L2 a hold's closer naming no issue that resets at this trigger as its own
+    call before the reset, as that retry would. The reset-boundary subtest of row 6f runs with the
+    comment refused and with the timeline read refused. The second variant failed at `75c43398`:
+    the issue lacked "one trial card at 2026-12-25T22:00:00.000Z".
+  - `test/network-boundary.test.mjs`'s inventory entry for `follow`'s notice call takes the head's
+    text of that line.
+  - The commit hook at `85f82e78` ran the deterministic suite: 7,139 tests, 7,137 pass, 0 fail,
+    2 todo.
+  - **The measured counts** (architect B, reviewer B1). The dated paragraph under "Budgets" and
+    the tables above give the head's counts.
 - **Round 1** at `e58b1315`, on both judges' verdicts at `20a37f4a`:
   - **Row 6f at the reset time** (B, B1). `follow` in `loop.mjs` follows the notices of the closers
     naming an issue first, then removes each limit's closer that has reset. It lists admission again
