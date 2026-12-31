@@ -3036,3 +3036,59 @@ test('codex-remote.sh refuses to resume on an automatically chosen host, naming 
   writeFileSync(join(w.base, SOME_FILE), 'go on\n');
   assertRefused(host, run(w, REMOTE, ['--host', 'auto', 'resume', '7', SESSION, SOME_FILE], { env: { [VARIABLE]: `${FIRST} ${SECOND}` } }), 'resume', 'resume with auto');
 });
+
+// Host reason: wiring; real executable identities and calls through private bins have no product decision counterpart.
+test('second hosts reuse prepared executable bytes but keep their call records and controls private', () => {
+  const tools = ['git', 'npm', 'login-shell'];
+  const identity = (host, tool) => {
+    const path = join(host.bin, tool);
+    const info = lstatSync(path);
+    assert.ok(info.isFile(), tool);
+    return { device: info.dev, inode: info.ino, mode: info.mode & 0o777, bytes: readFileSync(path) };
+  };
+  const records = (host) => [host.gitCalls(), host.npmCalls().map(({ args }) => args), host.shellCalls()];
+  const invoke = (host, value, fails) => {
+    const git = ['-c', `probe.name=${value}`, 'config', '--get', 'probe.name'];
+    const npm = ['ci', value];
+    const shell = ['-l', '-c', `echo '${value}'`];
+    const call = (tool, args) => spawnSync(join(host.bin, tool), args, { env: gitEnvironment(), cwd: host.repo, encoding: 'utf8' });
+    const before = records(host);
+    assert.equal(call('git', git).stdout, value + '\n');
+    assert.equal(call('npm', npm).status, fails ? 1 : 0);
+    assert.equal(call('login-shell', shell).stdout, value + '\n');
+    assert.deepEqual(records(host), [[...before[0], git], [...before[1], npm], [...before[2], shell.join(' ')]]);
+  };
+  for (const [make, other] of [[secondHost, launcherHost], [launcherHost, secondHost]]) {
+    const w = world('coord-command-');
+    const first = make(w, { destination: FIRST });
+    const peer = other(w, { destination: SECOND });
+    assert.notEqual(first.bin, peer.bin);
+    const originals = tools.map(tool => identity(first, tool));
+    for (const [index, tool] of tools.entries()) {
+      assert.deepEqual(identity(peer, tool), originals[index], `repeated preparation of ${tool}`);
+      assert.equal(originals[index].mode, 0o555, tool);
+    }
+    writeFileSync(join(first.bin, 'npm-ci-fails'), '');
+    writeFileSync(join(first.bin, 'npm-ci-output'), 'private');
+    invoke(first, 'first host', true);
+    assert.equal(readFileSync(join(first.repo, 'install-artifact'), 'utf8'), 'private');
+    assert.deepEqual(records(peer), [[], [], []]);
+    const saved = records(first);
+    for (const tool of tools) {
+      const path = join(first.bin, tool);
+      rmSync(path);
+      writeFileSync(path, '#!/bin/sh\nexit 23\n', { flag: 'wx', mode: 0o755 });
+    }
+    invoke(peer, 'peer host', false);
+    const peerRecords = records(peer);
+    const later = make(w, { destination: 'later' });
+    assert.deepEqual(records(later), [[], [], []]);
+    invoke(later, 'later host', false);
+    assert.deepEqual(records(first), saved);
+    assert.deepEqual(records(peer), peerRecords);
+    for (const host of [peer, later]) {
+      assert.deepEqual(tools.map(tool => identity(host, tool)), originals);
+      assert.equal(existsSync(join(host.repo, 'install-artifact')), false);
+    }
+  }
+});

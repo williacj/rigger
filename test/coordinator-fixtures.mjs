@@ -5,8 +5,9 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
-import { copyFileSync, cpSync, symlinkSync } from 'node:fs';
+import { copyFileSync, cpSync, linkSync, lstatSync, symlinkSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
+import { after } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { bareCloneInto, gitIn, repositoryAt } from './git-repository.mjs';
@@ -551,11 +552,38 @@ function prepareHostSeed(path) {
   return seed;
 }
 
+// The scripts locate their private controls by $0. Only the executable bytes are shared.
+function preparedCommands() {
+  const directory = scratch('coord-commands-');
+  const commands = new Map();
+  const verify = (path, expected) => {
+    const stat = lstatSync(path);
+    assert.ok(stat.isFile(), path);
+    assert.equal(stat.mode & 0o7777, 0o555, path);
+    assert.equal(stat.ino, expected.ino, path);
+    assert.deepEqual(readFileSync(path), expected.bytes, path);
+  };
+  after(() => {
+    for (const [path, expected] of commands) verify(path, expected);
+  });
+  return (bin, name, body) => {
+    const path = join(directory, name);
+    if (!commands.has(path)) {
+      fixture(directory, name, body);
+      chmodSync(path, 0o555);
+      commands.set(path, { ino: lstatSync(path).ino, bytes: readFileSync(path) });
+    }
+    verify(path, commands.get(path));
+    linkSync(path, join(bin, name));
+  };
+}
+
 export function hostsFromSeed() {
+  const install = preparedCommands();
   const copy = seedCopies(prepareHostSeed);
   return {
-    secondHost: (w, options) => secondHost(w, options, copy),
-    launcherHost: (w, options) => launcherHost(w, options, copy),
+    secondHost: (w, options) => secondHost(w, options, copy, install),
+    launcherHost: (w, options) => launcherHost(w, options, copy, install),
   };
 }
 
@@ -570,7 +598,7 @@ export function hostsFromSeed() {
  * home and reachability. An unnamed host answers any destination without its own entry.
  * `hooksPath` is the repository's `core.hooksPath`, or none where it is null.
  */
-export function secondHost(w, { hooksPath = '.githooks', destination = '', loadCommand = 'echo 1' } = {}, seedFor = prepareHostSeed) {
+export function secondHost(w, { hooksPath = '.githooks', destination = '', loadCommand = 'echo 1' } = {}, seedFor = prepareHostSeed, install = fixture) {
   const file = join(w.bin, 'ssh-world.json');
   const base = scratch('coord-second-');
   const save = (host) => {
@@ -585,9 +613,9 @@ export function secondHost(w, { hooksPath = '.githooks', destination = '', loadC
   const origin = bareCloneInto(seed, join(base, 'origin.git'));
   const repo = cloneInto(origin, join(home, 'GitHub', 'rigger'));
   if (hooksPath !== null) gitIn(repo, 'config', 'core.hooksPath', hooksPath);
-  fixture(bin, 'git', GIT_ARGV);
-  fixture(bin, 'npm', NPM);
-  fixture(bin, 'login-shell', LOGIN_SHELL);
+  install(bin, 'git', GIT_ARGV);
+  install(bin, 'npm', NPM);
+  install(bin, 'login-shell', LOGIN_SHELL);
   executable(join(w.bin, 'ssh'), SSH(process.execPath));
   const sshWorld = { home, env: { HOME: home, PATH: `${bin}:/usr/bin:/bin:/usr/sbin:/sbin`, SHELL: join(bin, 'login-shell'), SUITE_SLOT_LOAD_CMD: loadCommand } };
   // Exercise sshd closing the session as soon as the launch receipt arrives.
@@ -659,8 +687,8 @@ while [ ! -e "$HOME/release" ] && [ -d "$d" ]; do sleep 0.05; done
  * `drops()` makes it exit 255 then, `cuts()` does so with the host's last line lost, and
  * `variables()` adds to the host's environment.
  */
-export function launcherHost(w, options = {}, seedFor) {
-  const host = secondHost(w, options, seedFor);
+export function launcherHost(w, options = {}, seedFor, install) {
+  const host = secondHost(w, options, seedFor, install);
   const base = dirname(host.origin);
   const seed = cloneInto(host.origin, join(base, 'launcher-seed'));
   for (const name of ['maker', 'judge', 'resume']) executable(join(seed, 'tools', 'coordinator', `codex-${name}.sh`), LAUNCHER);
