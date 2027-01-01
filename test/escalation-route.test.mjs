@@ -18,6 +18,9 @@ import { join } from 'node:path';
 import { invocation as claudeInvocation } from '../src/substrate/providers/claude.mjs';
 import { readFileSync } from 'node:fs';
 import { answerFakeGh } from './fake-gh.mjs';
+import { nextAction } from '../src/workflow/next-action.mjs';
+import { acceptanceDigest, composeMarker } from '../src/workflow/marker.mjs';
+import { HEAD as PULL_HEAD, escalationWorld } from './escalation-world.mjs';
 
 const KIND = { maker: 'engineer', judges: ['reviewer', { role: 'architect', provider: 'codex' }, 'owner'] };
 const routing = (body = `${ROUTING_LINE}\n\nSent to pm.`, other = {}) => ({ body, author: 'someone', permission: 'none', edited: false, ...other });
@@ -266,5 +269,80 @@ test('a maker note keeps its category ahead of exit zero with no pull request', 
     const event = here.events().find(({ event }) => event === 'review.escalate');
     assert.deepEqual([event.category, event.raiser], [category, 'maker']);
     assert.equal(here.fake.writes().at(-1).args[1], rigger.board.columns.owner);
+  }
+});
+
+// The two causes of `R-ESCALATE-37`, by what L2's escalate answer carries for each.
+const CAUSES = ['delivered-nothing', 'judge-failed-twice'];
+
+// proves R-ESCALATE-37
+test('a loop-raised ambiguity goes to the role for each of the two causes, and to the owner otherwise', () => {
+  const rows = [
+    ['the role neither maker nor judge', {}, 'pm'],
+    ['no role named', { escalate: { ambiguous: 'owner' } }, 'owner'],
+    ['no escalate key', { escalate: undefined }, 'owner'],
+    ['the maker of the kind', { escalate: { ambiguous: 'engineer' } }, 'owner'],
+    ['a judge of the kind', { escalate: { ambiguous: 'reviewer' } }, 'owner'],
+    ['a judge named by an entry', { escalate: { ambiguous: 'architect' } }, 'owner'],
+    ['the routing comment present', { comments: [routing()] }, 'owner'],
+    ['critical', { category: 'critical', escalate: { critical: 'pm' } }, 'owner'],
+    ['recorded-decision', { category: 'recorded-decision', escalate: { 'recorded-decision': 'pm' } }, 'owner'],
+  ];
+  for (const cause of CAUSES) {
+    for (const [what, fields, destination] of rows) {
+      assert.equal(route({ raiser: 'loop', loopCause: cause, ...fields }), destination, `${cause}: ${what}`);
+    }
+  }
+  assert.equal(route({ raiser: 'loop' }), 'owner', 'a loop ambiguity with neither cause');
+});
+
+const ROUNDS = { change: { select: { labels: ['type:change'] }, maker: 'engineer', judges: ['reviewer'], rounds: 1 } };
+const HEAD = '1'.repeat(40);
+const silent = { emitter: () => ({ emit() {} }) };
+
+/** A Review card with one open pull request whose comments are `comments`. */
+const reviewCard = (comments) => ({
+  number: 7, title: 'Add a verb', body: BODY, labels: ['type:change'],
+  forge: {
+    stage: 'review', line: 'rigger-7', branch: true, open: [{ number: 70, head: HEAD, base: 'main' }], merged: [], closed: [],
+    comments: { status: 'fulfilled', value: comments }, mergeable: { status: 'fulfilled', value: 'mergeable' },
+    rules: { status: 'fulfilled', value: [] }, checks: { status: 'fulfilled', value: {} }, issueComments: { status: 'fulfilled', value: [] },
+    pull: { status: 'fulfilled', value: { number: 70, base: 'b'.repeat(40), head: HEAD } }, timeline: { status: 'fulfilled', value: [] },
+  },
+});
+const needsRevision = {
+  body: composeMarker({ card: 7, pull: 70, head: HEAD, digest: acceptanceDigest(BODY), role: 'reviewer', provider: 'claude',
+    verdict: 'needs revision', items: ['unmet'], coverage: 'covered', toSound: 'Print it.' }, 'No.'),
+  createdAt: '2026-10-01T11:00:00Z', id: 'IC_1', author: 'williacj', permission: 'write', edited: false,
+};
+
+// Each of these loop-raised ambiguities carries neither cause, so it goes to the owner under a role's configuration.
+// proves R-ESCALATE-37
+test('spent rounds, a continuing maker that answered nothing, a card-local refusal and two judges that each failed twice go to the owner', async () => {
+  const roles = Object.fromEntries(['engineer', 'reviewer', 'architect'].map((role) => [role, { agent: 'a.md', provider: 'claude' }]));
+  const configured = { escalate: { ambiguous: 'pm' }, roles, sink: silent };
+
+  const judge = (role) => ({ action: 'escalate', category: 'ambiguous', raiser: 'loop', loopCause: 'judge-failed-twice', pull: 70, head: HEAD, reason: `Judge ${role} failed twice.` });
+  const both = { change: { ...ROUNDS.change, judges: ['reviewer', 'architect'] } };
+  const judged = (...failed) => ({ ...configured, judged: Object.fromEntries(both.change.judges.map((role) => [role, { decision: failed.includes(role) ? judge(role) : undefined }])) });
+  const one = nextAction(reviewCard([]), both, undefined, judged('reviewer'));
+  assert.deepEqual([one.destination, one.loopCause], ['pm', 'judge-failed-twice'], 'the premise: one judge alone goes to the role');
+
+  // Each row is a name, L2's answer, and the fields that show the answer is the case named.
+  const rows = [
+    ['spent rounds', () => nextAction(reviewCard([needsRevision]), ROUNDS, undefined, configured), { code: 'rounds-spent' }],
+    ['a continuing maker that answered nothing', async () => {
+      const here = await escalationWorld({ pull: true });
+      return here.l2.settled(here.card, { status: 'fulfilled', value: { exit: 0 } },
+        { dispatch: DISPATCH, continuing: true, startHead: PULL_HEAD, expectedHead: PULL_HEAD, rulings: [], last: true });
+    }, { raiser: 'loop' }],
+    ['a card-local refusal', () => nextAction({ number: 7, title: 'Add a verb', body: BODY, labels: ['type:change'],
+      forge: { stage: 'coding', line: 'rigger-7', branch: true, open: [], merged: [], closed: [] } }, ROUNDS, undefined, configured), { class: 'card-local' }],
+    ['two judges that each failed twice', () => nextAction(reviewCard([]), both, undefined, judged('reviewer', 'architect')), { pull: 70 }],
+  ];
+  for (const [what, answered, shows] of rows) {
+    const answer = await answered();
+    assert.deepEqual([answer.action, answer.destination, answer.loopCause], ['escalate', 'owner', undefined], what);
+    for (const [field, value] of Object.entries(shows)) assert.equal(answer[field], value, `${what}: ${field}`);
   }
 });

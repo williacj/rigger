@@ -101,7 +101,7 @@ export function workersWorld({ at, stage = 'ready', title = 'Add a verb', labels
   const given = {
     board: readSide(board, { send, emitter: sink.emitter({ layer: 'L0' }) }),
     columns: config.board.columns,
-    facts: factsCall({ config, reads, decide: (item, outcomes, options = {}) => nextAction(item, config.kinds, config.epicLabel, { roles: config.roles, sink, provisioning: {}, ...handed, ...options }), answers: { record: readRecord, sink } }),
+    facts: factsCall({ config, reads, decide: (item, outcomes, options = {}) => nextAction(item, config.kinds, config.epicLabel, { roles: config.roles, sink, provisioning: {}, escalate: config.escalate, ...handed, ...options }), answers: { record: readRecord, sink } }),
     changes,
     send,
     sink,

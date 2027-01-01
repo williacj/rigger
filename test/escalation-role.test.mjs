@@ -2,6 +2,8 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { ROUTING_LINE, dispatchedEscalation } from '../src/workflow/escalation.mjs';
 import { columnChanges } from '../src/workflow/transitions.mjs';
 import { repositoryReads } from '../src/substrate/forge/read.mjs';
@@ -106,6 +108,30 @@ test('a role exiting non-zero goes to the owner as a loop ambiguity without movi
   assert.deepEqual([next.action, next.category, next.raiser, next.destination], ['escalate', 'ambiguous', 'loop', 'owner']);
   assert.match(next.reason, /pm.*exited 7/);
   assert.deepEqual(here.fake.writes(), []);
+});
+
+// The break: the settle goes on past a read whose event the sink refused, so the refusal that halts Rigger is lost; or it answers a role that exited 0 with no note though its pull requests could not be read.
+// proves R-RECORD-9
+test('a role\'s settle fails where the event sink refused the record of its comments read or its pull-request read, whatever the role\'s exit, and where the forge refused the pull-request read of a role that exited 0 with no note', async () => {
+  const here = await escalationWorld({ pull: true });
+  const refusal = Object.assign(new Error('ENOSPC: no space left on device, write'), { code: 'EVENT_REFUSED' });
+  for (const [read, exit, failure] of [
+    ['readIssueComments', 0, refusal], ['readIssueComments', 7, refusal],
+    ['readPullRequests', 0, refusal], ['readPullRequests', 7, refusal], ['readPullRequests', 0, new Error('the forge refuses the read')],
+  ]) {
+    const l2 = columnChanges({ config: here.settings, sink: here.sink, items: here.fake.operations, repositoryWrites: here.repository, roleReads: () => ({ ...here.repository.operations, [read]: async () => { throw failure; } }) });
+    await assert.rejects(l2.roleSettled(here.card, here.next, { status: 'fulfilled', value: { exit } }, { dispatch: DISPATCH }), (thrown) => thrown === failure || thrown.cause === failure, `${read}, exit ${exit}, ${failure.message}`);
+  }
+  assert.deepEqual(here.fake.writes(), []);
+});
+
+// The break: the escalation of a role whose card's pull requests cannot be read drops the pull request and head the escalation already named.
+// proves R-ESCALATE-25
+test('a role exiting non-zero while its card\'s pull requests cannot be read goes to the owner with the pull request and head the escalation already named', async () => {
+  const here = await escalationWorld({ pull: true });
+  const l2 = columnChanges({ config: here.settings, sink: here.sink, items: here.fake.operations, repositoryWrites: here.repository, roleReads: () => ({ ...here.repository.operations, readPullRequests: async () => { throw new Error('the forge refuses the read'); } }) });
+  const next = await l2.roleSettled(here.card, here.next, { status: 'fulfilled', value: { exit: 7 } }, { dispatch: DISPATCH });
+  assert.deepEqual([next.action, next.destination, next.reason, next.pull, next.head], ['escalate', 'owner', 'role pm exited 7', 77, HEAD]);
 });
 
 // A role's note is read as a maker's is, so text after its block must not lose it.
@@ -359,4 +385,53 @@ test('handled role move retains its role dispatch on item transport and transiti
       assert.equal(event.dispatch, dispatch ?? null, 'R-RECORD-7: the handled role move must retain its role dispatch');
     }
   }
+});
+
+// The two causes of `R-ESCALATE-37` as L2 answers each, its workspace under the home directory.
+const WORKSPACE = join(homedir(), 'work', 'rigger-12');
+const TIP = 'c'.repeat(40);
+const FAILED = `Judge reviewer failed twice at head ${HEAD}, acceptance ${'f'.repeat(64)}: dispatches d-1 and ${DISPATCH}.`;
+
+/** Each cause's escalate answer, and the lines `R-ESCALATE-38` lists for it beside the card, its acceptance and the reason. */
+const CAUSES = [
+  ['a maker that delivered nothing', async () => {
+    const here = await escalationWorld();
+    const answer = await here.l2.settled(here.card, { status: 'fulfilled', value: { exit: 0 } }, { dispatch: DISPATCH, tip: TIP, workspace: WORKSPACE });
+    return { here, answer, lines: ['Line of work: rigger-12', `Workspace: ${WORKSPACE}, its line of work at ${TIP}`] };
+  }],
+  ['a maker that delivered nothing, its tip unread', async () => {
+    const here = await escalationWorld();
+    const answer = await here.l2.settled(here.card, { status: 'fulfilled', value: { exit: 0 } },
+      { dispatch: DISPATCH, tipUnread: new Error('git gave no answer'), workspace: WORKSPACE });
+    return { here, answer, lines: ['Line of work: rigger-12', `Workspace: ${WORKSPACE}, its tip not read: git gave no answer`] };
+  }],
+  ['a judge that failed twice', async () => {
+    const here = await escalationWorld({ pull: true });
+    const answer = { action: 'escalate', raiser: 'loop', loopCause: 'judge-failed-twice', destination: 'pm', category: 'ambiguous', pull: 77, head: HEAD, reason: FAILED };
+    return { here, answer, lines: ['Pull request: #77', `Head: ${HEAD}`] };
+  }],
+];
+
+// The counterexample is a maker's note's wording on a reason Rigger gave, a lost work identifier, a
+// home directory on the forge, or a verdict comment's text reaching the role.
+// proves R-ESCALATE-38
+test('for each cause the routing comment and the role instruction give the loop\'s reason and the work, name no item as their subject and call it no maker\'s note', async (t) => {
+  for (const [what, make] of CAUSES) await t.test(what, async () => {
+    const { here, answer, lines } = await make();
+    assert.equal(answer.destination, 'pm', 'the premise: the answer goes to the role');
+    const routed = await here.l2.routed(here.card, answer);
+    const [comment] = here.repository.held().issues[0].comments.map(({ body }) => body).filter((body) => body.startsWith(ROUTING_LINE));
+    const instruction = dispatchedEscalation(routed.role, DISPATCH).instruction;
+    for (const text of [comment, instruction]) {
+      assert.ok(text.includes(answer.reason), 'the loop\'s reason');
+      assert.doesNotMatch(text, /acceptance item [0-9]|Acceptance item:|Maker's|maker's note|escalation note, acceptance/i, 'no item as subject, no maker\'s note');
+    }
+    for (const line of lines) assert.ok(instruction.includes(line), `the instruction holds ${line}`);
+    assert.ok(!comment.includes(homedir()), 'the routing comment holds no home directory');
+    for (const line of lines) assert.ok(comment.includes(line.replace(homedir(), '~')), `the comment holds ${line}`);
+    for (const text of ['card #12', 'Choose a widget colour', 'The widget prints "ready".', 'A second press stops it.']) assert.ok(instruction.includes(text), `the instruction holds ${text}`);
+    assert.doesNotMatch(`${comment}\n${instruction}\n${JSON.stringify(routed.role.facts)}`, /PRIVATE JUDGE VERDICT/);
+    assert.equal(routed.role.facts.reason, answer.reason);
+    assert.equal(routed.role.evidence, '');
+  });
 });
