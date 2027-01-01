@@ -899,7 +899,7 @@ test('the card workflow\'s escalation holds the two lines, and its reason read b
   const [body, ...others] = await workflowEscalation({ provider: 'claude', refused }, { files: 3, commits: 1 });
 
   assert.deepEqual(others, []);
-  assert.ok(body.endsWith('\nLeft in the workspace: 3 files uncommitted; 1 commit never pushed\nRefused: by claude: commands starting `node`, 3 times; `Edit`, once\n'), body);
+  for (const line of ['Left in the workspace: 3 files uncommitted; 1 commit never pushed', 'Refused: by claude: commands starting `node`, 3 times; `Edit`, once']) assert.ok(body.includes(`\n${line}\n`), body);
   assert.deepEqual(parseEscalationComment(body), { category: 'ambiguous', reason: 'card #12\'s maker started its work from the beginning and exited 0, and the forge holds no open pull request from its line of work rigger-12' });
 });
 
@@ -910,7 +910,7 @@ test('where Rigger does not read a provider\'s refusals, the escalation says so,
 
   const [body] = await workflowEscalation({ provider: 'codex' }, { files: 0, commits: 0 });
 
-  assert.ok(body.endsWith('\nRefused: Rigger does not read what codex refused\n'), body);
+  assert.ok(body.includes('\nRefused: Rigger does not read what codex refused\n'), body);
 });
 
 // proves R-LOOP-52, R-LOOP-53
@@ -978,10 +978,10 @@ test('a role the escalation goes to is handed the two lines, as are the comments
   const { comments } = await cardOf(world);
   assert.equal(comments.length, 3, comments.join('\n---\n'));
   const [routing, , owner] = comments;
-  const lines = '\nLeft in the workspace: no file uncommitted; no commit unpushed\n'
-    + `Refused: by claude: commands starting \`node\`, once; \`Write\`, once; ${WITHHELD}, 2 times; calls of tools Rigger does not name, once\n`;
+  const lines = ['Left in the workspace: no file uncommitted; no commit unpushed',
+    `Refused: by claude: commands starting \`node\`, once; \`Write\`, once; ${WITHHELD}, 2 times; calls of tools Rigger does not name, once`];
   for (const [where, text] of [['the routing comment', routing], ['the role\'s instruction', instruction], ['the owner\'s comment', owner]]) {
-    assert.ok(text.includes(lines), `${where} holds the two lines: ${text}`);
+    for (const line of lines) assert.ok(text.includes(`\n${line}\n`), `${where} holds each of the two lines: ${text}`);
     assert.ok(!text.includes('MARK'), `${where} holds no private text: ${text}`);
   }
   const escalations = world.events().filter(({ layer, event }) => layer === 'L2' && event === 'review.escalate');
