@@ -428,7 +428,8 @@ async function concluding(held, role, judge, outcome) {
  *   of the last heartbeat it holds, when it holds it from, and when it started the attempt, as L0's
  *   `activityBeat` answers it;
  * - `maker(card)`, what the card's maker left: L1's `outcome`, its `dispatch` id, the `tip` L1 read
- *   or the `tipFailure` reading it, its `workspace`, and `noClock` where no clock trigger is declared;
+ *   or the `tipFailure` reading it, its `workspace`, what it `left` there unsaved, as L1 counted it,
+ *   and `noClock` where no clock trigger is declared;
  * - `notices`, the engine's queue of L2's notice calls, each call handed the `notice` to make it
  *   with: `hold({ card, answer, closer, notice })`, `closer` the hold's as `admission` linked it,
  *   `follow({ issue, notice })`, and `close({ issues, notice })`, `notice(issues)` closing the
