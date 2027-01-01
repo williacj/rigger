@@ -914,19 +914,7 @@ test('where Rigger does not read a provider\'s refusals, the escalation says so,
 });
 
 // proves R-LOOP-52, R-LOOP-53
-test('the verb\'s escalation comment read back gives its reason with neither line in it', async (t) => {
-  const world = makerWorld(t);
-
-  await world.start();
-
-  const { comments: [body] } = await cardOf(world);
-  assert.deepEqual(parseEscalationComment(body), { category: 'ambiguous', reason: `card #${CARD}'s maker started its work from the beginning and exited 0, and ${NO_OPEN}` });
-  assert.equal((await linesOf(world, 'Left in the workspace: ')).length, 1);
-  assert.equal((await linesOf(world, 'Refused: ')).length, 1);
-});
-
-// proves R-LOOP-52, R-LOOP-53
-test('an escalation whose comment the forge refused holds the two lines when the next start posts it', async (t) => {
+test('the verb\'s comment, refused by the forge and posted at the next start, holds the two lines, and its reason read back holds neither', async (t) => {
   const world = makerWorld(t, { engineer: { print: resultLine(shellCalls('node x')) }, beforeMaker: ({ cwd }) => put(cwd, 'untracked.txt') });
   let refusals = 0;
   // BAD_GATEWAY's answer, once, to the post of the escalation's comment.
@@ -939,6 +927,8 @@ test('an escalation whose comment the forge refused holds the two lines when the
   assert.equal(makersRan(world), 1);
   assert.deepEqual(await linesOf(world, 'Left in the workspace: '), ['Left in the workspace: 1 file uncommitted; no commit unpushed']);
   assert.deepEqual(await linesOf(world, 'Refused: '), ['Refused: by claude: commands starting `node`, once']);
+  const { comments: [body] } = await cardOf(world);
+  assert.deepEqual(parseEscalationComment(body), { category: 'ambiguous', reason: `card #${CARD}'s maker started its work from the beginning and exited 0, and ${NO_OPEN}` });
 });
 
 /** A Claude output holding `MARK` in each place private text can stand in it: none of them may reach an escalation. */
