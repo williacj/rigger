@@ -364,7 +364,7 @@ function claiming({ config, board, facts, l2, sink, kill, readAdmission, follow,
       }
       claims.add(card.number);
       if (!merge) slots.add(card.number);
-      setAsides?.claimed(card.number, card.column, read);
+      setAsides?.claimed(card.number, card.column, read, decide.ordinals?.get(card.number));
       adopted.push({ card, adopted: true, decide, order: order++, scope: memory === undefined ? undefined : { memory }, ...(merge && { next: { action: 'merge' } }) });
     }
     try {

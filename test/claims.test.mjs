@@ -392,6 +392,44 @@ test('a no-clock run whose card-<n> run settled a maker with no work on the forg
   }
 });
 
+// E2 and E17 over the claims dependency for a claim open at the run's start (`R-SCHED-65`, `R-LOOP-19`):
+// the ordinal L2 read as the run took the claim up is the one it knows, so an answer given before the
+// run reads the card again ends the skip, as one given after does. A maker with no work stays barred.
+// proves R-SCHED-65, R-SCHED-69, R-LOOP-19
+test('a no-clock run that took up card-<n>\'s claim open at its start, whose maker escalated, acts on the owner\'s answer at the first pull with a slot free, whether the answer came before or after the run first read the card again, and gives a maker that exited non-zero with no work no second', async (t) => {
+  for (const exit of [1, 0]) for (const early of [false, true]) await t.test(`exit ${exit}, answered ${early ? 'before' : 'after'} the first read again`, async () => {
+    const label = 'rigger:escalated';
+    // The owner's answer: the escalation label removed by hand.
+    const answer = () => {
+      world.repository.removeLabelByHand(6, label);
+      world.fake.setIssueLabels(config.repo, 6, ['type:change']);
+    };
+    const double = claimsDouble({ answer: ({ card }) => {
+      if (card === 7 && !early) answer();
+      return { action: 'ignore', code: null };
+    } });
+    const open = double.open(6);
+    const world = controlledWorld({ cards: [6, 7], concurrency: 1, claims: double, eventRecord: (record) => record });
+    const running = world.loop.run();
+    await waitFor(() => double.awaited.includes(6));
+    // Card-6's run: its maker escalates, and L2 settles and escalates it as the Service's activities do.
+    const dispatch = 'd-12345678-1111-2222-3333-444444444444';
+    const item = (await world.fake.operations.readItems()).find((entry) => entry.number === 6);
+    await world.fake.operations.moveItem(item.id, COLUMNS.coding);
+    await world.repository.postIssueComment(6, ['```rigger-escalation', 'category: ambiguous', 'item: 1', 'reason: Which blue?', `dispatch: ${dispatch}`, '```', ''].join('\n'));
+    const card = { ...item, column: COLUMNS.coding };
+    const outcome = { status: 'fulfilled', value: { exit } };
+    const value = await world.l2.settled(card, outcome, { dispatch, noClock: true });
+    assert.equal(value.raiser, 'maker', 'the premise: the maker escalated');
+    if (exit !== 0) assert.equal(value.makerWork, 'absent', 'the premise: L2 found no work on the forge');
+    await world.l2.escalated(card, value);
+    if (early) answer();
+    open.close({ action: 'dispatch', code: 'work-owed', outcome: 'moved', to: 'owner', reached: { outcome, settled: { status: 'fulfilled', value } } });
+    await running;
+    assert.equal(double.started.some((entry) => entry.card === 6), exit === 0, JSON.stringify(double.started));
+  });
+});
+
 /**
  * Results whose run leaves the card set aside, each naming `to`, the column the run left it in, as
  * `card` in `src/scheduling/workflows.mjs` names it: the claim's column, or a later settle's or
