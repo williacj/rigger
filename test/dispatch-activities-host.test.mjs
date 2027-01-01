@@ -44,6 +44,13 @@ import { makeScratch, removeScratch } from '../src/execution/workspace.mjs';
 import { whenElapsed } from '../src/substrate/process.mjs';
 import { repositoryAt } from './git-repository.mjs';
 import { foldersIn } from './scratch-folders.mjs';
+import { renameSync } from 'node:fs';
+import { delimiter, dirname } from 'node:path';
+import { historyOf as serviceHistory, onClient, runsOf, serviceTemporalNow } from './service-consumer.mjs';
+import { installFakeGh } from './fake-gh.mjs';
+import { standInAgent } from './stub-claude.mjs';
+import { consumerHolding } from './claim-world.mjs';
+import { COLUMNS, FIELDS, KINDS as VERB_KINDS, PROJECT, REPO, card, consumerConfig } from './verb-consumer.mjs';
 
 /** The heartbeat values in force for each dispatch here, but the live settings' own: the least timeout and interval the validator admits. */
 const HEARTBEAT = Object.freeze({ timeout: 10_000, interval: 1_000 });
@@ -1151,4 +1158,42 @@ test('removing a dispatch\'s scratch directory of 50,000 folders, while a second
   assert.ok(ran.removal.made.length >= 100_000, `the directory held ${ran.removal.made.length} paths`);
   assert.equal(existsSync(ran.removal.path), false, 'no file of the removed directory is left');
   heartbeatsWithin(ran.beats, ran.removal.from, ran.removal.to, BESIDE.interval, 'the live removal');
+});
+
+// Host reason: wiring and a real deadline; the real bin's own worker reads the config file `run` reads for the dispatch it decides after the file changes, with no restart.
+// Ordinary decision counterpart: test/live-settings.test.mjs :: each read takes the heartbeat values from the config file as it is then, with no restart, and keeps the last valid pair where the file's is refused.
+// proves R-CONFIG-12
+test('rigger run, whose config file\'s heartbeat values change while its maker runs, schedules its next dispatch under the new timeout, heartbeating at the new interval, without a restart', SETTLES_WITHIN, async (t) => {
+  const temporal = serviceTemporalNow(import.meta.url);
+  const settings = { ...consumerConfig(1), kinds: { change: { ...VERB_KINDS.change, judges: ['reviewer'] } }, temporal: { ...temporal, heartbeat: BEFORE } };
+  const { consumer, origin } = consumerHolding(settings);
+  const fake = installFakeGh(temporaryDirectory('rigger-run-live-gh-'), { repo: REPO, project: PROJECT, board: { columns: COLUMNS, fields: FIELDS, items: [card(10, 'Ready')] }, origin });
+  const agent = standInAgent({ 10: { engineer: { hold: true, pr: true }, reviewer: { hold: true, findings: true } } });
+  const root = fileURLToPath(new URL('..', import.meta.url));
+  const bin = join(root, JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).bin.rigger);
+  const child = spawn(process.execPath, [bin, 'run'], { cwd: consumer, env: { ...process.env, CLAUDE_CONFIG_DIR: temporaryDirectory('rigger-claude-home-'), PATH: [agent.dir, dirname(fake.gh), process.env.PATH].join(delimiter) } });
+  let said = '';
+  child.stdout.on('data', (chunk) => { said += chunk; });
+  child.stderr.on('data', (chunk) => { said += chunk; });
+  const exited = new Promise((settle) => child.on('exit', (code, signal) => settle({ code, signal })));
+  t.after(() => { child.kill('SIGTERM'); });
+
+  await until(() => agent.held(10), t);
+  const config = join(consumer, 'rigger.config.mjs');
+  writeFileSync(`${config}.next`, `export default ${JSON.stringify({ ...settings, temporal: { ...temporal, heartbeat: CHANGED } })};\n`);
+  renameSync(`${config}.next`, config);
+  agent.release(10);
+  await until(() => agent.held(10, 'reviewer'), t);
+
+  const [run] = await runsOf(temporal, 'card-10');
+  const dispatched = (await serviceHistory(temporal, 'card-10', run.runId))
+    .map((each) => each.activityTaskScheduledEventAttributes)
+    .filter((each) => each?.activityType.name === 'dispatchRole');
+  assert.deepEqual(dispatched.map(({ heartbeatTimeout }) => Number(heartbeatTimeout.seconds) * 1_000), [BEFORE.timeout, CHANGED.timeout], 'the maker\'s dispatch was scheduled under the timeout at start, and the judge\'s under the changed one');
+  spaced(await onClient(temporal, (client) => beats(t, client.workflow.getHandle('card-10'), 'dispatchRole', 6)), CHANGED.interval, 'run-changed');
+
+  assert.equal(child.exitCode, null, said);
+  agent.release(10, 'reviewer');
+  assert.deepEqual(await exited, { code: 0, signal: null }, said);
+  assert.equal((await runsOf(temporal, 'card-10')).length, 1, said);
 });

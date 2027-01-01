@@ -321,3 +321,48 @@ async function refusedDrainAtReturn(t, event) {
     assert.deepEqual(readEvents(join(w.consumer, '.rigger')).filter(({ event }) => event === 'push.end').map(({ outcome }) => outcome), ['pushed'], 'only the successful return outcome is recorded');
   }
 }
+
+// Host reason: wiring and a real deadline; the real bin reads the config file `run` reads again in a thread of its own, and the default clock's timer keeps the time it was set.
+// Ordinary decision counterpart: test/live-poll.test.mjs :: a change to clock.poll in the config file sets the time of each poll after it, with no restart, and a poll already set keeps its time.
+// proves R-CONFIG-13
+test('rigger run, whose config file\'s clock.poll grows while run runs, polls at the new interval from the next time it sets, without a restart', BOUNDS[60_000], async (t) => {
+  const [before, after] = [500, 5_000];
+  const directory = temporaryDirectory('rigger-live-poll-host-');
+  const settings = { ...consumerConfig(1), temporal: serviceTemporalNow(import.meta.url), clock: { poll: before, triggers: { hourly: {
+    interval: 3_600_000, anchor: new Date(Date.now() + 3_600_000).toISOString(), catchUp: 'skip', job: 'report',
+  } } } };
+  const consumer = withOrigin(repositoryAt(join(directory, 'consumer'), {
+    'rigger.config.mjs': `export default ${JSON.stringify(settings)};\n`,
+  }), join(directory, 'origin.git'));
+  const fake = installFakeGh(temporaryDirectory('rigger-live-poll-gh-'), {
+    repo: REPO, project: PROJECT, board: { columns: COLUMNS, fields: FIELDS, items: [] },
+  });
+  const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  const bin = join(root, JSON.parse(fs.readFileSync(join(root, 'package.json'), 'utf8')).bin.rigger);
+  const child = spawn(process.execPath, [bin, 'run'], {
+    cwd: consumer, stdio: ['ignore', 'ignore', 'pipe'], env: { ...process.env, PATH: `${dirname(fake.gh)}:${process.env.PATH}` },
+  });
+  let stderr = '';
+  child.stderr.on('data', (chunk) => { stderr += chunk; });
+  const exited = new Promise((settle) => child.on('exit', (code, signal) => settle({ code, signal })));
+  t.after(() => { child.kill('SIGTERM'); });
+  const stream = join(consumer, '.rigger', 'events.jsonl');
+  const pulls = () => (fs.existsSync(stream) ? fs.readFileSync(stream, 'utf8') : '').split('\n').slice(0, -1)
+    .map((line) => JSON.parse(line)).filter((event) => event.event === 'trigger' && event.trigger === 'pull').map((event) => Date.parse(event.ts));
+  const gaps = () => pulls().slice(1).map((at, index) => at - pulls()[index]);
+
+  await waitFor(() => child.exitCode !== null || pulls().length >= 3, 30_000);
+  assert.ok(gaps().at(-1) < after, `a gap of ${gaps().at(-1)} ms before the change\n${stderr}`);
+  const config = join(consumer, 'rigger.config.mjs');
+  fs.writeFileSync(`${config}.next`, `export default ${JSON.stringify({ ...settings, clock: { ...settings.clock, poll: after } })};\n`);
+  fs.renameSync(`${config}.next`, config);
+
+  // A timer fires no earlier than it was set for, give or take the millisecond the two clocks round to.
+  const long = (gap) => gap >= after - 5;
+  await waitFor(() => child.exitCode !== null || gaps().filter(long).length >= 2, 40_000);
+  assert.equal(child.exitCode, null, stderr);
+  const since = gaps().slice(gaps().findIndex(long));
+  assert.ok(since.every((gap) => long(gap) && gap < 2 * after), `gaps of ${since} ms once the interval in force was ${after} ms`);
+  child.kill('SIGTERM');
+  await exited;
+});
