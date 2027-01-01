@@ -45,6 +45,24 @@ Every existing test, including each claimless test, retains its own title, asser
 | coordinator-fixtures.test.mjs | Private writable Git state in seeded worlds |
 | config-pin-readers.test.mjs | Config pin handling by real readers |
 | coordinator-suite-slot.test.mjs | Shell slot checks, tooling integrity and temporary directory handling |
-| coordinator-sweep-decisions.test.mjs | Sweep decisions through in-process stand-ins |
 | coordinator-sweep.test.mjs | Sweep removal and retention with local repositories and command doubles |
-| provider-contract.test.mjs | Adapter interface across the provider map |
+
+Two indirect references retain their existing coverage. coordinator-sweep-decisions.test.mjs substitutes the helper for sweep decisions. provider-contract.test.mjs inspects the source for the provider contract. Neither imports the helper directly.
+
+## Independent review and repeated comparison
+
+The architect created a second factory in the same worker. This warmed all three bodies a second time at 2bf276d2. The diagnostic now creates the peer through another factory in each construction order. It first failed with repeated preparation of git. Sharing the installer across factory calls in the worker made it pass. The two factories retain independent Git seeds.
+
+The same Mini command and runtime above measured d2efe5bb against staged tree 2b5e1f72a609eeb131f83d386347cd2e63a1d8a2 with the stronger diagnostic. Only the journal changed after measurement. One control overlapped other verification and was excluded before timing its candidate.
+
+| Attempt | Tree | Queue s | Elapsed s | CPU s | Overlap samples |
+|---|---|---:|---:|---:|---:|
+| 0-0-0 | 192fe537 | 0.131 | 210.650 | 106.663 | 0 |
+| 0-0-1 | 2b5e1f72 | 1631.396 | 152.563 | 101.114 | 0 |
+| 1-0-0 | 192fe537 | 86.504 | 198.298 | 102.935 | 193 |
+| 1-1-0 | 192fe537 | 0.144 | 201.184 | 105.547 | 0 |
+| 1-1-1 | 2b5e1f72 | 0.145 | 158.315 | 101.641 | 0 |
+| 2-0-0 | 192fe537 | 0.134 | 206.571 | 108.245 | 0 |
+| 2-0-1 | 2b5e1f72 | 0.134 | 159.206 | 102.571 | 0 |
+
+All runs passed. The three eligible pairs matched on all existing titles and skips. Median elapsed fell from 206.571 to 158.315 seconds and CPU from 106.663 to 101.641 seconds. This comparison applies to the launcher file alone.

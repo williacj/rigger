@@ -578,8 +578,10 @@ function preparedCommands() {
   };
 }
 
+let workerCommands;
+
 export function hostsFromSeed() {
-  const install = preparedCommands();
+  const install = workerCommands ??= preparedCommands();
   const copy = seedCopies(prepareHostSeed);
   return {
     secondHost: (w, options) => secondHost(w, options, copy, install),

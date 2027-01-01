@@ -3058,7 +3058,8 @@ test('second hosts reuse prepared executable bytes but keep their call records a
     assert.equal(call('login-shell', shell).stdout, value + '\n');
     assert.deepEqual(records(host), [[...before[0], git], [...before[1], npm], [...before[2], shell.join(' ')]]);
   };
-  for (const [make, other] of [[secondHost, launcherHost], [launcherHost, secondHost]]) {
+  const another = hostsFromSeed();
+  for (const [make, other] of [[secondHost, another.launcherHost], [launcherHost, another.secondHost]]) {
     const w = world('coord-command-');
     const first = make(w, { destination: FIRST });
     const peer = other(w, { destination: SECOND });
