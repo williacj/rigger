@@ -217,6 +217,9 @@ const SCRATCH_ENDED = ['L0 call.end', 'L0 call.end', 'L1 workspace.removed'];
 /** The same where the forge answers the read of the labels with no issue. */
 const SCRATCH_ENDED_UNREAD = ['L0 call.end', 'L3 labels.unread', 'L0 call.end', 'L1 workspace.removed'];
 
+/** L1's git reads counting what a maker that delivered nothing left in its workspace. */
+const COUNTED = Array(8).fill('L0 call.end');
+
 /**
  * Asserts that the restart through `verb` dispatched exactly one maker of its own, and printed for
  * the card it claimed exactly its maker's outcome and its workspace. The world's kinds list no step,
@@ -225,7 +228,7 @@ const SCRATCH_ENDED_UNREAD = ['L0 call.end', 'L3 labels.unread', 'L0 call.end', 
 function assertOneMakerOfItsOwn(world, verb, ran, scratchEnded = SCRATCH_ENDED) {
   const { restarted } = restartRecord(world);
   const own = restarted.filter((event) => event.dispatch !== undefined && event.event !== 'recorded.killed');
-  assert.deepEqual(own.map(({ layer, event }) => `${layer} ${event}`), ['L0 call.end', 'L3 dispatch', 'L0 call.end', 'L1 workspace.made', 'L1 dispatch.start', 'L1 dispatch.end', ...scratchEnded, 'L0 call.end', 'L0 call.end', 'L0 call.end', 'L0 call.end', 'L0 call.end', 'L0 call.end', 'L2 review.escalate', 'L0 call.end'], JSON.stringify(own));
+  assert.deepEqual(own.map(({ layer, event }) => `${layer} ${event}`), ['L0 call.end', 'L3 dispatch', 'L0 call.end', 'L1 workspace.made', 'L1 dispatch.start', 'L1 dispatch.end', ...scratchEnded, ...COUNTED, 'L0 call.end', 'L0 call.end', 'L0 call.end', 'L0 call.end', 'L0 call.end', 'L0 call.end', 'L2 review.escalate', 'L0 call.end'], JSON.stringify(own));
   // The first event is L2's composition read of the card's issue timeline, made under the maker's
   // dispatch id before L3 dispatches it (#1656; ARCHITECTURE.md, "An answered escalation").
   const [composition, dispatched] = own;

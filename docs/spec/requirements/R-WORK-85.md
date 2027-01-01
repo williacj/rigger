@@ -27,7 +27,6 @@ This requirement and its rows hold except for the known gaps that `ARCHITECTURE.
 | a worktree a person locked, or anything `R-WORK-35` does not let Rigger remove | that path kept |
 | an uncommitted change, or a commit on no branch, in a judge's or an escalation's directory | no work of the card's, so removed, and not named |
 | a git checkout in a scratch directory | that path kept, as `R-WORK-26` has it |
-| kept edits (`R-WORK-72`) | out: `R-WORK-73` answers them |
 | the issue reopened after Rigger read it closed | in: nothing restored; the next attempt makes its workspace as `R-WORK-10` or `R-WORK-25` has it |
 | a file open in a directory by a process working elsewhere | out: Rigger does not look for it |
 | a removal that fails, or an event of it Rigger cannot record | what is left kept and named; no card's work changes |

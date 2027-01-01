@@ -39,7 +39,8 @@ import { workspaces } from '../substrate/worktrees.mjs';
  * The adapter also answers `folder`, or none, from the role's working directory and this
  * environment. L1 hands it to `dispatch` beside the role's scratch directory. For a dispatch L3
  * marks `judge`, it also answers the role as `judge`, so `dispatch` removes the judge's leftovers.
- * It answers the adapter's own `usageLimit`, where it has one, for `dispatch` to read the output with.
+ * It answers the adapter's own `usageLimit` and `refusals`, where it has them, for `dispatch` to read
+ * the output with.
  *
  * `scratch` is the card's scratch base, and `repository` the repository L1 made from, each of which
  * L3 hands unread from L1's make (the architect's rulings 19 and 21 on #467). Once the provider is
@@ -118,8 +119,8 @@ export async function roleDispatch({ host, state, answer, cwd, directory, scratc
     }
     for (const name of unset) delete environment[name];
     Object.assign(environment, set);
-    const { usageLimit } = adapters[provider];
-    return { provider, command, args, input, cwd, workspace: directory, scratch: made, env: environment, folder, ...(usageLimit === undefined ? {} : { usageLimit }), ...(judge ? { judge: answer.role } : {}), timeout: answer.timeout, facts: answer.facts, digest: answer.digest };
+    const { usageLimit, refusals } = adapters[provider];
+    return { provider, command, args, input, cwd, workspace: directory, scratch: made, env: environment, folder, ...(usageLimit === undefined ? {} : { usageLimit }), ...(refusals === undefined ? {} : { refusals }), ...(judge ? { judge: answer.role } : {}), timeout: answer.timeout, facts: answer.facts, digest: answer.digest };
   } catch (failure) {
     throw Object.assign(failure, { scratch: made });
   }

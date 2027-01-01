@@ -126,6 +126,15 @@ Ids allocated here still count as allocated. The duplicate-id check reads both f
 | R-WORK-46 | Rigger names each leftover it retains under `R-WORK-78`, with its card, its role and the row that retains it, in its output and in the event record at the end of the dispatch that left it. Except for one that the row retaining it leaves for a person, Rigger tries again to remove each such leftover before it next dispatches any role for that card. It also tries again before `R-WORK-35` or `R-WORK-56` removes the card's directories. |  | 2026-12-29 | R-WORK-87 |
 | R-WORK-77 | Once each dispatch of a card has ended, Rigger keeps no more under the worktree root for that card than what follows, however many dispatches the card has had. That is its workspace, one directory for each judge role and each escalation role dispatched for it, and the leftovers `### R-WORK-78 — A dispatch's scratch directory once it ends` retains. It is also the kept edits `R-WORK-73` keeps for the card. The directories on the path to each of them count among it. |  | 2026-12-29 |  |
 | R-WORK-79 | Where a card stops being worked in a way `### R-WORK-79 — A card's directories once it stops being worked` names, Rigger removes or retains, as that table states, each directory it made for the card that is still there. `R-WORK-80` says which it empties before that. Rigger keeps a retained one only until the event that table names. |  | 2026-12-29 | R-WORK-86 |
+| R-LOOP-41 | An undelivered exit is a maker's exit for which Rigger escalates its card under `R-LOOP-21` or `R-LOOP-32`. The escalation for an undelivered exit names which delivery step the maker left undone: committing, pushing, or opening a pull request. What it names for each state, and what becomes of the kept edits (`R-WORK-72`), are in `### R-LOOP-41 — States at an undelivered exit`. | D3 | 2026-12-31 | R-LOOP-52 |
+| R-LOOP-42 | The escalation for an undelivered exit (`R-LOOP-41`) names each command the maker's provider reported refusing during the dispatch, by its program name and with the count of its refusals. What it names for each provider's report is in `### R-LOOP-42 — Refused commands`. | D3 | 2026-12-31 | R-LOOP-53 |
+| R-LOOP-43 | The escalation for an undelivered exit (`R-LOOP-41`) never quotes a refused command's arguments or environment assignments. It never quotes any text the maker's provider gave for a refusal either. | D3 | 2026-12-31 | R-LOOP-53 |
+| R-LOOP-44 | Where Rigger keeps edits at an undelivered exit (`R-LOOP-41`, `R-WORK-72`), the escalation for that exit names where they are. | D3 | 2026-12-31 |  |
+| R-WORK-72 | Rigger keeps an undelivered exit's kept edits outside every dispatch's workspace and scratch directory. An undelivered exit is the one `R-LOOP-41` defines. Its kept edits are what the maker's workspace then holds that the forge does not: uncommitted changes to tracked files, untracked files outside the ignore rules, and local commits not on the forge's line of work. Which are kept in each state is in `### R-LOOP-41 — States at an undelivered exit`. |  | 2026-12-31 |  |
+| R-WORK-73 | Rigger removes or changes no kept edits (`R-WORK-72`) except as the rows of `### R-WORK-73 — What becomes of kept edits` for a merged pull request and for one closed without merging give. |  | 2026-12-31 |  |
+| R-WORK-74 | Rigger never pushes kept edits (`R-WORK-72`) to the forge, and never opens a pull request from them. |  | 2026-12-31 |  |
+| R-WORK-75 | Keeping edits under `R-WORK-72` never moves the forge's line of work. Where the forge holds the line at a newer head than the one the maker started from, the line keeps that newer head. |  | 2026-12-31 |  |
+| R-WORK-76 | `rigger doctor` names where each undelivered exit's kept edits are while Rigger keeps them under `R-WORK-73`. It names them only while no dispatch of their card runs, with the card where the board holds it and the row of `### R-WORK-73 — What becomes of kept edits` that keeps them. Kept edits it names leave `doctor`'s exit status as it is. |  | 2026-12-31 |  |
 
 ### R-WORK-36 — When a closed card's directories are removed
 
@@ -1316,3 +1325,47 @@ A card stops being worked when no dispatch of it runs, and Rigger starts none fo
 | a card whose judges are sound and whose merge waits on the forge: its required checks still running or not passing, or its mergeability unknown (`R-SCHED-26`) | in: retained; kept until a later pull reads the forge changed, after which a row above answers it, or its next attempt replaces them; named under `R-WORK-49` |
 | a card a run held up by a clock trigger has set aside (`R-SCHED-63`) | in: retained while the skip lasts; kept until the column change that ends the skip, or that run's end, after which a row above answers it, or its next attempt replaces them; named under `R-WORK-49` |
 | a card with a dispatch still running | out: it is still being worked, and `R-WORK-78` answers each dispatch as it ends |
+
+### R-LOOP-41 — States at an undelivered exit
+
+Each row is one state of the maker's workspace and of the forge at an undelivered exit. The escalation also names what `R-LOOP-21` or `R-LOOP-32` has it name.
+
+| The workspace holds | The forge holds of the line of work | The escalation names | Kept edits |
+|---|---|---|---|
+| nothing changed since the maker started | nothing, or the head the maker started from | that the maker changed nothing | none to keep |
+| uncommitted changes, and no local commit the forge lacks | nothing, or the head the maker started from | that the changes are uncommitted, with the count of their paths | kept |
+| local commits the forge lacks, and no uncommitted change | nothing, or the head the maker started from | that the commits are unpushed, with their count | kept |
+| uncommitted changes, and local commits the forge lacks | nothing, or the head the maker started from | both: the uncommitted changes with the count of their paths, and the unpushed commits with their count | kept |
+| anything, at an exit from a start from the beginning only, since a continuing exit needs an open pull request | the line pushed, with no pull request from it | that no pull request was opened, naming the line's head | kept as the four rows above give for what the forge lacks |
+| anything, at an exit from a start from the beginning only | the line pushed, with a closed or merged pull request from it and none open | that no open pull request exists, naming the closed or merged one | kept as the first four rows give for what the forge lacks |
+| a state Rigger cannot read | any | out of scope | out of scope |
+| anything | Rigger's read of the pull requests from the line fails, as `R-LOOP-24` has it, and its read of the line succeeds | that the read of the pull requests failed | kept as the first four rows give |
+| anything | Rigger's read of the line fails, as well as its read of the pull requests from it | that both reads failed, and that Rigger could not read the forge's line | every local commit past the head the maker started from, every uncommitted change and every untracked file outside the ignore rules, kept |
+
+### R-LOOP-42 — Refused commands
+
+Each row is one thing the maker's provider reported, or did not report, during the dispatch. `R-LOOP-43` binds every row.
+
+| The maker's provider | The escalation names |
+|---|---|
+| reports, during the dispatch, a command it refused | each refused command by its program name, in order of first refusal, once each, with the count of its refusals |
+| reports refusals in a form Rigger reads, and refused none | that the provider refused no command |
+| does not report refusals in a form Rigger reads | that Rigger did not read the provider's refusals, in words distinct from those for a provider that refused none |
+| refused a command whose text carries a secret, in an argument or an environment assignment | as for any refused command: the program name and the count only, so the secret is not quoted |
+| refused more commands than one comment on the card's issue holds, named as the first row gives | as the first row gives, for as many as fit within the forge's limit for one comment, in order, then the count of refused programs left out |
+| gives a reason for a refusal that quotes the command | as the first row gives, with no text of the reason |
+| refused a compound command: a pipe, `;`, `&&`, `\|\|`, a subshell, or a leading `VAR=value` | as the first row gives, for each program the compound runs, in the order written. A leading assignment is no program, and the escalation names neither its name nor its value |
+
+### R-WORK-73 — What becomes of kept edits
+
+Each row is one thing that happens to a card after an undelivered exit kept edits for it.
+
+| What happens to the card | Kept edits |
+|---|---|
+| the escalation stands | kept, and named under `R-WORK-76` |
+| the owner or a role answers, and Rigger works the card again | kept, apart from the new workspace; the new attempt starts as `R-WORK-10` or `R-WORK-25` has it |
+| a second undelivered exit while earlier kept edits remain | each exit's kept edits kept apart from the others, each named by the escalation that found it |
+| the card's pull request merges | removed with the card's directories under `R-WORK-35` |
+| the card's pull request closes without merging, where `R-WORK-37` to `R-WORK-40` hold | removed with the card's directories under `R-WORK-56` |
+| a person moves the card to Done, or takes it off the board | kept until a person removes them, and named under `R-WORK-76` |
+| a later dispatch of the card runs a command outside its own workspace | out: these rows bind what Rigger does to kept edits, not each command a later dispatch runs |
