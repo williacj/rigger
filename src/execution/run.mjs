@@ -97,7 +97,9 @@ export const RECORD_REFUSED = 'RECORD_REFUSED';
  * adapter's read of its CLI's standard output, is asked about a
  * command that exited non-zero within its time, and about no other. Where it answers that a usage
  * limit refused the dispatch, the result carries that answer beside the `provider`, as `usageLimit`
- * ("Failure model", "A provider's usage limit").
+ * ("Failure model", "A provider's usage limit"). `refusals`, the adapter's read of the calls its CLI
+ * refused, is asked about a command that exited 0 within its time, and the result carries its answer
+ * as `refused` (`ARCHITECTURE.md`, "What a maker that delivered nothing left").
  *
  * A refused start starts nothing, and the call rejects with an `EVENT_REFUSED` failure naming it.
  * Before L0's synchronous spawn, L1 reads its record and failed-write memory. A standing sign
@@ -121,7 +123,7 @@ export const RECORD_REFUSED = 'RECORD_REFUSED';
  * call rejects with a `RECORD_REFUSED` failure carrying the result, and the record's failure as
  * `recordFailure`.
  */
-export async function dispatch({ id, card, attemptId, stopping, directory, sink, provider, command, args, input, cwd, workspace, scratch, env, folder, judge, usageLimit, timeout, facts, digest, host, readTimeout, clock = () => performance.now() }) {
+export async function dispatch({ id, card, attemptId, stopping, directory, sink, provider, command, args, input, cwd, workspace, scratch, env, folder, judge, usageLimit, refusals, timeout, facts, digest, host, readTimeout, clock = () => performance.now() }) {
   // L3 allocates the id (the architect's ruling 1, P4 on #332), and an entry without one could
   // not be told from another dispatch's. Null and the empty string are no id either.
   if (id === undefined || id === null || id === '') throw startFailure(Object.assign(new Error(`L1 was given no dispatch id, so it did not start ${command}`), { code: NOT_STARTED }), 'dispatch-identity');
@@ -272,7 +274,7 @@ export async function dispatch({ id, card, attemptId, stopping, directory, sink,
     result = thrown.result;
   }
   // Set on L0's own result, so a refused record's failure carries it as the result does.
-  if (result !== undefined) Object.assign(result, limitedBy(result, provider, usageLimit));
+  if (result !== undefined) Object.assign(result, readOutput(result, provider, usageLimit, refusals));
   stopping?.removeEventListener('abort', askedToStop);
   stopEnding.settled = true;
   await stopped;
@@ -347,20 +349,23 @@ export async function dispatch({ id, card, attemptId, stopping, directory, sink,
 }
 
 /**
- * The fields `result` gains, as `dispatch` says: the role's `provider` where it was handed one, and
+ * The fields `result` gains, as `dispatch` says: the role's `provider` where it was handed one,
  * `usageLimit` where the adapter's read answers that a usage limit of `provider` refused the
- * dispatch. An output it cannot read is one it answers nothing for, so a read that throws fails no
- * dispatch.
+ * dispatch, and `refused` what its read of refused calls answers, or `{ unread: true }` where it
+ * answers nothing. A read that throws answers nothing, so it fails no dispatch.
  */
-function limitedBy({ exit, timedOut, stdout }, provider, usageLimit) {
+function readOutput({ exit, timedOut, stdout }, provider, usageLimit, refusals) {
   const named = provider === undefined ? {} : { provider };
-  if (usageLimit === undefined || timedOut || exit === 0) return named;
+  const read = exit === 0 ? refusals : usageLimit;
+  if (read === undefined || timedOut) return named;
+  let answer;
   try {
-    const limit = usageLimit(stdout);
-    return limit === undefined ? named : { ...named, usageLimit: { provider, ...limit } };
+    answer = read(stdout);
   } catch {
-    return named;
+    answer = undefined;
   }
+  if (exit === 0) return { ...named, refused: answer ?? { unread: true } };
+  return answer === undefined ? named : { ...named, usageLimit: { provider, ...answer } };
 }
 
 /**

@@ -11,7 +11,7 @@ import { repositoryWriteSide } from '../substrate/forge/repository-write.mjs';
 import { withoutHome } from '../substrate/home-path.mjs';
 import { NOT_STARTED } from '../substrate/process.mjs';
 import { EVENT_REFUSED } from '../substrate/process.mjs';
-import { escalationDestination, LOOP_CAUSES, makerEscalation, makerNote, reasonNaming, routedBefore, routingComment, escalationRoleInstruction, unreadNotes, workLines } from './escalation.mjs';
+import { escalationDestination, LOOP_CAUSES, makerEscalation, makerNote, reasonNaming, routedBefore, routingComment, escalationRoleInstruction, unreadNotes, workLines, leftWords, refusedWords } from './escalation.mjs';
 import { answerFacts, answeredEscalations, answeredInstruction, readAnswers, recordAnswers, timelineOf } from './escalation.mjs';
 import { acceptanceItems } from './form-check.mjs';
 import { GATE_CONTEXT } from './gate.mjs';
@@ -345,7 +345,7 @@ export function columnChanges({
     const evidence = {
       category: next.category, reason: next.reason, raiser: next.raiser ?? 'loop',
       ...(next.item === undefined ? {} : { item: next.item }),
-      ...Object.fromEntries(['class', 'pull', 'head', 'line', 'workspace', 'tip', 'tipUnread', 'destination', 'route', 'reads', 'elapsedMs'].filter((key) => next[key] !== undefined).map((key) => [key, next[key]])),
+      ...Object.fromEntries(['class', 'pull', 'head', 'line', 'workspace', 'tip', 'tipUnread', 'left', 'refused', 'destination', 'route', 'reads', 'elapsedMs'].filter((key) => next[key] !== undefined).map((key) => [key, next[key]])),
     };
     try {
       sink.emitter({ layer: 'L2', card: card.number, dispatch: next.dispatch ?? null }).emit('review.escalate', evidence);
@@ -698,7 +698,7 @@ export function columnChanges({
      * or `tipUnread`, L1's failure to read that tip. A fresh maker is one handed neither
      * `continuing`, `expectedHead` nor `tipFailure`.
      */
-    settled: async (card, outcome, { dispatch, continuing = false, noClock = false, startHead, startBody, rulings = [], expectedHead, tipFailure, tip, tipUnread, workspace, lastForgeHead, setAsidePosted, last = false, reads: readCount, elapsedMs, placed = () => {} } = {}) => {
+    settled: async (card, outcome, { dispatch, continuing = false, noClock = false, startHead, startBody, rulings = [], expectedHead, tipFailure, tip, tipUnread, workspace, left, lastForgeHead, setAsidePosted, last = false, reads: readCount, elapsedMs, placed = () => {} } = {}) => {
       const exit = outcome?.status === 'fulfilled' ? outcome.value?.exit : outcome?.status === 'rejected' ? outcome.reason?.result?.exit : undefined;
       // A refused recording retains the result of a command that ran; its failure still reaches L3.
       if (outcome?.status === 'rejected' && ((continuing && !noClock) || !Number.isInteger(exit) || exit === 0)) {
@@ -745,6 +745,8 @@ export function columnChanges({
       card = { ...card, unread: unreadNotes(comments, dispatch) };
       // L3 hands `expectedHead` or `tipFailure` only for a continuing maker, and `tip` or `tipUnread` only for a fresh one.
       const fresh = !continuing && expectedHead === undefined && tipFailure === undefined;
+      // What an escalation for a maker that delivered nothing names: L3's facts and L1's result, unread.
+      const delivery = { dispatch, tip, tipUnread, workspace, left, result: outcome.value };
       if (tipFailure !== undefined) withheld(card, `card #${card.number}'s maker exited 0, but L1 could not read the tip of its line of work in the workspace: ${tipFailure.message}`, undefined, {}, { dispatch });
       let facts;
       try {
@@ -752,7 +754,7 @@ export function columnChanges({
       } catch (failure) {
         if (fresh) {
           const line = topicFor(topic, card.number);
-          return deliveredNothing(card, line, `the forge's open pull requests from its line of work ${line} could not be read: ${failure.message}`, { dispatch, tip, tipUnread, workspace }, route);
+          return deliveredNothing(card, line, `the forge's open pull requests from its line of work ${line} could not be read: ${failure.message}`, delivery, route);
         }
         if (expectedHead === undefined) throw failure;
         withheld(card, failure.message, undefined, {
@@ -767,7 +769,7 @@ export function columnChanges({
       };
       if (open.length === 0 && fresh) {
         const merged = facts.merged.length === 0 ? '' : `, and it holds merged pull request ${facts.merged.map((pull) => `#${pull.number}`).join(', ')} from it`;
-        return deliveredNothing(card, line, `the forge holds no open pull request from its line of work ${line}${merged}`, { dispatch, tip, tipUnread, workspace }, route);
+        return deliveredNothing(card, line, `the forge holds no open pull request from its line of work ${line}${merged}`, delivery, route);
       }
       if (open.length === 0) withheld(card, `its maker exited 0, and the forge holds no open pull request from its line of work ${line}`, facts, observed, { dispatch });
       if (open.length > 1) withheld(card, `its maker exited 0, and the forge holds more than one open pull request from its line of work ${line}: ${open.map((pull) => `#${pull.number}`).join(', ')}`, facts, observed, { dispatch });
@@ -896,11 +898,13 @@ function standingRuling({ role, verdict, toSound, unmet }) {
  * there, or why L1 read none, and each note in `card.unread`, which Rigger could not read. It goes
  * where `route`, the card's destinations, kind and issue comments, sends it (`R-ESCALATE-37`).
  */
-function deliveredNothing(card, line, held, { dispatch, tip, tipUnread, workspace }, route) {
+function deliveredNothing(card, line, held, { dispatch, tip, tipUnread, workspace, left, result }, route) {
   const answer = {
     action: 'escalate', raiser: 'loop', loopCause: LOOP_CAUSES.nothing, category: 'ambiguous', dispatch, line,
     reason: reasonNaming(`card #${card.number}'s maker started its work from the beginning and exited 0, and ${held}`, card.unread),
     ...(workspace === undefined ? {} : { workspace, ...(tipUnread === undefined ? { tip } : { tipUnread: tipUnread.message }) }),
+    ...(left === undefined ? {} : { left: leftWords(left) }),
+    ...(result?.provider === undefined ? {} : { refused: refusedWords(result.provider, result.refused) }),
   };
   return { ...answer, destination: escalationDestination({ ...answer, ...route() }) };
 }

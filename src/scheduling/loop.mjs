@@ -756,7 +756,7 @@ export async function scratchEnded({ path, card, role, dispatch, latest, l2, rem
  * the card through that handle on its first `hold` answer, as `holding` says. Where a hold's close
  * rejects, no pull of this loop claims a card after it, and claims already held finish.
  */
-export function loop({ config, board, decide, facts, l2, sink, kill, workspace, workspaceTip, judgeDirectory, escalationDirectory, removeDirectories, removeScratch = async () => {}, emptyDirectory = async () => {}, closedCards = { list: () => [] }, state, readRecord = () => [], environment, run, host, readTimeout, clock, drained, claims: runs, memory: invocationMemory, counting }) {
+export function loop({ config, board, decide, facts, l2, sink, kill, workspace, workspaceTip, workspaceLeft, judgeDirectory, escalationDirectory, removeDirectories, removeScratch = async () => {}, emptyDirectory = async () => {}, closedCards = { list: () => [] }, state, readRecord = () => [], environment, run, host, readTimeout, clock, drained, claims: runs, memory: invocationMemory, counting }) {
   if (invocationMemory !== undefined && Object.keys(config.clock?.triggers ?? {}).length > 0) {
     throw new Error('L3 was handed a no-clock memory, and the config declares a clock trigger, so a clock-held run would leave judges out by a memory none of its runs keeps: the memory is refused');
   }
@@ -1265,7 +1265,7 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
    */
   const made = async (card, number, continuing, firstFailure) => {
     const [outcome] = await Promise.allSettled([new Promise((resolve) => resolve(workspace(card.number, continuing?.head ?? card.from)))]);
-    if (outcome.status === 'fulfilled') return { path: outcome.value.path, branch: outcome.value.branch, scratch: outcome.value.scratch, repository: outcome.value.repository, kept: outcome.value.kept };
+    if (outcome.status === 'fulfilled') return { path: outcome.value.path, branch: outcome.value.branch, scratch: outcome.value.scratch, repository: outcome.value.repository, kept: outcome.value.kept, start: outcome.value.start };
     return { answer: answerFrom(decide, card, [], { attempt: number, firstFailure, workspace: outcome, continuing }) };
   };
 
@@ -1375,7 +1375,7 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
     };
     let answer = next;
     for (let number = 1; ; number += 1) {
-      const { path, branch, scratch, repository, kept: sets, answer: unmade } = await made(card, number, continuing, failures[0]);
+      const { path, branch, scratch, repository, kept: sets, start, answer: unmade } = await made(card, number, continuing, failures[0]);
       if (unmade !== undefined) {
         answer = unmade;
       } else {
@@ -1453,8 +1453,10 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
           await pause(5_000);
         }
       } else {
+        // What a maker that started from the beginning left, which L2 names where it delivered nothing (`R-LOOP-52`).
+        const left = exitedZero && !resuming ? await workspaceLeft?.({ card: card.number, dispatch, path, branch, start }) : undefined;
         [settled] = await settling({ continuing: resuming, ...(scope === undefined ? {} : { noClock: true }),
-          ...(exitedZero ? { tip: expectedHead, tipUnread: tipFailure, workspace: path } : {}) });
+          ...(exitedZero ? { tip: expectedHead, tipUnread: tipFailure, workspace: path, left } : {}) });
       }
       // Only L2's settlement answer supplies this halt; a generic L1 failure is not terminal.
       if (scope !== undefined && settled.status === 'rejected' && settled.reason?.halt === true) defer(scope, card, actionIdentity(next));

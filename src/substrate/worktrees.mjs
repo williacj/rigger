@@ -405,6 +405,19 @@ export function workspaces({ host, repository, emitter, git = 'git', timeout = G
     },
 
     /**
+     * How many commits the local `branch` holds that neither `start` nor any remote-tracking ref
+     * holds, as `count`, with its `tip`. It is none where there is no such branch. It changes nothing.
+     */
+    async unpushed(branch, start) {
+      // `show-ref --verify` looks up this one name, where `rev-parse` alone would also try it inside other refs' names.
+      const held = await call(['show-ref', '--verify', '--quiet', `refs/heads/${branch}`]);
+      if (held.exit === 1) return { count: 0 };
+      if (held.exit !== 0) throw failed(git, held, timeout);
+      const tip = (await answer(['rev-parse', '--verify', `refs/heads/${branch}`])).trim();
+      return { tip, count: Number(await answer(['rev-list', '--count', tip, '--not', start, '--remotes'])) };
+    },
+
+    /**
      * Gives the commits on the local `branch` that neither `start` nor any remote-tracking ref holds a
      * ref of their own, and answers it as `ref` with how many there are as `count`, or answers nothing
      * where there are none (`R-WORK-82`). It changes no other ref. `written` is handed that answer once
@@ -412,12 +425,7 @@ export function workspaces({ host, repository, emitter, git = 'git', timeout = G
      * call, which then rejects. Any other end of it is no answer, whatever it wrote, and keeps nothing.
      */
     async keepUnpushed(branch, start, written) {
-      // `show-ref --verify` looks up this one name, where `rev-parse` alone would also try it inside other refs' names.
-      const held = await call(['show-ref', '--verify', '--quiet', `refs/heads/${branch}`]);
-      if (held.exit === 1) return undefined;
-      if (held.exit !== 0) throw failed(git, held, timeout);
-      const tip = (await answer(['rev-parse', '--verify', `refs/heads/${branch}`])).trim();
-      const count = Number(await answer(['rev-list', '--count', tip, '--not', start, '--remotes']));
+      const { tip, count } = await this.unpushed(branch, start);
       if (count === 0) return undefined;
       const set = { ref: `${keptUnder(branch)}${tip}`, count };
       await answer(['update-ref', '--no-deref', set.ref, tip]).catch((failure) => {

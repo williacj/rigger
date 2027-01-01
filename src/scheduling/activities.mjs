@@ -428,7 +428,8 @@ async function concluding(held, role, judge, outcome) {
  *   of the last heartbeat it holds, when it holds it from, and when it started the attempt, as L0's
  *   `activityBeat` answers it;
  * - `maker(card)`, what the card's maker left: L1's `outcome`, its `dispatch` id, the `tip` L1 read
- *   or the `tipFailure` reading it, its `workspace`, and `noClock` where no clock trigger is declared;
+ *   or the `tipFailure` reading it, its `workspace`, what it `left` there unsaved, as L1 counted it,
+ *   and `noClock` where no clock trigger is declared;
  * - `notices`, the engine's queue of L2's notice calls, each call handed the `notice` to make it
  *   with: `hold({ card, answer, closer, notice })`, `closer` the hold's as `admission` linked it,
  *   `follow({ issue, notice })`, and `close({ issues, notice })`, `notice(issues)` closing the
@@ -1009,7 +1010,8 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
       return settledAfter(card, 'maker', hold, async () => {
         attempt.settled = true;
         const left = { outcome: attempt.maker, dispatch: attempt.maker?.dispatch, workspace: attempt.workspace?.path };
-        const { outcome, dispatch, tip, tipFailure, workspace, noClock } = { ...left, ...maker(card, left) };
+        // `counts` is L1's read of what the maker left unsaved, which #2056 has `maker` answer as `left`.
+        const { outcome, dispatch, tip, tipFailure, workspace, noClock, left: counts } = { ...left, ...maker(card, left) };
         const l2 = guarded();
 
         const exitedZero = outcome.status === 'fulfilled' && outcome.value.exit === 0;
@@ -1018,7 +1020,7 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
         try {
           for (let reads = 1; ; reads += 1) {
             const elapsedMs = now() - started;
-            settled = await l2.settled(item, outcome, { dispatch, continuing, ...(!exitedZero ? { noClock } : !continuing ? { noClock, tip, tipUnread: tipFailure, workspace } : {
+            settled = await l2.settled(item, outcome, { dispatch, continuing, ...(!exitedZero ? { noClock } : !continuing ? { noClock, tip, tipUnread: tipFailure, workspace, left: counts } : {
               startHead, startBody, rulings, expectedHead: tip, tipFailure, lastForgeHead: settled?.forgeHead, setAsidePosted: settled?.setAsidePosted, last: elapsedMs >= 60_000, reads, elapsedMs }) });
             if (!settled?.waiting) break;
             await pause(5_000);

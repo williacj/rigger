@@ -62,7 +62,8 @@ occurrences fire, firing one the Schedule did not deliver ("Clock triggers on Te
    delivers it unread, through L0's provider adapter. L0's provider adapter gives L2 one fact
    directly: its CLI's prompt limit in UTF-8 bytes, or none. What it reads of a usage limit in a
    dispatch's output reaches L2 on L1's result, which L3 hands over unread ("Failure model", "A
-   provider's usage limit"). No other fact of the adapter reaches L2.
+   provider's usage limit"). What it reads of refused calls reaches L2 the same way ("Failure
+   model", "What a maker that delivered nothing left"). No other fact of the adapter reaches L2.
    L3 gives L2 the card's events from the event record unread. L2 owns the judge failure count
    in "Failure model". L1 gives L3 each sign of an earlier dispatch's process that stands, and L3
    hands none of them to L2 ("Signs of an earlier dispatch's process"). L3
@@ -603,7 +604,9 @@ adapter also covers which model each tier selects, and how an agent file, a prom
 command line, standard input and environment. The adapter also declares its CLI's prompt limit
 in UTF-8 bytes, or none. The adapter also says whether its CLI's captured output reports that a
 usage limit refused the dispatch, and the reset time where the CLI gave one ("Failure model", "A
-provider's usage limit"). A variable the adapter sets holds a path under the dispatch's directory or
+provider's usage limit"). An adapter whose CLI reports the calls it refused also answers how many
+there were, by name ("Failure model", "What a maker that delivered nothing left"). The Codex adapter
+answers none. A variable the adapter sets holds a path under the dispatch's directory or
 its scratch directory. L1 never removes that path before the dispatch has settled. L1 runs that
 command line as it runs a step's. The adapter also names, from the directory a dispatch runs in and
 the environment it runs under, the one folder its CLI keeps for that directory outside the
@@ -3467,8 +3470,8 @@ none of the classes above. Its answer passes through the layers in this order:
    exception. For a judge that left no verdict L2 can read, L2 records no `judge.failed`, and the
    card stays where it is (`R-LOOP-50`).
 
-Reading for a usage limit is the only reading Rigger makes of what an agent's CLI wrote in a
-dispatch. A message the adapter does not recognise changes nothing, and its dispatch is answered as
+Rigger reads what an agent's CLI wrote in a dispatch for two things: a usage limit, and the calls
+the CLI refused ("What a maker that delivered nothing left"). A usage-limit message the adapter does not recognise changes nothing, and its dispatch is answered as
 any other non-zero exit. The reset time, or its absence, decides when admission reopens, as
 "Admission after a usage limit" sets out. No layer reads anything else of the dispatch for it.
 
@@ -3627,8 +3630,8 @@ The role an escalation goes to runs no provisioning steps, and L2 answers its pr
 one function that answers every role's. `src/workflow/escalation.mjs` composes its instruction
 from the card's number, title and acceptance, the escalation's reason, and the pull request and its
 head, where they exist. Where the loop raised the escalation, the instruction says that Rigger gave
-the reason, names no acceptance item, and adds what `R-ESCALATE-38` lists. The routing comment does
-the same, with the home directory left out of any path. The instruction also says that only the card's author changes an acceptance. It
+the reason, names no acceptance item, and adds what `R-ESCALATE-38`, `R-LOOP-52` and `R-LOOP-53`
+list. The routing comment does the same, with the home directory left out of any path. The instruction also says that only the card's author changes an acceptance. It
 hands the role no marker, so the role can change the bar as the author, but never rules on a
 verdict. While the role works, `R-ESCALATE-23` sets the card's column and label.
 
@@ -3722,6 +3725,23 @@ L2 compares the bodies exactly as the forge answers them. It does not ask who ch
 `R-LOOP-33` turns on the body alone.
 
 Where a maker that started a card's work from the beginning exits 0 and L2 reads no open pull request from its line of work, L2 answers a loop-raised `ambiguous` escalation in place of leaving the card in Coding. `R-LOOP-21` to `R-LOOP-24` require it, and `R-ESCALATE-37` gives its destination. L3 hands L2 the tip L1 read of the workspace, and the workspace's path, unread. The answer lies within one settle, so it needs no memory.
+
+**What a maker that delivered nothing left.** That escalation also says what the maker left unsaved
+(`R-LOOP-52`) and what its provider refused it (`R-LOOP-53`). Each layer has one part:
+
+1. **L0 reads the refusals.** The provider adapter reads the lines its CLI writes as its own events,
+   and never the text an agent wrote inside one. It answers a count for each tool and each command
+   name `R-LOOP-53` lets the escalation give, and, for tools and for commands apart, one count for
+   the names it withholds. Nothing else of a refused call leaves the adapter.
+2. **L1 carries them, and counts the workspace.** L1 asks the adapter about a role's dispatch that
+   exited 0 within its time. An answer it cannot get fails no dispatch, and the result says so. Once a
+   maker that started from the beginning exits 0, L1 counts the uncommitted files and the unpushed
+   commits. Where git gives no count, L1 answers a fixed reason, with none of git's words.
+3. **L3 hands both to L2 unread.**
+4. **L2 writes one line for each,** and records both on the `review.escalate` event, so a retry
+   repeats them.
+
+What would reverse the filter's place in L0: a rule that needs more of a refused call than its name.
 
 L1's directory-removal operation lives in `src/execution/workspace.mjs`. L2 selects it, and L3 invokes it under the card's claim. It serves both `R-WORK-35` and `R-WORK-56`. L3 also invokes it with no answer of L2's, for a card whose issue is closed (`R-WORK-85`; "A closed card's directories"). The emptying of one directory under `R-WORK-80` lives beside it ("A directory Rigger has finished with").
 
@@ -5052,12 +5072,14 @@ absent. L2 reads it to count a maker for `R-LOOP-40`, and to finish a comment or
 land.
 
 **`review.escalate`.** Beside the fields "Escalation rate, and why" reads, `review.escalate`
-carries two more:
+carries four more:
 
 | Field | What it holds | Absent from the line |
 |---|---|---|
 | `class` | The class L2 gave the failure the escalation follows: `environment` or `card-local` | Where L2 raised the escalation from no failure it classed as not the work's, as for a maker's note or a judge's verdict |
 | `route` | The role L2 had routed the escalation to before sending it to the owner | Where L2 had routed it to no role, and on a retry after a refused routing comment |
+| `left` | What the maker left unsaved, in the words of the escalation's line (`R-LOOP-52`) | Where the escalation is not for a maker that delivered nothing |
+| `refused` | What the maker's provider refused, in the words of the escalation's line (`R-LOOP-53`) | Where the escalation is not for a maker that delivered nothing |
 
 L2 records `class` at each of these sites, and at no other:
 
@@ -5652,15 +5674,15 @@ CLI and config row.
 
 | Budget | Production lines |
 |---|---|
-| L0 | 4,220 |
-| L1 | 2,125 |
-| L2 | 2,425 |
+| L0 | 4,240 |
+| L1 | 2,160 |
+| L2 | 2,445 |
 | The gate | 45 |
 | L3 | 3,310 |
 | L5 | 530 |
 | L6 | 0 |
 | CLI and config | 3,190 |
-| **Package** | **15,845** |
+| **Package** | **15,920** |
 
 The re-platform moves 250 lines to L0, for the Temporal adapter, and 300 to L3, for the workflows,
 the activities and the workers. Both come from L6's row, which no code spends yet. The sizes of the
@@ -5749,6 +5771,12 @@ and `src/workflow/` without `gate.mjs` at 2,397. Each of the two rows is its cou
 the next five, and the package total is the sum of the rows. On 2026-12-31, on the owner's ruling at
 2213#8263127714, the gate's row gives 5 lines to L1's, where `npm run budget:package` measures
 `src/execution/` at 2,121 lines at the head and `gate.mjs` at 43.
+
+Saying what a maker that delivered nothing left and was refused (#2238) raises L0's row by 20, L1's
+by 35 and L2's by 20, and the package total by 75. The sizes are judgments. Their premise is the
+architect's sketch of that card, measured with `npm run budget:package` on 2026-12-31 over #2229's
+head `0164586b`. It took L0 from 4,217 lines to 4,235, L1 from 2,121 to 2,150, L2 from 2,417 to 2,433
+and L3 from 3,288 to 3,289.
 
 #2056 deletes v0's path for a card's work, which the card workflow replaces. Its pull request lowers
 L3's row and the package total by the production lines it takes out of `src/scheduling/`, less those it
