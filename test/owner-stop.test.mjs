@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { plan } from '../src/cli/plan.mjs';
-import { run } from '../src/cli/run.mjs';
+import { run } from './inline-verbs.mjs';
 import { acceptanceItems } from '../src/workflow/form-check.mjs';
 import { gateAnswer } from '../src/workflow/gate.mjs';
 import { acceptanceDigest } from '../src/workflow/marker.mjs';

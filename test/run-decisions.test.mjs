@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { run as runVerb } from '../src/cli/run.mjs';
+import { run as runVerb } from './inline-verbs.mjs';
 import { admissionOf, closerText, seed, TIME } from './admission-world.mjs';
 import { COLUMNS, FIELDS, KINDS, PROJECT, REFUSED, REPO, card, consumerConfig } from './verb-consumer.mjs';
 import { transitionsIn, assertSinglePull, assertNestedOutcomes, mostHeld, FOUR_READY, TWO_READY, judgeLine, reviewLine } from './run-observations.mjs';

@@ -11,6 +11,7 @@ import { basename, dirname, isAbsolute, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { gitEnvironment } from '../src/substrate/git-environment.mjs';
+import { namespaceRead, runDevServer } from './temporal-dev-server.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 
 const root = realpathSync(join(dirname(fileURLToPath(import.meta.url)), '..'));
@@ -23,7 +24,10 @@ const WORLD = 'test/demo-world.sh';
  * `script` in the shell the world left behind. What it printed and its exit status.
  */
 function inTheWorld(script) {
-  const ran = spawnSync('bash', ['-c', `. ${WORLD} || exit 9\n${script}`], { cwd: root, encoding: 'utf8', env: { ...gitEnvironment(), TMPDIR: temporaryDirectory('rigger-demo-tmp-') } });
+  // The world claims through the run's dev server, in a Namespace of its own.
+  const server = runDevServer();
+  namespaceRead(server, import.meta.url);
+  const ran = spawnSync('bash', ['-c', `. ${WORLD} || exit 9\n${script}`], { cwd: root, encoding: 'utf8', env: { ...gitEnvironment(), TMPDIR: temporaryDirectory('rigger-demo-tmp-'), RIGGER_TEMPORAL_DEV_SERVER: server.address } });
   assert.equal(ran.error, undefined);
   assert.notEqual(ran.status, 9, `sourcing ${WORLD} failed:\n${ran.stderr}`);
   return { out: ran.stdout, err: ran.stderr, code: ran.status };

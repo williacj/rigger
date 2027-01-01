@@ -2,8 +2,8 @@
 // `temporal` key's API key and TLS files hold at a start, the client's and the worker's connection, a client,
 // a worker with the identity it polls under and its heartbeat throttle, the one-slot `rigger-merge`
 // worker, whether the Service still awaits an activity and the last heartbeat of it it holds,
-// whether a worker's connection reaches the Service, a workflow run's start, standing and result, and
-// the Namespace's description and search attributes `doctor` reads.
+// whether a worker's connection reaches the Service, a workflow run's start, standing, input, result
+// and release, and the Namespace's description and search attributes `doctor` reads.
 
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -12,7 +12,10 @@ import { rootCertificates } from 'node:tls';
 
 import { Client, Connection } from '@temporalio/client';
 import { NativeConnection } from '@temporalio/worker';
-import { bundleWorkflowCode, Runtime, Worker } from '@temporalio/worker';
+import { bundleWorkflowCode, DefaultLogger, Runtime, Worker } from '@temporalio/worker';
+
+/** The SDK's log, kept to errors, so its progress lines and notices never join a verb's output. */
+const QUIET = new DefaultLogger('ERROR');
 
 import { LEAST_HEARTBEAT_INTERVAL } from '../config/validate.mjs';
 
@@ -87,7 +90,7 @@ let runtime;
  * for each runtime it makes later.
  */
 const nativeConnection = async (options) => {
-  runtime ??= Runtime.install({ shutdownSignals: [], workerHeartbeatInterval: 0 });
+  runtime ??= Runtime.install({ shutdownSignals: [], workerHeartbeatInterval: 0, logger: QUIET });
   return NativeConnection.connect(options);
 };
 
@@ -128,7 +131,7 @@ const { version } = JSON.parse(readFileSync(resolve(import.meta.dirname, '../../
  * the failure converter at `failureConverterPath` where one is given. L3 hands its converter's path
  * here, so L0 imports nothing of L3's (the architect's ruling M3 on #1600).
  */
-export const workflowBundle = (workflowsPath, failureConverterPath) => bundleWorkflowCode({ workflowsPath, ...(failureConverterPath === undefined ? {} : { failureConverterPath }) });
+export const workflowBundle = (workflowsPath, failureConverterPath) => bundleWorkflowCode({ workflowsPath, logger: QUIET, ...(failureConverterPath === undefined ? {} : { failureConverterPath }) });
 
 /** The data converter a worker or a client loads the failure converter at `failureConverterPath` through, or none where no path is given. */
 const converting = (failureConverterPath) => (failureConverterPath === undefined ? {} : { dataConverter: { failureConverterPath } });
@@ -181,6 +184,43 @@ export async function runStarted(client, { workflowId, workflowType, taskQueue, 
 export const runResult = (client, workflowId) => client.workflow.getHandle(workflowId).result();
 
 /**
+ * How the Service closed the run whose result rejected with `failure`: `cancelled` or `terminated`
+ * where a cancel or a terminate closed it, and undefined where it closed failed in any other way.
+ */
+export function runEnded(failure) {
+  if (failure?.cause?.name === 'CancelledFailure') return 'cancelled';
+  if (failure?.cause?.name === 'TerminatedFailure') return 'terminated';
+  return undefined;
+}
+
+/**
+ * The latest run of workflow `workflowId`, read through `client`, where it is open: its `runId` and
+ * the `input` its start was handed, as its first event holds it, a JSON payload as the SDK's default
+ * converter writes one. Undefined where no run of it is open. The Service's answer enters Rigger
+ * here, so nothing else of it is handed on.
+ */
+export async function runOpen(client, workflowId) {
+  if (await runStanding(client, workflowId) !== 'open') return undefined;
+  const { runId } = await client.workflow.getHandle(workflowId).describe();
+  const { history } = await client.workflowService.getWorkflowExecutionHistory({ namespace: client.options.namespace, execution: { workflowId, runId }, maximumPageSize: 1 });
+  const [payload] = history?.events?.[0]?.workflowExecutionStartedEventAttributes?.input?.payloads ?? [];
+  return { runId, input: payload === undefined ? undefined : JSON.parse(Buffer.from(payload.data).toString('utf8')) };
+}
+
+/**
+ * Terminates run `runId` of workflow `workflowId` through `client`, by id, with the reason
+ * `release <version>: <why>`, `why` fixed wording, so the Service stores only what the data rule
+ * admits (`ARCHITECTURE.md`, "The release check"). A run already closed is left as it is.
+ */
+export async function runReleased(client, { workflowId, runId }, why) {
+  try {
+    await client.workflow.getHandle(workflowId, runId).terminate(`release ${version}: ${why}`);
+  } catch (failure) {
+    if (failure?.name !== 'WorkflowNotFoundError') throw failure;
+  }
+}
+
+/**
  * Each activity the latest run of workflow `workflowId` completed, in order, as its history holds it
  * read through `client`: `{ name, result }`, the activity's type name and its answer, a JSON payload
  * as the SDK's default converter writes one.
@@ -226,8 +266,8 @@ export const mergeWorker = (connection, { namespace, bundle, activities, failure
   connection, namespace, taskQueue: 'rigger-merge', activities, identity: workerIdentity(bundle), maxConcurrentActivityTaskExecutions: 1, maxHeartbeatThrottleInterval: 1_000, ...converting(failureConverterPath),
 });
 
-/** How long a read of an activity's standing waits for the Service, in milliseconds. A judgment: a reachable Service answers in far less. */
-const DESCRIBE_TIMEOUT = 5_000;
+/** How long a read of an activity's or a claim's standing waits for the Service, in milliseconds. A judgment: a reachable Service answers in far less. */
+export const DESCRIBE_TIMEOUT = 5_000;
 
 /** The gRPC statuses of a call the Service never answered (DEADLINE_EXCEEDED, UNAVAILABLE), and of a run it holds no more (NOT_FOUND). */
 const UNANSWERED = [4, 14];

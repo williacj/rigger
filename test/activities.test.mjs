@@ -1409,3 +1409,13 @@ test('rows 1a, 6, 6b, 6f, 6g, 8, 9 and 9c: a routed role\'s settle of a trial\'s
     assert.equal(scene.refusal(), undefined, 'row 9c: the close after the comment lifts the hold');
   });
 });
+
+// The break: a start that took up a dead engine's claim settles that engine's judge dispatch in a
+// process that never held the claim, so the settle fails and the judge hands back no outcome.
+// proves R-WORK-20
+test('settleJudge, in a process that never held the claim, as at a start that took up a dead engine\'s claim, answers left and settles nothing', async () => {
+  const here = activitiesWorld({ ...PAIRED });
+  const { env } = context();
+  const run = ranIn(env, here);
+  assert.deepEqual(await run('settleJudge', { judge: 'reviewer' }), { value: { outcome: 'left' } });
+});

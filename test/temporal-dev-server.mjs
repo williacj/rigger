@@ -276,15 +276,23 @@ export function runDevServer(variables = process.env) {
 }
 
 /**
+ * The name of the Namespace on `server` for the test file at `file`, a URL, and `suffix`, once the
+ * run's record holds the file's read of `server`'s address, as the teardown checks it.
+ */
+export function namespaceRead(server, file, suffix) {
+  const stem = basename(fileURLToPath(file)).replace(/(\.test)?\.mjs$/, '').toLowerCase().replace(/[^a-z0-9-]+/g, '-');
+  const reads = process.env.RIGGER_TEMPORAL_DEV_SERVER_READS;
+  if (reads) appendFileSync(reads, `${JSON.stringify({ file: basename(fileURLToPath(file)), address: server.address })}\n`);
+  return ['rigger', stem, suffix].filter(Boolean).join('-');
+}
+
+/**
  * Registers a Namespace on `server` for the test file at `file`, a URL, named for the file and
  * `suffix`, and answers its name once it describes. Each file isolates its work in its own
  * Namespaces on the run's one server.
  */
 export async function fileNamespace(server, file, suffix) {
-  const stem = basename(fileURLToPath(file)).replace(/(\.test)?\.mjs$/, '').toLowerCase().replace(/[^a-z0-9-]+/g, '-');
-  const namespace = ['rigger', stem, suffix].filter(Boolean).join('-');
-  const reads = process.env.RIGGER_TEMPORAL_DEV_SERVER_READS;
-  if (reads) appendFileSync(reads, `${JSON.stringify({ file: basename(fileURLToPath(file)), address: server.address })}\n`);
+  const namespace = namespaceRead(server, file, suffix);
   const connection = await clientConnection({ address: server.address, tls: false }, {});
   try {
     await connection.workflowService.registerNamespace({ namespace, workflowExecutionRetentionPeriod: { seconds: 86_400 } });

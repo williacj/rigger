@@ -23,6 +23,7 @@ import { standInAgent } from './stub-claude.mjs';
 import { ADAPTERS } from '../src/substrate/providers/adapters.mjs';
 import { refuseAfterCommand } from './call-event-fixtures.mjs';
 import { keeping } from './provider-codex-fixtures.mjs';
+import { serviceTemporalNow } from './service-consumer.mjs';
 
 /** The stand-in agent every maker in this file runs as, on the PATH each verb runs under. */
 const agent = standInAgent();
@@ -48,7 +49,7 @@ const BOARD = {
  * provisioning unless given, with a local bare `origin` beside it in a directory of its own, and
  * its state directory.
  */
-function consumer(config = { ...template, repo: REPO, board: { ...template.board, project: PROJECT }, kinds: Object.fromEntries(Object.entries(template.kinds).map(([name, kind]) => [name, { ...kind, provisioning: [] }])) }) {
+function consumer(config = { ...template, repo: REPO, board: { ...template.board, project: PROJECT }, temporal: serviceTemporalNow(import.meta.url), kinds: Object.fromEntries(Object.entries(template.kinds).map(([name, kind]) => [name, { ...kind, provisioning: [] }])) }) {
   const directory = temporaryDirectory('rigger-guard-kill-');
   const where = withOrigin(repositoryAt(join(directory, 'consumer'), { 'rigger.config.mjs': `export default ${JSON.stringify(config)};\n` }), join(directory, 'origin.git'));
   return { where, state: join(where, '.rigger') };
@@ -166,7 +167,7 @@ test('given a git stand-in for the guard that leaves a child alive, a target the
   const directory = holding(t);
   gitLeavingChild(directory);
   fakeGh(directory);
-  const { where, state } = consumer({ ...template, repo: REPO, board: { ...template.board, project: PROJECT }, kinds: 'none' });
+  const { where, state } = consumer({ ...template, repo: REPO, board: { ...template.board, project: PROJECT }, temporal: serviceTemporalNow(import.meta.url), kinds: 'none' });
 
   const ran = runBin('once', where, directory);
 

@@ -10,8 +10,8 @@ import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import template from '../templates/rigger.config.mjs';
-import { once } from '../src/cli/once.mjs';
-import { run } from '../src/cli/run.mjs';
+import { once } from './inline-verbs.mjs';
+import { run } from './inline-verbs.mjs';
 import { readEvents } from '../src/observation/sink.mjs';
 import { installFakeGh } from './fake-gh.mjs';
 import { repositoryAt, withOrigin } from './git-repository.mjs';
@@ -19,13 +19,14 @@ import { fixture, GIT, gitUnansweredAdd, scratch, withFirstOnPath } from './proc
 import { SETTLES_WITHIN as BOUNDS } from './settles-within.mjs';
 import { standInAgent } from './stub-claude.mjs';
 import { createHash, randomUUID } from 'node:crypto';
-import { agentFiles } from './verb-consumer.mjs';
+import { agentFiles, TEMPORAL } from './verb-consumer.mjs';
 
 /** The stand-in agent every maker in this file runs as, on the PATH each verb runs under. */
 const agent = standInAgent();
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const bin = join(root, JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).bin.rigger);
+/** The command, its `once` and `run` bound to v0's inline per-card path (#2043's grant). */
+const bin = join(root, 'test', 'inline-rigger.mjs');
 
 /** The verbs under test, run in this process. */
 const VERBS = { once, run };
@@ -56,13 +57,13 @@ const ONE_STEP = { steps: { ready: { run: 'true', required: true } }, listed: ['
  * repository with a local bare `origin` beside it, holding the template's config for the board,
  * under N `concurrency`, whose `change` kind lists `listed` of the provisioning `steps` and whose
  * other kinds list none, with `worktrees` in place of the template's where it is given; and a fake
- * `gh` holding `items`. The scratch directory is `directory` where the caller made it. `verb(name, cwd)` runs the real bin's verb from `cwd`, the target unless
+ * `gh` holding `items`. The scratch directory is `directory` where the caller made it. `verb(name, cwd)` runs the command's verb from `cwd`, the target unless
  * given, with this file's stand-in agent first on PATH, the maker every claimed card runs as, and
  * the fake `gh` after it.
  */
 function world(t, { items, concurrency = 3, steps = ONE_STEP.steps, listed = ONE_STEP.listed, worktrees = template.worktrees, gitDirectory, waitForClose = false }, directory = scratch(t)) {
   const kinds = Object.fromEntries(Object.entries(template.kinds).map(([name, kind]) => [name, { ...kind, provisioning: name === 'change' ? listed : [] }]));
-  const config = { ...template, repo: REPO, board: { ...template.board, project: PROJECT }, concurrency, worktrees, kinds, provisioning: steps };
+  const config = { ...template, repo: REPO, board: { ...template.board, project: PROJECT }, temporal: TEMPORAL, concurrency, worktrees, kinds, provisioning: steps };
   const target = withOrigin(repositoryAt(join(directory, 'target'), { 'rigger.config.mjs': `export default ${JSON.stringify(config)};\n`, ...agentFiles(config) }), join(directory, 'origin.git'));
   mkdirSync(join(directory, 'fake'));
   const fake = installFakeGh(join(directory, 'fake'), {

@@ -2,21 +2,25 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { refuseAfterBoardRead } from './call-event-fixtures.mjs';
 import { appendFileSync, chmodSync, existsSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { delimiter, dirname, join, resolve } from 'node:path';
+import { hostname } from 'node:os';
+import { readGroups } from '../src/execution/groups.mjs';
+import { EXIT_BOUND } from '../src/substrate/process.mjs';
 import { fileURLToPath } from 'node:url';
 import { run as runVerb } from '../src/cli/run.mjs';
 import { repositoryReads } from '../src/substrate/forge/read.mjs';
 import { readEvents } from '../src/observation/sink.mjs';
 import { gitEnvironment } from '../src/substrate/git-environment.mjs';
+import { ANSWERED, PERMISSIONS, givenTheAnswer, issueOf } from './answered-escalation-world.mjs';
 import { installFakeGh, seedRepository } from './fake-gh.mjs';
 import { repositoryAt, withOrigin } from './git-repository.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 import { gitIn } from './git-repository.mjs';
 import { standInAgent } from './stub-claude.mjs';
-import { EXIT_IF_WARMING, warmed } from './process-fixtures.mjs';
+import { EXIT_IF_WARMING, until, warmed } from './process-fixtures.mjs';
 import { admissionOf } from './admission-world.mjs';
 import { COLUMNS, FIELDS, KINDS, PROJECT, REPO, card, consumerConfig } from './verb-consumer.mjs';
 import { assertPushEnd, held as heldStream } from './push-fixtures.mjs';
@@ -25,6 +29,8 @@ import { fixture, shellQuote } from './process-fixtures.mjs';
 import { transitionsIn, assertSinglePull, assertNestedOutcomes, mostHeld, FOUR_READY, TWO_READY, judgeLine, reviewLine } from './run-observations.mjs';
 import { columnsOf, movesOf, eventsOf, consumerHolding } from './claim-world.mjs';
 import { consumerRepository as freshConsumer } from './once-consumer.mjs';
+import { historyOf, runsOf, serviceTemporalNow } from './service-consumer.mjs';
+import { temporalCli } from './temporal-dev-server.mjs';
 import { closeSync, openSync } from 'node:fs';
 import { openSink } from '../src/observation/sink.mjs';
 import { UNDRAINED_BOUND } from '../src/substrate/standard-error.mjs';
@@ -35,7 +41,8 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const bin = join(root, JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).bin.rigger);
 
 /** The consumer's config: the template's, with its repository, its board and N filled in, and kinds listing no provisioning. */
-const config = (concurrency) => consumerConfig(concurrency);
+/** The consumer's config at N `concurrency`, on a Namespace of its own on the run's dev server. */
+const config = (concurrency) => ({ ...consumerConfig(concurrency), temporal: serviceTemporalNow(import.meta.url) });
 
 const consumerRepository = concurrency => freshConsumer(config(concurrency));
 
@@ -530,7 +537,7 @@ function afterRole(agent, role, source) {
  */
 function privateFree(items, agent, { seeded = {}, ...answers } = {}) {
   const rules = Object.hasOwn(answers, 'rules') ? answers.rules : FEATURE_REFUSED;
-  const { consumer, origin } = consumerHolding(privateFreeSettings());
+  const { consumer, origin } = consumerHolding({ ...privateFreeSettings(), temporal: serviceTemporalNow(import.meta.url) });
   const dir = temporaryDirectory('rigger-run-private-free-gh-');
   const fake = installFakeGh(dir, { repo: REPO, project: PROJECT, board: { columns: COLUMNS, fields: FIELDS, items }, origin });
   seedRepository(fake, seeded);
@@ -773,3 +780,174 @@ test('a reader that closes the pipe after a report\'s first bytes ends the comma
   assert.equal(taken, whole.slice(0, 10));
   assert.equal(other, '');
 });
+
+/** What `rigger run` scheduled in `events`, each activity's name with the task queue it ran on, where it completed. */
+const completedSteps = (events) => {
+  const completed = new Set(events.filter((each) => each.activityTaskCompletedEventAttributes).map((each) => String(each.activityTaskCompletedEventAttributes.scheduledEventId)));
+  return events.filter((each) => each.activityTaskScheduledEventAttributes && completed.has(String(each.eventId)))
+    .map(({ activityTaskScheduledEventAttributes: { activityType, taskQueue } }) => `${activityType.name}@${taskQueue.name}`);
+};
+
+/** Card 10 alone in Ready, whose `change` kind has `reviewer` as its one judge, so `run` claims it, judges it, and drains. */
+const reviewedOnce = (concurrency = 1) => ({ ...config(concurrency), kinds: { change: { ...KINDS.change, judges: ['reviewer'] } } });
+
+// Host reason: wiring.
+// Rigger decision: none; the dev server records what `run` started.
+// proves R-WORK-68
+test('rigger run claims a card by its card-<n> run in the Namespace its config names, whose history holds the card\'s steps and whose start names the identity rigger-<version>-<code hash>, and starts none in another Namespace on the same Service', () => {
+  const settings = reviewedOnce();
+  const other = config(1).temporal;
+  const agent = standInAgent({ 10: { engineer: { pr: true }, reviewer: { findings: true } } });
+  const ran = runWithAgent(agent, { items: [card(10, 'Ready')] }, { settings });
+  assert.equal(ran.code, 0, ran.out + ran.err);
+  return (async () => {
+    const [run] = await runsOf(settings.temporal, 'card-10');
+    assert.ok(run, `no card-10 run in ${settings.temporal.namespace}: ${ran.out}${ran.err}`);
+    const events = await historyOf(settings.temporal, 'card-10', run.runId);
+    const steps = completedSteps(events).map((each) => each.split('@')[0]);
+    for (const step of ['decide', 'prepareWorkspace', 'dispatchRole', 'settleMaker', 'settleJudge']) assert.ok(steps.includes(step), `the run's history holds no ${step}: ${steps}`);
+    const { identity } = events[0].workflowExecutionStartedEventAttributes;
+    const { version } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
+    assert.match(identity, new RegExp(`^rigger-${version.replaceAll('.', '\\.')}-[0-9a-f]{64}$`), identity);
+    assert.ok(!identity.includes(hostname()), `the identity names the host: ${identity}`);
+    assert.deepEqual(await runsOf(other, 'card-10'), [], `a card-10 run in ${other.namespace}`);
+  })();
+});
+
+/**
+ * `rigger run` spawned over card 10 alone in Ready, its maker holding until released, with what it
+ * printed and how it exited once it does, the fake forge, and the Service it claims through.
+ * `scratch` is the card's scratch base.
+ */
+function heldRun(temporal = {}) {
+  const agent = standInAgent({ 10: { engineer: { hold: true, pr: true }, reviewer: { findings: true } } });
+  const base = reviewedOnce();
+  const settings = { ...base, temporal: { ...base.temporal, ...temporal } };
+  const { consumer, origin } = consumerHolding(settings);
+  const dir = temporaryDirectory('rigger-run-held-gh-');
+  const fake = installFakeGh(dir, { repo: REPO, project: PROJECT, board: { columns: COLUMNS, fields: FIELDS, items: [card(10, 'Ready')] }, origin });
+  const child = spawn(process.execPath, [bin, 'run'], { cwd: consumer, env: { ...process.env, CLAUDE_CONFIG_DIR: temporaryDirectory('rigger-claude-home-'), PATH: [agent.dir, dir, process.env.PATH].join(delimiter) } });
+  let said = '';
+  child.stdout.on('data', (chunk) => { said += chunk; });
+  child.stderr.on('data', (chunk) => { said += chunk; });
+  const exited = new Promise((resolve) => child.on('exit', (code, signal) => resolve({ code, signal, said })));
+  return { agent, child, exited, fake, dir, temporal: settings.temporal, state: join(consumer, '.rigger'), scratch: join(dirname(consumer), 'widgets-worktrees', 'scratch', 'rigger-10') };
+}
+
+const { 60_000: SETTLES_WITHIN } = BOUNDS;
+
+// Host reason: wiring.
+// Rigger decision: none; the file system shows what the dispatch left.
+// proves R-WORK-78
+test('rigger run, once a claimed card\'s maker dispatch has ended, leaves no scratch directory of that dispatch', SETTLES_WITHIN, async (t) => {
+  const here = heldRun();
+  await until(() => here.agent.held(10), t);
+  const during = readdirSync(here.scratch);
+  assert.equal(during.length, 1, `the held maker's scratch directory under ${here.scratch}: ${during}`);
+  here.agent.release(10);
+  const ran = await here.exited;
+  assert.equal(ran.code, 0, ran.said);
+  assert.ok(!existsSync(join(here.scratch, during[0])), `the maker's scratch directory ${during[0]} is left: ${ran.said}`);
+});
+
+// Host reason: a real signal to the real bin, and a real deadline.
+// Rigger decision: none; the process table shows what is left.
+test('rigger run sent SIGTERM during a dispatch exits within EXIT_BOUND, leaving no process of the dispatch\'s groups', SETTLES_WITHIN, async (t) => {
+  const here = heldRun();
+  await until(() => here.agent.held(10), t);
+  const groups = readGroups(here.state).map(({ group }) => group);
+  assert.ok(groups.length > 0, 'L1 recorded no group for the held dispatch');
+  const signalled = performance.now();
+  here.child.kill('SIGTERM');
+  await here.exited;
+  const gone = () => groups.every((group) => {
+    try {
+      process.kill(-group, 0);
+      return false;
+    } catch (failure) {
+      if (failure.code === 'ESRCH') return true;
+      throw failure;
+    }
+  });
+  await until(gone, t);
+  const took = performance.now() - signalled;
+  assert.ok(took <= EXIT_BOUND, `run and its dispatch's groups ended ${Math.round(took)} ms after SIGTERM, past EXIT_BOUND, ${EXIT_BOUND} ms`);
+});
+
+// Host reason: wiring.
+// Rigger decision: none; the dev server records which task queue ran each activity.
+test('rigger run takes a merge claim in one process: its history shows the merge completed on rigger-merge and its settle on rigger, and the card is then in Done', async () => {
+  const settings = reviewedOnce();
+  const { consumer, origin } = consumerHolding(settings);
+  const dir = temporaryDirectory('rigger-run-merge-gh-');
+  const fake = installFakeGh(dir, { repo: REPO, project: PROJECT, board: { columns: COLUMNS, fields: FIELDS, items: [card(10, 'Ready')] }, origin });
+  // The first run's maker opens a pull request its one judge rules sound; the forge then reads it as mergeable.
+  const agent = standInAgent({ 10: { engineer: { pr: true }, reviewer: { findings: true } } });
+  const env = { ...process.env, CLAUDE_CONFIG_DIR: temporaryDirectory('rigger-claude-home-'), PATH: [agent.dir, dir, process.env.PATH].join(delimiter) };
+  const judged = spawnRun(consumer, env);
+  const state = JSON.parse(readFileSync(join(dir, 'board.json'), 'utf8'));
+  state.repository.mergeable = Object.fromEntries((state.repository.pullRequests ?? []).map(({ number }) => [number, 'MERGEABLE']));
+  writeFileSync(join(dir, 'board.json'), JSON.stringify(state));
+  const merged = spawnRun(consumer, env);
+  assert.equal(merged.code, 0, judged.out + judged.err + merged.out + merged.err);
+  const runs = await runsOf(settings.temporal, 'card-10');
+  const done = (await Promise.all(runs.map(({ runId }) => historyOf(settings.temporal, 'card-10', runId)))).flatMap(completedSteps);
+  assert.ok(done.includes('merge@rigger-merge'), `no merge completed on rigger-merge: ${done}`);
+  assert.ok(done.includes('settleMerge@rigger'), `no merge settle completed on rigger: ${done}`);
+  assert.equal((await columnsOf({ model: fake.model }))[10], 'Done', merged.out + merged.err);
+});
+
+/**
+ * The runs of card 10 once `rigger run`'s claim of it, its maker holding, is cancelled by the owner
+ * from the `temporal` CLI, with the card first labelled `hand-work` where `handWork`. The heartbeat
+ * comes each second, so the dispatch reads the cancel at once rather than at its default interval.
+ */
+async function cancelled(t, handWork) {
+  const here = heldRun({ heartbeat: { timeout: 10_000, interval: 1_000 } });
+  await until(() => here.agent.held(10), t);
+  // The next maker opens its pull request at once, so the run drains.
+  here.agent.plan(10, 'engineer', { pr: true });
+  if (handWork) {
+    const path = join(here.dir, 'board.json');
+    const state = JSON.parse(readFileSync(path, 'utf8'));
+    state.model.items.find(({ number }) => number === 10).labels.push('hand-work');
+    writeFileSync(path, JSON.stringify(state));
+  }
+  temporalCli(here.temporal.address, here.temporal.namespace, 'workflow', 'cancel', '--workflow-id', 'card-10');
+  const ran = await here.exited;
+  const runs = await runsOf(here.temporal, 'card-10');
+  assert.equal(runs[0].status.name, 'CANCELLED', ran.said);
+  return { runs, said: ran.said };
+}
+
+// Host reason: wiring; the owner's cancel comes from the `temporal` CLI, a client of its own.
+// Rigger decision: none; the dev server records each claim's run.
+// proves R-STATE-60
+test('rigger run, whose claim\'s run the owner cancels from the CLI while the board still owes the card work, claims the card again at the next pull', SETTLES_WITHIN, async (t) => {
+  const { runs, said } = await cancelled(t, false);
+  assert.equal(runs.length, 2, `the card was not claimed again: ${said}`);
+});
+
+// Host reason: wiring; the owner's cancel comes from the `temporal` CLI, a client of its own.
+// Rigger decision: none; the dev server records each claim's run.
+// proves R-STATE-60
+test('rigger run, whose claim\'s run the owner cancels from the CLI once a board label holds the card, does not claim it again', SETTLES_WITHIN, async (t) => {
+  const { runs, said } = await cancelled(t, true);
+  assert.equal(runs.length, 1, `a hand-work card was claimed again: ${said}`);
+});
+
+// Host reason: wiring.
+// Rigger decision: none; the stand-in records the instruction its maker was given.
+// proves R-ESCALATE-31
+test('rigger run, claiming a card whose escalation the owner answered, gives its maker the owner\'s answer after the escalation it answers', SETTLES_WITHIN, () => {
+  const settings = reviewedOnce();
+  const { consumer, origin } = consumerHolding(settings);
+  const dir = temporaryDirectory('rigger-run-answered-gh-');
+  const fake = installFakeGh(dir, { repo: REPO, project: PROJECT, board: { columns: COLUMNS, fields: FIELDS, items: [card(10, 'Ready')] }, origin });
+  seedRepository(fake, { issues: [issueOf(10, [ANSWERED])], permissions: PERMISSIONS });
+  const agent = standInAgent({ 10: { engineer: { pr: true }, reviewer: { findings: true } } });
+  const ran = spawnRun(consumer, { ...process.env, CLAUDE_CONFIG_DIR: temporaryDirectory('rigger-claude-home-'), PATH: [agent.dir, dir, process.env.PATH].join(delimiter) });
+  assert.equal(ran.code, 0, ran.out + ran.err);
+  givenTheAnswer(agent, ran.out + ran.err);
+});
+

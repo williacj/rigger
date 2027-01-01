@@ -20,6 +20,8 @@ import { ADMITTED, COLUMNS, CONSUMER, FIELDS, JUDGED_BASE, JUDGED_HEAD, PROJECT,
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const bin = join(root, JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).bin.rigger);
+/** The command, its `once` and `run` bound to v0's inline per-card path (#2043's grant). */
+const inlineBin = join(root, 'test', 'inline-rigger.mjs');
 
 /**
  * Runs the real bin's `plan` in a fresh consumer repository whose config is the template's with
@@ -113,19 +115,19 @@ test('plan run against the source tree it is running from exits non-zero, names 
 // A Review card's judges, from the same facts call and next action `once` and `run` use (#488).
 
 /**
- * Runs the real bin's `verb` in a fresh consumer repository whose config is the template's, with
+ * Runs the command's `verb` in a fresh consumer repository whose config is the template's, with
  * the consumer's repository and board filled in and `roles` in place of its roles where given,
  * over a fake `gh` holding `board` and, beside it, the repository `seed`, first on PATH.
  */
 function verbOver(verb, board, seed, { roles } = {}) {
-  const config = { ...template, repo: REPO, board: { ...template.board, project: PROJECT }, ...(roles && { roles }) };
+  const config = { ...template, repo: REPO, board: { ...template.board, project: PROJECT }, temporal: TEMPORAL, ...(roles && { roles }) };
   const consumer = repositoryIn('rigger-plan-judges-', { 'rigger.config.mjs': `export default ${JSON.stringify(config)};\n` });
   const fake = installFakeGh(temporaryDirectory('rigger-plan-judges-gh-'), { repo: REPO, project: PROJECT, board: { columns: COLUMNS, fields: FIELDS, ...board } });
   seedRepository(fake, seed);
   const env = { ...process.env, PATH: `${dirname(fake.gh)}${delimiter}${process.env.PATH}` };
-  const ran = spawnSync(process.execPath, [bin, verb], { cwd: consumer, encoding: 'utf8', env });
+  const ran = spawnSync(process.execPath, [inlineBin, verb], { cwd: consumer, encoding: 'utf8', env });
   assert.equal(ran.error, undefined);
-  return { out: ran.stdout, err: ran.stderr, code: ran.status, fake, again: (other) => spawnSync(process.execPath, [bin, other], { cwd: consumer, encoding: 'utf8', env }) };
+  return { out: ran.stdout, err: ran.stderr, code: ran.status, fake, again: (other) => spawnSync(process.execPath, [inlineBin, other], { cwd: consumer, encoding: 'utf8', env }) };
 }
 
 test('given a Review card whose agent judges have no findings at its head, plan names it as a pull and names each judge it would dispatch', () => {
@@ -241,7 +243,7 @@ test('plan preserves its named board-read failure for a labelled card', () => {
 });
 
 test('plan names a labelled card when its workflow facts cannot be read', async () => {
-  const config = { ...template, repo: REPO, board: { ...template.board, project: PROJECT } };
+  const config = { ...template, repo: REPO, board: { ...template.board, project: PROJECT }, temporal: TEMPORAL };
   const consumer = repositoryIn('rigger-plan-escalated-read-', { 'rigger.config.mjs': `export default ${JSON.stringify(config)};\n` });
   const fake = installFakeGh(temporaryDirectory('rigger-plan-escalated-gh-'), {
     repo: REPO, project: PROJECT, board: { columns: COLUMNS, fields: FIELDS,
@@ -273,7 +275,7 @@ import { mkdirSync, readdirSync } from 'node:fs';
 // proves R-WORK-56
 test('plan describes closed removal followed by redo escalation or refusal and changes neither directories nor forge facts', async () => {
   const directory = temporaryDirectory('rigger-plan-closed-directories-');
-  const settings = { ...template, repo: REPO, board: { ...template.board, project: PROJECT }, worktrees: { ...template.worktrees, root: directory } };
+  const settings = { ...template, repo: REPO, board: { ...template.board, project: PROJECT }, temporal: TEMPORAL, worktrees: { ...template.worktrees, root: directory } };
   const consumer = repositoryIn('rigger-plan-closed-consumer-', { 'rigger.config.mjs': `export default ${JSON.stringify(settings)};\n` });
   const items = [card(91, 'Review'), card(92, 'Owner'), card(93, 'Review', { body: 'No acceptance.' }), card(94, 'Owner', { labels: ['type:change', 'rigger:escalated'] })];
   for (const item of items) {
@@ -306,6 +308,7 @@ import { existsSync } from 'node:fs';
 import { real } from '../src/cli/doctor.mjs';
 import { admissionOf, closerText, pin, seed, stamped, TIME } from './admission-world.mjs';
 import { readEvents } from '../src/observation/sink.mjs';
+import { TEMPORAL } from './verb-consumer.mjs';
 
 /** A closer's words, written out by hand as `once` printed them at #944's head. */
 const OWNER_WORDS = `admission is closed by owner: owner pause; time ${TIME}`;

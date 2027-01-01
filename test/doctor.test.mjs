@@ -548,7 +548,16 @@ function holding(source) {
 }
 
 /** The starter config `init --starter engineering` writes, with the board number a consumer would answer. */
-const starter = () => plan({ starter: 'engineering', repo: 'acme/widgets', project: 12 }).find((file) => file.path === CONFIG).content;
+// Without its `temporal` key, whose Namespace is a placeholder and whose address is the owner's
+// Service: these tests check doctor over no Service, and `doctor-temporal.test.mjs` checks the key.
+const starter = () => withoutTemporal(plan({ starter: 'engineering', repo: 'acme/widgets', project: 12 }).find((file) => file.path === CONFIG).content);
+
+/** The config `text` with its `temporal` key, and the comment above it, taken out. */
+function withoutTemporal(text) {
+  const kept = text.replace(/\n(?: {2}\/\/[^\n]*\n)* {2}temporal: \{[^\n]*\},\n/, '\n');
+  assert.notEqual(kept, text, 'the starter config holds no `temporal` key to take out');
+  return kept;
+}
 
 test('config validity is the validator\'s answer, read from the config the consumer holds', async () => {
   // `src/config/validate.mjs` decides what Rigger accepts, so the defect this catches is a second

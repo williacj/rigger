@@ -19,6 +19,7 @@ import { SETTLES_WITHIN as BOUNDS } from './settles-within.mjs';
 import { standInAgent } from './stub-claude.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 import { COLUMNS, FIELDS, PROJECT, REFUSED, REPO, card, consumerConfig, agentFiles } from './verb-consumer.mjs';
+import { serviceTemporalNow } from './service-consumer.mjs';
 
 // A bound on a test that waits on the real bin and its maker, so one that never settles fails here.
 const { 60_000: SETTLES_WITHIN } = BOUNDS;
@@ -27,7 +28,7 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const bin = join(root, JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).bin.rigger);
 
 /** The consumer's config, with N 3. */
-const config = () => consumerConfig(3);
+const config = () => ({ ...consumerConfig(3), temporal: serviceTemporalNow(import.meta.url) });
 
 /**
  * Runs the real bin's `verb` in a fresh consumer repository whose state directory `prepare`

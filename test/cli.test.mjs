@@ -316,7 +316,8 @@ function actingWorld({ paused = false } = {}) {
   const env = { ...process.env, PATH: agent.first([dirname(fake.gh), process.env.PATH].join(delimiter)) };
   return {
     state,
-    run: (...args) => spawnSync(process.execPath, [entryPoint(), ...args], { cwd: consumer, env, encoding: 'utf8', input: '' }),
+    // `once` and `run` take v0's inline per-card path, since this world serves no Temporal Service (#2043's grant).
+    run: (...args) => spawnSync(process.execPath, [['once', 'run'].includes(args[0]) ? join(root, 'test', 'inline-rigger.mjs') : entryPoint(), ...args], { cwd: consumer, env, encoding: 'utf8', input: '' }),
   };
 }
 

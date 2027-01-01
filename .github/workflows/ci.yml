@@ -1203,6 +1203,8 @@ jobs:
           CI_EXPECTED_SOURCE: ${{ needs.plan.outputs.snapshot }}
           CI_EXPECTED_MODE: ${{ needs.plan.outputs.mode }}
           CI_WORKER: ${{ github.job }}
+      # The demo world claims through a Temporal dev server it starts from the `temporal` CLI on PATH.
+      - *install-temporal
       - run: if ! command -v vhs >/dev/null; then brew install vhs; fi
       # The committed GIF sits where the tape writes, so it goes first: the check below then reads
       # only what this run recorded.

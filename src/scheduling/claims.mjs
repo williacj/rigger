@@ -1,8 +1,10 @@
 // ABOUTME: L3's claims over the Temporal Service, the production binding of the engine's claims
-// dependency: a claim of card `n` starts `card-<n>`, finds a claim by describing it, and awaits its result.
+// dependency: a claim of card `n` starts `card-<n>`, finds a claim by describing it, awaits its result,
+// and ends an open claim a start does not take up.
 
 import { DISPATCH_LIMITS, LIMITS, tookMove } from './activities.mjs';
-import { runActivities, runResult, runStanding, runStarted, temporalClient } from '../substrate/temporal.mjs';
+import { whenElapsed } from '../substrate/process.mjs';
+import { DESCRIBE_TIMEOUT, runActivities, runEnded, runOpen, runReleased, runResult, runStarted, temporalClient } from '../substrate/temporal.mjs';
 
 /** Every activity's limits, by name, as the card workflow is handed them. */
 const ALL_LIMITS = Object.freeze({ ...LIMITS, ...DISPATCH_LIMITS });
@@ -30,18 +32,32 @@ function lastPlaced(completed) {
  * carries the identity of `bundle`, the card workflow's bundle the `rigger` worker loads, and loads
  * the failure converter at `failureConverterPath` where one is given.
  *
- * - `describe(card)` answers whether a run of `card-<n>` is open, which is the card claimed;
+ * - `describe(card)` answers the open run of `card-<n>`, which is the card claimed, as `{ merge,
+ *   run }`, `merge` where its start was handed a merge target, or false where none is open. A
+ *   describe the Service has not answered `DESCRIBE_TIMEOUT` after it began rejects, as a failed
+ *   read does, so a Service that never answers holds no pull's turn (`after` is the timer it waits
+ *   on, Node's where none is given);
  * - `start(card, target)` starts `card-<n>` on the `rigger` task queue, handed the card, every
  *   activity's limits and `target`, a merge claim's pull request and head; a start the Service
  *   refuses because a run is open starts nothing, and that run stands as the claim;
  * - `result(card)` awaits what the latest run of `card-<n>` returns; where the run closed failed, it
  *   rejects with the run's failure, naming as `to` the column the run last moved the card to, the
- *   failing activity's included where the board took its move before it failed.
+ *   failing activity's included where the board took its move before it failed, and as `ended`
+ *   `cancelled` or `terminated` where a cancel or a terminate on the Service closed it;
+ * - `end(card, open)` terminates the run `describe` answered as `open`, by id, with the reason
+ *   `release <version>: beyond-concurrency` (`ARCHITECTURE.md`, "The card workflow").
  */
-export function cardClaims(connection, { namespace, bundle, failureConverterPath }) {
+export function cardClaims(connection, { namespace, bundle, failureConverterPath, after = whenElapsed }) {
   const client = temporalClient(connection, { namespace, bundle, failureConverterPath });
+  const described = async (card) => {
+    const open = await runOpen(client, workflowOf(card));
+    return open === undefined ? false : { merge: open.input?.pull !== undefined, run: open.runId };
+  };
   return {
-    describe: async (card) => (await runStanding(client, workflowOf(card))) === 'open',
+    describe: (card) => new Promise((resolve, reject) => {
+      const cancel = after(DESCRIBE_TIMEOUT, () => reject(new Error(`the Temporal Service did not describe card-${card} within ${DESCRIBE_TIMEOUT} ms`)));
+      described(card).then(resolve, reject).finally(cancel);
+    }),
     start: async (card, target = {}) => { await runStarted(client, { workflowId: workflowOf(card), workflowType: 'card', taskQueue: 'rigger', input: { card, limits: ALL_LIMITS, ...target } }); },
     result: async (card) => {
       try {
@@ -49,8 +65,10 @@ export function cardClaims(connection, { namespace, bundle, failureConverterPath
       } catch (failure) {
         // The activity the run failed with is its last, and its failure names a move the board took before it failed.
         const to = tookMove(failure?.cause?.message) ?? lastPlaced(await runActivities(client, workflowOf(card)).catch(() => []));
-        throw to === undefined ? failure : Object.assign(failure, { to });
+        const ended = runEnded(failure);
+        throw Object.assign(failure, to === undefined ? {} : { to }, ended === undefined ? {} : { ended });
       }
     },
+    end: (card, open) => runReleased(client, { workflowId: workflowOf(card), runId: open.run }, 'beyond-concurrency'),
   };
 }

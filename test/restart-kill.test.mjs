@@ -27,6 +27,7 @@ import { SETTLES_WITHIN as BOUNDS } from './settles-within.mjs';
 import { standInAgent } from './stub-claude.mjs';
 import { descendantCommand, descendantsReady } from './process-fixtures.mjs';
 import { agentFiles } from './verb-consumer.mjs';
+import { serviceTemporalNow } from './service-consumer.mjs';
 
 /** The stand-in agent every maker in this file runs as, on the PATH each verb runs under. */
 const agent = standInAgent();
@@ -68,7 +69,7 @@ function consumerIn(t, items, { hangs = false } = {}) {
   t.after(() => Promise.all(started.map(ended)));
   const directory = holding(t);
   const kinds = Object.fromEntries(Object.entries(template.kinds).map(([name, kind]) => [name, { ...kind, provisioning: [] }]));
-  const config = { ...template, repo: REPO, board: { ...template.board, project: PROJECT }, concurrency: 3, kinds };
+  const config = { ...template, repo: REPO, board: { ...template.board, project: PROJECT }, temporal: serviceTemporalNow(import.meta.url), concurrency: 3, kinds };
   const repository = withOrigin(repositoryAt(join(directory, 'consumer'), { 'rigger.config.mjs': `export default ${JSON.stringify(config)};\n`, ...agentFiles(config) }), join(directory, 'origin.git'));
   mkdirSync(join(directory, 'fake'));
   const fake = installFakeGh(join(directory, 'fake'), {
@@ -235,7 +236,10 @@ function assertOneMakerOfItsOwn(world, verb, ran, scratchEnded = SCRATCH_ENDED) 
   assert.equal(new Set(own.slice(0, -1).map(({ dispatch }) => dispatch)).size, 1, JSON.stringify(own));
   assert.equal(ran.stdout, '');
   const workspace = join(realpathSync(world.directory), 'widgets-worktrees', 'rigger-10');
-  assert.equal(ran.stderr, `rigger ${verb}: claimed #10 from board ${PROJECT}; Rigger escalated it as ambiguous: card #10's maker started its work from the beginning and exited 0, and the forge holds no open pull request from its line of work rigger-10, in its workspace, ${workspace}\nrigger ${verb}: card #10's escalation issue comment was refused: postIssueComment on issue #10 failed: gh: Not Found (HTTP 404)\n`);
+  // The refusal is named with the log id the Service's failure names ("What a claim reports to its verb").
+  const said = ran.stderr.replace(/ \(log-[0-9a-f-]{36}\)\n$/, '\n');
+  assert.notEqual(said, ran.stderr, ran.stderr);
+  assert.equal(said, `rigger ${verb}: claimed #10 from board ${PROJECT}; Rigger escalated it as ambiguous: card #10's maker started its work from the beginning and exited 0, and the forge holds no open pull request from its line of work rigger-10, in its workspace, ${workspace}\nrigger ${verb}: card #10's escalation issue comment was refused: postIssueComment on issue #10 failed: gh: Not Found (HTTP 404)\n`);
 }
 
 /**

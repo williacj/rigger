@@ -15,14 +15,14 @@ import { readEvents } from '../src/observation/sink.mjs';
 import { v220Trace } from './v220-trace.mjs';
 
 import template from '../templates/rigger.config.mjs';
-import { once } from '../src/cli/once.mjs';
+import { once } from './inline-verbs.mjs';
 import { plan } from '../src/cli/plan.mjs';
 import { gitEnvironment } from '../src/substrate/git-environment.mjs';
 import { installFakeGh, seedRepository } from './fake-gh.mjs';
 import { repositoryAt, withOrigin } from './git-repository.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 import { closerText, seed } from './admission-world.mjs';
-import { agentFiles } from './verb-consumer.mjs';
+import { agentFiles, TEMPORAL } from './verb-consumer.mjs';
 
 /** The consumer's repository and board: not this repository's, so no line here reads as board 6. */
 const REPO = 'acme/widgets';
@@ -48,7 +48,7 @@ const card = (number, column, { body = ADMITTED, labels = [] } = {}) => ({
 const config = () => ({
   ...template,
   repo: REPO,
-  board: { ...template.board, project: PROJECT },
+  board: { ...template.board, project: PROJECT }, temporal: TEMPORAL,
   kinds: Object.fromEntries(Object.entries(template.kinds).map(([name, kind]) => [name, { ...kind, provisioning: [] }])),
   roles: { ...template.roles, engineer: { ...template.roles.engineer, labels: { 'tier:high': 'high', 'tier:low': 'standard' } } },
 });
@@ -151,7 +151,7 @@ test('given a second card whose labels select two tiers for its maker role and w
 });
 
 
-import { run } from '../src/cli/run.mjs';
+import { run } from './inline-verbs.mjs';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 
 // proves R-WORK-56

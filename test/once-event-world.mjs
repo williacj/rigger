@@ -12,13 +12,13 @@ import { markerComment } from './fake-repository.mjs';
 import { gitIn, repositoryAt, withOrigin } from './git-repository.mjs';
 import { GIT, holding } from './process-fixtures.mjs';
 import { standInAgent } from './stub-claude.mjs';
-import { card, COLUMNS, FIELDS, REPO, PROJECT, ADMITTED, agentFiles } from './verb-consumer.mjs';
+import { card, COLUMNS, FIELDS, REPO, PROJECT, ADMITTED, TEMPORAL, agentFiles } from './verb-consumer.mjs';
 import { commandKills, leavingRecordedChild } from './event-context-world.mjs';
 
 /** Set up fresh, continuing, or merge-lane work without using the checkout as a consumer. */
-export function onceEventWorld(t, { continuing = false, merging = false, peers = [] } = {}) {
+export function onceEventWorld(t, { continuing = false, merging = false, peers = [], temporal = TEMPORAL } = {}) {
   const directory = holding(t);
-  const settings = { ...template, repo: REPO, board: { ...template.board, project: PROJECT }, provisioning: {},
+  const settings = { ...template, repo: REPO, board: { ...template.board, project: PROJECT }, temporal, provisioning: {},
     kinds: { change: { select: { labels: ['type:change'] }, maker: 'engineer', judges: ['reviewer'] } } };
   const consumer = repositoryAt(join(directory, 'consumer'), { 'rigger.config.mjs': `export default ${JSON.stringify(settings)};\n`, ...agentFiles(settings) });
   gitIn(consumer, 'branch', '-M', 'main');
@@ -54,7 +54,11 @@ export function onceEventWorld(t, { continuing = false, merging = false, peers =
   return { directory, consumer, fake, agent, invoke, events, rows: (name, selected = events()) => commandKills(directory, selected, name) };
 }
 
-/** The maker's span includes scratch before dispatch.start and settle after dispatch.end. */
+/**
+ * The maker's span includes scratch before dispatch.start and settle after dispatch.end. The claim
+ * goes on past the settle in the same run, so the settle ends at the last event under the maker's
+ * dispatch, or at the next L3 dispatch where that comes first.
+ */
 export function makerSpan(events) {
   const begin = events.findIndex((event) => event.layer === 'L3' && event.event === 'dispatch' && event.role === 'engineer');
   assert.ok(begin >= 0, 'the maker was not dispatched');
@@ -64,5 +68,6 @@ export function makerSpan(events) {
   assert.ok(start > begin && end > start, 'the maker must have started and ended');
   assert.equal(events[end].exit, 0);
   const next = events.findIndex((event, index) => index > end && event.layer === 'L3' && event.event === 'dispatch');
-  return { dispatch, scratch: events.slice(begin, start), settle: events.slice(end + 1, next < 0 ? events.length : next) };
+  const settled = events.findLastIndex((event, index) => index > end && (next < 0 || index < next) && event.dispatch === dispatch);
+  return { dispatch, scratch: events.slice(begin, start), settle: events.slice(end + 1, settled + 1) };
 }

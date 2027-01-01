@@ -146,3 +146,14 @@ test('a relative caFile is read from the consumer\'s top level when rigger runs 
     assert.ok(refused.text.includes('`temporal.tls.caFile`') && refused.text.includes(join(other, 'ca.pem')), refused.text);
   }
 });
+
+// Proves no landed row: `R-WORK-69`, which owns this refusal, lands with #1603 (#2043's card).
+test('rigger run and rigger once each refuse a start whose config has no temporal key, naming temporal.namespace, before any forge call', async () => {
+  for (const verb of Object.keys(VERBS)) {
+    const answer = await started(verb, consumerWith(undefined));
+    assert.notEqual(answer.code, 0, answer.text);
+    assert.ok(answer.text.startsWith(`rigger ${verb}: `), answer.text);
+    assert.ok(answer.text.includes('`temporal.namespace`'), `the refusal names temporal.namespace: ${answer.text}`);
+    assert.deepEqual(answer.forgeCalls, [], 'the start read the forge, so it went on towards a claim');
+  }
+});

@@ -42,16 +42,17 @@ const BOARD = {
  * PATH the tape runs under, holding node, git, the installed `rigger`, the fake `gh` and the
  * stand-in agent as `claude`, which runs under node by its absolute path and exits 0; and
  * `target`, the consumer's repository, with a local bare `origin` beside it, holding the
- * template's config with its repository and board filled in, and one provisioning step, whose
- * `run` is `true`, which the demo card's kind lists and which reaches no network.
+ * template's config with its repository, its board and `temporal`, the Temporal Service it claims
+ * through, filled in, and one provisioning step, whose `run` is `true`, which the demo card's kind
+ * lists and which reaches no network.
  */
-export function demoWorld(root, into) {
+export function demoWorld(root, into, temporal) {
   const { rigger, path: bin } = installFromTarball(root, into);
   symlinkSync(rigger, join(bin, 'rigger'));
   installFakeGh(bin, { repo: REPO, project: PROJECT, board: BOARD });
   installStandInAgent(bin);
   const kinds = Object.fromEntries(Object.entries(template.kinds).map(([name, kind]) => [name, { ...kind, provisioning: name === 'change' ? ['ready'] : [] }]));
-  const config = { ...template, repo: REPO, board: { ...template.board, project: PROJECT }, kinds, provisioning: { ready: { run: 'true', required: true } } };
+  const config = { ...template, repo: REPO, board: { ...template.board, project: PROJECT }, temporal, kinds, provisioning: { ready: { run: 'true', required: true } } };
   const target = withOrigin(repositoryAt(join(into, 'target'), { 'rigger.config.mjs': `export default ${JSON.stringify(config)};\n`, ...agentFiles(config) }), join(into, 'origin.git'));
   return { bin, target };
 }

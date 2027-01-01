@@ -1138,3 +1138,19 @@ test('#2205, the routed role\'s cells: the notice step is taken where any try\'s
     }
   }
 });
+
+// proves R-WORK-20
+test('a panel whose decide answers judge again, a dead engine\'s judge dispatch left unsettled at a start that took the claim up, runs the panel again with that answer, and the run returns the later panel\'s answer', () => {
+  const first = { action: 'judge', code: 'judges-owed', judges: [{ role: 'reviewer', steps: [] }] };
+  const again = { action: 'judge', code: 'judges-owed', judges: [{ role: 'reviewer', steps: [] }], round: 2 };
+  const settled = { action: 'ignore', code: 'judges-settled' };
+  let panels = 0;
+  const { steps, done, end } = drive((sofar) => dispatchingNext({ done: sofar }), (step) => {
+    if (step.step === 'decide') return { value: first };
+    if (step.step === 'panel') { panels += 1; return { value: panels === 1 ? again : settled }; }
+    return { value: { outcome: 'moved', to: 'review' } };
+  });
+  assert.deepEqual(steps, ['decide', 'claim', 'panel', 'panel']);
+  assert.deepEqual(done[3].decision, again, 'the second panel is handed the answer the first panel ended on');
+  assert.deepEqual(end, { step: 'return', answer: { ...settled, to: 'review' } }, 'the claim\'s placement rides on the later panel\'s answer');
+});

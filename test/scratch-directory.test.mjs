@@ -8,7 +8,7 @@ import { dirname, join, relative } from 'node:path';
 
 import rigger from '../rigger.config.mjs';
 import { ADAPTERS } from '../src/substrate/providers/adapters.mjs';
-import { run as runVerb } from '../src/cli/run.mjs';
+import { run as runVerb } from './inline-verbs.mjs';
 import { makeScratch, removeCardDirectories, removeScratch } from '../src/execution/workspace.mjs';
 import { claimWithAgent, plannedAgent } from './claim-world.mjs';
 import { seedRepositoryAt } from './fake-gh.mjs';

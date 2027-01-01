@@ -206,13 +206,14 @@ test('the config validator refuses each starter config for its placeholders and 
 
     const refusals = validate(written);
 
-    assert.equal(refusals.length, 2, refusals.join('\n'));
-    assert.match(refusals.join('\n'), /`repo` still holds `OWNER\/REPOSITORY`.*\n.*`board\.project` still holds `PROJECT_NUMBER`/);
-    assert.deepEqual(validate({ ...written, repo: 'acme/widgets', board: { ...written.board, project: 12 } }), []);
+    assert.equal(refusals.length, 3, refusals.join('\n'));
+    assert.match(refusals.join('\n'), /`repo` still holds `OWNER\/REPOSITORY`.*\n.*`board\.project` still holds `PROJECT_NUMBER`.*\n.*`temporal\.namespace` still holds `TEMPORAL_NAMESPACE`/);
+    assert.ok(Object.hasOwn(written, 'temporal'), 'the starter config holds the `temporal` key');
+    assert.deepEqual(validate({ ...written, repo: 'acme/widgets', board: { ...written.board, project: 12 }, temporal: { ...written.temporal, namespace: 'widgets' } }), []);
   }
 });
 
-test('the config each starter writes declares hand-work as its only hand label, and is accepted once its board number is filled in', async () => {
+test('the config each starter writes declares hand-work as its only hand label, and is accepted once its board number and Namespace are filled in', async () => {
   // The defect this catches is a new project given no label to hold back work no maker can do, or one
   // whose hand label makes Rigger refuse the config.
   for (const [args] of SETS) {
@@ -222,7 +223,7 @@ test('the config each starter writes declares hand-work as its only hand label, 
     const written = await configIn(dir);
 
     assert.deepEqual(written.handLabels, ['hand-work'], args.join(' '));
-    assert.deepEqual(validate({ ...written, board: { ...written.board, project: 12 } }), [], args.join(' '));
+    assert.deepEqual(validate({ ...written, board: { ...written.board, project: 12 }, temporal: { ...written.temporal, namespace: 'widgets' } }), [], args.join(' '));
   }
 });
 
@@ -332,7 +333,8 @@ test('the engineering starter over a config not read, or refused for more than i
   const where = temporaryDirectory('rigger-faulty-config-');
   writeFileSync(join(where, CONFIG), faulty);
   const refusals = validate(await configIn(where));
-  assert.equal(refusals.length, 4, refusals.join('\n'));
+  // Two faults, and the three placeholders the starter config holds.
+  assert.equal(refusals.length, 5, refusals.join('\n'));
   const rows = [
     ['importing it throws', consumer({ [CONFIG]: THROWS }), ['was not read', 'no config today']],
     ['it has no default export', consumer({ [CONFIG]: 'export const config = {};\n' }), ['was not read', 'default export']],

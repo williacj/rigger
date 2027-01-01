@@ -6,8 +6,8 @@ import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 
-import { once } from '../src/cli/once.mjs';
-import { run } from '../src/cli/run.mjs';
+import { once } from './inline-verbs.mjs';
+import { run } from './inline-verbs.mjs';
 import { removeClosers, seed as seedCloser } from './admission-world.mjs';
 import { namesIn } from './admission-world.mjs';
 import { ANSWERED, ESCALATED, askedMarker, failedRead, issueOf, mainHead, pushLine, ruling } from './answered-escalation-world.mjs';

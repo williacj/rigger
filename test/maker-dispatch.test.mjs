@@ -447,6 +447,8 @@ import { readEvents } from '../src/observation/sink.mjs';
 import { installFakeGh } from './fake-gh.mjs';
 import { gitIn } from './git-repository.mjs';
 import { consumerRepository } from './once-consumer.mjs';
+import { consumerConfig } from './verb-consumer.mjs';
+import { serviceTemporalNow } from './service-consumer.mjs';
 import { ownedChild } from './process-fixtures.mjs';
 import { COLUMNS as SHOWN, FIELDS, PROJECT, REPO, card as shownCard } from './verb-consumer.mjs';
 
@@ -458,7 +460,7 @@ const bin = join(root, JSON.parse(readFileSync(join(root, 'package.json'), 'utf8
 // Ordinary decision counterpart: test/kept-commits.test.mjs :: a maker's commits are kept, and the next maker is told of them, however that maker ended
 // proves R-WORK-82, R-WORK-83
 test('given the engine killed outright while a maker that has committed runs, the next rigger once prints where it kept the commits and tells its maker of them, and the one after tells its maker nothing', SETTLES_WITHIN, async (t) => {
-  const consumer = consumerRepository();
+  const consumer = consumerRepository({ ...consumerConfig(3), temporal: serviceTemporalNow(import.meta.url) });
   const directory = temporaryDirectory('rigger-kept-commits-');
   installFakeGh(directory, { repo: REPO, project: PROJECT, board: { columns: SHOWN, fields: FIELDS, items: [shownCard(10, 'Ready')] } });
   const agent = standInAgent({ 10: { engineer: { hold: true } } });

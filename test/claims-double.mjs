@@ -12,19 +12,24 @@
  * `claim` counts this card's runs from 1. A run whose answer rejects closes failed with that failure,
  * which names as `to` the column the run last moved the card to, as `cardClaims` names it.
  *
- * `open(card)` opens a run of `card` the engine did not start, as a run open at a start is, and
- * answers `{ close(result), fail(failure) }`, which close it. `started` holds each start the double
- * made, `{ card, ...target }`, `refused` each start it refused because a run was open, and
- * `awaited` each card whose run's result was asked for.
+ * `open(card, target)` opens a run of `card` the engine did not start, as a run open at a start is,
+ * a merge claim's where `target` names its pull request, and answers `{ close(result), fail(failure) }`,
+ * which close it. `describe(card)` answers an open run as `cardClaims` does, `{ merge }`, and false
+ * where none is open. `end(card, open)` terminates the open run `describe` answered, which then
+ * closes failed, its failure named `ended` `terminated`, as `cardClaims` names a run the Service
+ * terminated. `started` holds each start the double made, `{ card, ...target }`, `refused` each
+ * start it refused because a run was open, `awaited` each card whose run's result was asked for, and
+ * `ended` each card whose run it terminated.
  */
 export function claimsDouble({ answer = () => ({ action: 'ignore', code: null }) } = {}) {
   const runs = new Map();
   const started = [];
   const refused = [];
   const awaited = [];
+  const ended = [];
   const counts = new Map();
-  const opened = (card, settled) => {
-    const run = { open: true };
+  const opened = (card, settled, target = {}) => {
+    const run = { open: true, merge: target.pull !== undefined };
     run.result = Promise.resolve(settled).finally(() => { run.open = false; });
     run.result.catch(() => {});
     runs.set(card, run);
@@ -34,13 +39,19 @@ export function claimsDouble({ answer = () => ({ action: 'ignore', code: null })
     started,
     refused,
     awaited,
-    open: (card) => {
+    ended,
+    open: (card, target) => {
       let close;
       let fail;
-      opened(card, new Promise((resolve, reject) => { close = resolve; fail = reject; }));
+      const run = opened(card, new Promise((resolve, reject) => { close = resolve; fail = reject; }), target);
+      run.fail = fail;
       return { close, fail };
     },
-    describe: async (card) => runs.get(card)?.open === true,
+    describe: async (card) => (runs.get(card)?.open === true ? { merge: runs.get(card).merge } : false),
+    end: async (card) => {
+      ended.push(card);
+      runs.get(card)?.fail?.(Object.assign(new Error(`card-${card} was terminated`), { ended: 'terminated' }));
+    },
     start: async (card, target) => {
       if (runs.get(card)?.open === true) {
         refused.push(card);
@@ -49,7 +60,7 @@ export function claimsDouble({ answer = () => ({ action: 'ignore', code: null })
       const claim = (counts.get(card) ?? 0) + 1;
       counts.set(card, claim);
       started.push({ card, ...target });
-      opened(card, (async () => answer({ card, target, claim }))());
+      opened(card, (async () => answer({ card, target, claim }))(), target);
     },
     result: (card) => {
       awaited.push(card);

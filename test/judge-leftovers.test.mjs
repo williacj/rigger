@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url';
 import template from '../templates/rigger.config.mjs';
 import config from '../rigger.config.mjs';
 import { agentFiles } from './verb-consumer.mjs';
+import { serviceTemporalNow } from './service-consumer.mjs';
 import { openSink, readEvents, streamPath } from '../src/observation/sink.mjs';
 import { loop } from '../src/scheduling/loop.mjs';
 import { dispatch } from '../src/execution/run.mjs';
@@ -654,7 +655,7 @@ function consumer(t, script, seed, git) {
     chmodSync(join(wrapped, 'git'), 0o755);
   }
   const kinds = Object.fromEntries(Object.entries(template.kinds).map(([name, kind]) => [name, { ...kind, provisioning: seed === undefined ? [] : ['seed'] }]));
-  const config = { ...template, repo: 'acme/widgets', board: { ...template.board, project: 3 }, kinds, provisioning: { seed: { run: seed ?? 'true', required: true } } };
+  const config = { ...template, repo: 'acme/widgets', board: { ...template.board, project: 3 }, temporal: serviceTemporalNow(import.meta.url), kinds, provisioning: { seed: { run: seed ?? 'true', required: true } } };
   const target = withOrigin(repositoryAt(join(directory, 'target'), { 'rigger.config.mjs': `export default ${JSON.stringify(config)};\n`, ...agentFiles(config) }), join(directory, 'origin.git'));
   const main = gitIn(target, 'rev-parse', 'HEAD').trim();
   const trunk = gitIn(target, 'symbolic-ref', '--short', 'HEAD').trim();

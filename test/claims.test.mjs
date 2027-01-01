@@ -8,10 +8,13 @@ import { createHash } from 'node:crypto';
 
 import { closerText, seed } from './admission-world.mjs';
 import { claimsDouble } from './claims-double.mjs';
+import { cardClaims } from '../src/scheduling/claims.mjs';
+import { DESCRIBE_TIMEOUT } from '../src/substrate/temporal.mjs';
 import { markerComment } from './fake-repository.mjs';
 import { COLUMNS, KINDS, PASSING, cardIn, controlledWorld, waitFor } from './loop-world.mjs';
 import { boardOf, handleOn } from './loop-world.mjs';
 import { manualClock } from './loop-clock.mjs';
+import { reportWorld } from './clock-report-world.mjs';
 import config from '../rigger.config.mjs';
 import { LINE_DELETED, LINE_MOVED } from '../src/execution/workspace.mjs';
 import { judgeIdentity } from '../src/workflow/judges.mjs';
@@ -494,4 +497,127 @@ test('a drain removes no closed card\'s directories while a card-<n> run no clai
       else assert.match((failure?.errors ?? []).flatMap((each) => each.errors ?? each).map(({ message }) => message).join('\n'), row.fails, 'the read that failed is reported');
     });
   }
+});
+
+// proves R-SCHED-2
+test('a run started with concurrency 1 and two card-<n> runs open takes up the first in pull order, terminates the other, and claims that card again once a slot frees', async () => {
+  const double = claimsDouble();
+  const first = double.open(1);
+  double.open(2);
+  const built = controlledWorld({ cards: [1, 2], concurrency: 1, claims: double });
+  const running = built.loop.run();
+  await waitFor(() => double.awaited.includes(1));
+  assert.deepEqual(double.ended, [2], 'the claim beyond N is terminated, and the one in pull order is kept');
+  assert.deepEqual(double.awaited, [1], 'only card 1\'s run is taken up');
+  assert.deepEqual(double.started, [], 'nothing started while card 1\'s claim holds the one slot');
+  first.close({ action: 'ignore', code: null });
+  await running;
+  assert.deepEqual(double.started, [{ card: 2 }], 'card 2, which the board still owes work, is claimed under a new claim once the slot frees');
+});
+
+test('a merge claim open at a start holds no slot, so it is taken up beside the dispatching claim N admits', async () => {
+  const double = claimsDouble();
+  const merging = double.open(8, { pull: 81, head: '8'.repeat(40) });
+  const dispatching = double.open(1);
+  const built = controlledWorld({ cards: [cardIn(8, COLUMNS.review), 1], concurrency: 1, kinds: REVIEWED, forge: { pullRequests: [MERGEABLE] }, claims: double });
+  const running = built.loop.run();
+  await waitFor(() => double.awaited.length === 2);
+  assert.deepEqual(double.ended, [], 'no claim is terminated');
+  merging.close({ outcome: 'merged', to: 'done' });
+  dispatching.close({ action: 'ignore', code: null });
+  await running;
+});
+
+test('`once` with two card-<n> runs open takes up the first in pull order alone, terminates the other, and claims nothing else', async () => {
+  const double = claimsDouble();
+  const first = double.open(1);
+  double.open(2);
+  const built = controlledWorld({ cards: [1, 2, 3], claims: double });
+  const pulled = built.loop.pull(1);
+  await waitFor(() => double.awaited.includes(1));
+  first.close({ action: 'ignore', code: null });
+  const reached = await pulled;
+  assert.deepEqual(double.ended, [2], 'the second open claim is terminated');
+  assert.deepEqual(double.started, [], 'neither card 2 nor card 3 is claimed by the one pull');
+  assert.deepEqual(reached, [{ card: 1, action: 'ignore', code: null }]);
+});
+
+// proves R-STATE-60, R-SCHED-63
+test('in a run a clock trigger keeps up, a card whose claim\'s run the owner cancelled is claimed again at the next pull, and not set aside', async (t) => {
+  const double = claimsDouble({ answer: ({ claim }) => {
+    // The failure `cardClaims` names for a run the owner cancelled on the Service.
+    if (claim === 1) throw Object.assign(new Error('card-6 was cancelled'), { ended: 'cancelled' });
+    return { action: 'ignore', code: null };
+  } });
+  const { busy, stop } = heldRun(t, double);
+  await busy(1);
+  assert.deepEqual(double.started, [{ card: 6 }, { card: 6 }], 'the freed slot\'s pull claimed card 6 again');
+  await stop();
+});
+
+// proves R-CONFLICT-1
+test('a merge claim through the claims dependency whose card needs its maker, in a run with no clock trigger, has its maker started while another card still runs', async () => {
+  let built;
+  let release;
+  const other = new Promise((resolve) => { release = () => resolve({ action: 'ignore', code: null }); });
+  let merged = false;
+  const double = claimsDouble({ answer: async ({ card, target }) => {
+    if (card === 9) return other;
+    if (target.pull === undefined) return { action: 'ignore', code: null };
+    // The forge refused the merge for a conflict, and the merge's settle moved the card to Coding, as `settleMerge` answers it.
+    built.repository.update(81, { mergeable: 'conflicting' });
+    const item = (await built.fake.operations.readItems()).find((each) => each.number === 8);
+    await built.fake.operations.moveItem(item.id, COLUMNS.coding);
+    merged = true;
+    return { outcome: 'refused', to: 'coding' };
+  } });
+  const clock = manualClock();
+  // A run at two slots declaring a poll and no clock trigger, which polls while it holds a claim and a slot is free (#2008).
+  built = reportWorld(clock, { triggers: {}, cards: [cardIn(8, COLUMNS.review), 9], concurrency: 2, kinds: REVIEWED, forge: { pullRequests: [MERGEABLE] }, claims: double });
+  const running = built.loop.run();
+  await waitFor(() => merged && double.awaited.includes(9));
+  await waitFor(() => { clock.advance(clock.now() + 1000); return double.started.some(({ card, pull }) => card === 8 && pull === undefined); });
+  assert.deepEqual(double.started.filter(({ card }) => card === 8), [{ card: 8, pull: 81, head: '8'.repeat(40) }, { card: 8 }], 'the merge claim, then the claim for its maker');
+  assert.equal(double.started.filter(({ card }) => card === 9).length, 1, 'card 9 was claimed once');
+  release();
+  await running;
+});
+
+/**
+ * A connection to a Temporal Service that accepts every call and never answers, as `Client` in
+ * `@temporalio/client` calls it: its `workflowService` methods, under `withDeadline` and
+ * `withMetadata`. Each method called is recorded in `calls`.
+ */
+function silentService() {
+  const calls = [];
+  const never = new Promise(() => {});
+  return {
+    calls,
+    connection: {
+      workflowService: new Proxy({}, { get: (_, name) => () => { calls.push(name); return never; } }),
+      operatorService: {}, healthService: {}, plugins: [],
+      withDeadline: (_, call) => call(), withMetadata: (_, call) => call(), withAbortSignal: (_, call) => call(),
+    },
+  };
+}
+
+test('a describe the Service accepts and never answers ends the pull\'s turn at DESCRIBE_TIMEOUT, claims no card, and the next pull takes its turn', async () => {
+  const double = claimsDouble();
+  const service = silentService();
+  const armed = [];
+  const claims = cardClaims(service.connection, { namespace: 'rigger-test', bundle: { code: 'workflows' }, after: (delay, done) => { armed.push({ delay, done, calls: service.calls.length }); return () => {}; } });
+  const built = controlledWorld({ cards: [5], claims: { ...double, describe: claims.describe } });
+  const first = built.loop.pull().then(() => undefined, (thrown) => thrown);
+  await waitFor(() => armed.length === 1);
+  assert.deepEqual(armed.map(({ delay }) => delay), [DESCRIBE_TIMEOUT], 'the describe\'s deadline is DESCRIBE_TIMEOUT');
+  assert.equal(armed[0].calls, 0, 'the deadline is armed as the describe starts, before its call reaches the Service');
+  await waitFor(() => service.calls.length === 1);
+  armed[0].done();
+  assert.match((await first)?.message ?? '', /did not describe card-5 within 5000 ms/);
+  const second = built.loop.pull().then(() => undefined, (thrown) => thrown);
+  await waitFor(() => armed.length === 2);
+  assert.equal(service.calls.length, 2, 'the next pull took its turn and described card 5 again');
+  armed[1].done();
+  await second;
+  assert.deepEqual(double.started, [], 'neither pull claimed a card');
 });

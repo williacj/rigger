@@ -11,7 +11,7 @@ import { keptUpRunVerb } from './kept-up-verb-world.mjs';
 import { BACKSTOP } from './process-fixtures.mjs';
 import { closerText, seed } from './admission-world.mjs';
 import { card } from './verb-consumer.mjs';
-import { run as runVerb } from '../src/cli/run.mjs';
+import { run as runVerb } from './inline-verbs.mjs';
 import { readEvents, streamPath } from '../src/observation/sink.mjs';
 
 /** A loop world at two slots on `clock`, declaring a poll of 1000 ms and no clock trigger. */

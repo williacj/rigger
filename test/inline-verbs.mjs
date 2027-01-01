@@ -1,0 +1,11 @@
+// ABOUTME: `rigger once` and `rigger run` bound to v0's inline per-card path, for deterministic tests
+// that reach no Temporal Service, until #2054 and #2055 move each such test off it (#2043's grant).
+
+import { once as onceVerb } from '../src/cli/once.mjs';
+import { run as runVerb } from '../src/cli/run.mjs';
+
+/** `rigger once` as `src/cli/once.mjs` gives it, its claims taking v0's inline path. */
+export const once = (options = {}) => onceVerb({ ...options, inline: true });
+
+/** `rigger run` as `src/cli/run.mjs` gives it, its claims taking v0's inline path. */
+export const run = (options = {}) => runVerb({ ...options, inline: true });

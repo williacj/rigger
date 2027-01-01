@@ -208,7 +208,10 @@ evidence that would bring it back.
 - `curl`, which `rigger setup-gate` uses to ask GitHub to create the gate App, and to check that it is installed.
 - One coding-agent CLI, authenticated. Claude Code is the default adapter; Codex is shipped beside it.
 - Node.js 24 or later.
-- No Temporal Service. This version runs every card without one.
+- A Temporal Service, which the `temporal` key in `rigger.config.mjs` names. `rigger run` and
+  `rigger once` claim each card through it. "Installing the Temporal Service job" sets one up on
+  your Mac. A Service on your Mac also needs the [`temporal`](https://docs.temporal.io/cli) CLI,
+  which runs it.
 - **macOS** today. **Windows** is planned through WSL2, pending a spike; native Windows is not in
   v0.
 - Linux and WSL2 are not hosts Rigger supports. `D39` records an experimental systemd user unit
@@ -322,7 +325,8 @@ good, run that `bootout`, then remove `~/Library/LaunchAgents/com.williacj.rigge
 
 ### Installing the Temporal Service job
 
-You need no Service for this version: `rigger run` and `rigger once` do not use one.
+`rigger run` and `rigger once` need a Service: they claim each card through the one the `temporal`
+key names.
 
 Skip this where Rigger connects to Temporal Cloud or to a Service you host, which need nothing
 installed on your Mac. Where the Service runs on your Mac, a second per-user LaunchAgent keeps it
@@ -340,6 +344,14 @@ not reach this job.
 3. Install it with `launchctl bootout`, then `launchctl bootstrap`, as for `run`'s job.
 
 The Service's Web UI is then at `http://127.0.0.1:8233`.
+
+### Watching and steering
+
+Each card Rigger works shows in the Service's Web UI as a workflow `card-<n>`, with its step in the
+`RiggerStep` column. Cancel or terminate a run there to end its claim. Rigger then reads the board
+again, and claims the card again only where the board still owes it work, so to keep a card from
+being pulled, move or label it on the board. Never reset a run: a reset redoes every write made
+after its point.
 
 ## Configuration
 
@@ -362,9 +374,10 @@ Rigger does not run the hooks in your repository's hook directory, `core.hooksPa
 when it makes a worktree. A hook your Git configuration names as `hook.<name>` still runs. A project
 that prepares its checkouts in a `post-checkout` hook uses a provisioning step instead.
 
-The `temporal` key is optional. In this version only `rigger doctor` connects to the Service it names.
-`rigger run` and `rigger once` connect to no Service, but refuse to start where the key is malformed
-or they cannot read the credentials it names. The key says which Service it is, and how to connect:
+`rigger run` and `rigger once` need the `temporal` key: each refuses to start without it, naming
+`temporal.namespace`. They claim each card through the Service it names, and refuse to start where
+the key is malformed or they cannot read the credentials it names. The key says which Service it is,
+and how to connect:
 
 - `address`, the Service's host and port. It is required.
 - `namespace`, your repository's own Namespace. It is required, and has no default.

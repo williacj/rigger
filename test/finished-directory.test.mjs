@@ -9,8 +9,8 @@ import { basename, dirname, join } from 'node:path';
 
 import { MockActivityEnvironment } from '@temporalio/testing';
 
-import { once as onceVerb } from '../src/cli/once.mjs';
-import { run as runVerb } from '../src/cli/run.mjs';
+import { once as onceVerb } from './inline-verbs.mjs';
+import { run as runVerb } from './inline-verbs.mjs';
 import { recordPath } from '../src/execution/groups.mjs';
 import { emptyDirectory, emptyingHandle, makeEscalationDirectory, makeJudgeDirectory, makeWorkspace, workspaceHandle } from '../src/execution/workspace.mjs';
 import { openSink, readEvents, streamPath } from '../src/observation/sink.mjs';
