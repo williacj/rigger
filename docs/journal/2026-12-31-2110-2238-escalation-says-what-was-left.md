@@ -66,6 +66,25 @@ Each fails at the head unless changed, and each change adds to what it asserts.
 
 The whole host suite was not run again after the restart tests changed.
 
+## After merging `main`
+
+`main` landed #2213 (`716a1d69`) after `3a0b97e5`, and the pull request conflicted with it, so CI's `fast` check did not start. The merge is `c21878a2`. The one conflict was the budget table and its paragraphs in `ARCHITECTURE.md`. As the card says, this card's rise is added to `main`'s rows: L0 4,240, L1 2,160, L2 2,445 and the package 15,920. Both paragraphs stay. `npm run budget:package` measured 15,897 production lines there.
+
+Measured at `c21878a2` on the Mac:
+
+- `npm test`: 12,272 tests, 12,269 passed, none failed or cancelled, one skipped, two TODO.
+- `npm run test:host` over `restart-kill`, `dispatch`, `worktrees`, `once-host`, `escalation-once-host` and `escalation-loop-host`: 192 passed, none failed.
+- `npm run test:host` over `activities-host`, `card-workflow-host`, `dispatch-activities-host`, `loop-host`, `loop-pull-host`, `maker-dispatch`, `loop-world-host`, `judge-dispatch-host` and `merge-activity-host`: 152 passed, none failed.
+- `proof:diff` on `test/maker-no-pull-request.test.mjs` against `716a1d69`: exit 1 at the base and 0 at the head; 48 `proves`, 76 `passes at the base: proves nothing new`, 3 `no verdict at the base`.
+- K7 again, since `main` changed the file it mutates: `killed`, anchor found once, exits 0, 1 and 0, 127 tests each, no file verdicts, restored byte for byte. The same test failed.
+
+The other receipts were not run again; `main` changed none of the files they mutate.
+
+Two attempts gave no result:
+
+- The whole `npm run test:host` passed the 30-minute foreground bound and was stopped. Its outcome is unknown, so the whole host suite stays unproved at this head. The two batches above are the affected files.
+- A batch that named `test/restart.test.mjs`, which is not on the host list, was refused before it ran any test.
+
 ## Limits
 
 - The card workflow's production `maker(card)` does not answer `left` yet. #2056 wires it, so its test hands the settle L1's answer.
