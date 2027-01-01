@@ -10,5 +10,9 @@ import { once, run as runVerb } from './inline-verbs.mjs';
 // takes, from reading the words to the exit status, is the command's own.
 Object.assign(LANDED, { once, run: runVerb });
 
-const { text, code } = await run(process.argv.slice(2));
-(code === 0 ? process.stdout : process.stderr).write(`${text}\n`, () => process.exit(code));
+// The test runner runs every module under test/ with no words; every test that spawns this command
+// names a verb, so a run with none is the runner's, which this module answers by doing nothing.
+if (process.argv.length > 2) {
+  const { text, code } = await run(process.argv.slice(2));
+  (code === 0 ? process.stdout : process.stderr).write(`${text}\n`, () => process.exit(code));
+}
