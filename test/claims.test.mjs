@@ -632,7 +632,8 @@ test('a merge claim through the claims dependency whose card needs its maker, in
     built = reportWorld(clock, { triggers: {}, cards: [cardIn(8, COLUMNS.review), 9], concurrency: 2, kinds: REVIEWED, forge: { pullRequests: [MERGEABLE] }, claims: double });
     const running = built.loop.run();
     await waitFor(() => merged && double.awaited.includes(9));
-    await waitFor(() => { clock.advance(clock.now() + 1000); return double.started.some(({ card, pull }) => card === 8 && pull === undefined); });
+    // Twenty polls on the run's clock bound the wait, so a maker never claimed fails the case at once.
+    await waitFor(() => { clock.advance(clock.now() + 1000); return double.started.some(({ card, pull }) => card === 8 && pull === undefined); }, 20_000, () => clock.now());
     assert.deepEqual(double.started.filter(({ card }) => card === 8), [{ card: 8, pull: 81, head: '8'.repeat(40) }, { card: 8 }], 'the merge claim, then the claim for its maker');
     assert.equal(double.started.filter(({ card }) => card === 9).length, 1, 'card 9 was claimed once');
     release();
