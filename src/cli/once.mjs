@@ -456,7 +456,8 @@ async function claiming(verb, limit, opened, {
             : `rigger ${verb}: claimed #${card} from board ${project}; ${what}, in its workspace, ${path}`,
       ...judgeLines,
     ]),
-    ...worked.filter(({ failure }) => failure !== undefined).map(({ failure }) => `rigger ${verb}: ${failure.message}`),
+    // A settle's failure a claim's run reported names the log id its failure on the Service names (`R-RECORD-9`).
+    ...worked.filter(({ failure }) => failure !== undefined).map(({ failure }) => `rigger ${verb}: ${failure.message}${failure.logId === undefined ? '' : ` (${failure.logId})`}`),
   ];
   /**
    * Presents L3's failure: an unreadable admission's entries, which L3 carries as `unreadable`, in

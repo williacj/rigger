@@ -286,10 +286,21 @@ export const bounded = (name, act, columns, report) => async (input) => {
 /** What the verb says of `original`: its words, and its cause's where they do not already hold them, as v0's failures carry both. */
 const said = (original) => (original?.cause instanceof Error && !causeOf(original).includes(original.cause.message) ? `${causeOf(original)}: ${original.cause.message}` : causeOf(original));
 
+/** Takes card `card`'s report from `reports` for its verb, leaving its slot to the next run, so a run taken adds nothing after (`R-RECORD-9`). */
+export const collect = (reports, card) => {
+  const report = reports.get(card);
+  reports.set(card, { collected: [...(report?.collected ?? []), report?.run] });
+  return report;
+};
+
 export const claimReporter = (reports) => {
   const run = () => activityInfo().workflowExecution.runId;
   const of = (card) => (reports.get(card)?.run === run() ? reports.get(card) : undefined);
-  const told = (card, fields) => { if (!reports.has(card) || of(card)) reports.set(card, { ...(of(card) ?? { run: run() }), ...fields }); };
+  // A slot no run holds takes the first report of a run whose report was not taken already.
+  const told = (card, fields) => {
+    const { run: holder, collected = [] } = reports.get(card) ?? {};
+    if (of(card) || (holder === undefined && !collected.includes(run()))) reports.set(card, { ...(of(card) ?? { run: run(), ...(collected.length > 0 && { collected }) }), ...fields });
+  };
   const reached = (card, fields) => told(card, { reached: { ...of(card)?.reached, ...fields } });
   const judged = (card, role, outcome, failure) => {
     const judges = [...(of(card)?.reached?.judges ?? []).filter((each) => each.role !== role), { role, ...(outcome === undefined ? {} : { outcome }), ...(failure === undefined ? {} : { failure }) }];

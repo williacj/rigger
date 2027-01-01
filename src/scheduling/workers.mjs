@@ -5,7 +5,7 @@
 
 import { fileURLToPath } from 'node:url';
 
-import { activities, dispatchActivities, logged, reporting } from './activities.mjs';
+import { activities, collect, dispatchActivities, logged, reporting } from './activities.mjs';
 import { cardClaims } from './claims.mjs';
 import { FAILURE_TYPES } from './failures.mjs';
 import { EVENT_REFUSED } from '../substrate/process.mjs';
@@ -119,17 +119,16 @@ export async function serviceEngine({ temporal, credentials, given, connect = { 
         ...claims,
         start: async (card, target) => {
           await polling();
-          reports.delete(card);
+          const { collected } = reports.get(card) ?? {};
+          reports.set(card, { collected });
           // The report is of the run this start made, so a terminated run's late activity adds nothing to it.
           const run = await claims.start(card, target);
-          if (run) reports.set(card, { ...(reports.get(card)?.run === run ? reports.get(card) : {}), run });
+          if (run) reports.set(card, { ...(reports.get(card)?.run === run ? reports.get(card) : { collected }), run });
         },
         result: async (card) => {
           await polling();
           const ended = await claims.result(card).then((result) => ({ result }), (failure) => ({ failure }));
-          const report = reports.get(card);
-          reports.delete(card);
-          return claimEnded(card, ended, report);
+          return claimEnded(card, ended, collect(reports, card));
         },
       },
       close: async () => {

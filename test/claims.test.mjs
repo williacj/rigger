@@ -355,6 +355,32 @@ test('a no-clock run leaves out of later pulls the maker action a card-<n> run s
   assert.deepEqual(other.started, [{ card: 6 }, { card: 6 }], 'a different maker action goes ahead');
 });
 
+// E17 over the claims dependency (`R-LOOP-19`, "An answer ends a skip"): a maker whose settle found
+// its work absent or unreadable bars the card's makers for the rest of the invocation, through the
+// owner's answer, which forgets the card's actions as `endSkips` does. Work the forge holds bars nothing.
+// proves R-LOOP-19
+test('a no-clock run whose card-<n> run settled a maker with no work on the forge gives the card no second maker once the owner answers, and one whose work the forge holds gets one', async (t) => {
+  for (const [work, settled, starts] of [
+    ['absent', { status: 'fulfilled', value: { action: 'escalate', category: 'ambiguous', makerWork: 'absent' } }, 1],
+    ['unreadable', { status: 'rejected', reason: Object.assign(new Error('the forge did not answer'), { makerWork: 'unreadable' }) }, 1],
+    ['present', { status: 'fulfilled', value: { action: 'escalate', category: 'ambiguous', makerWork: 'present' } }, 2],
+  ]) {
+    await t.test(work, async () => {
+      const memory = noClockMemory();
+      const double = claimsDouble({ answer: ({ claim }) => {
+        if (claim > 1) return { action: 'ignore', code: null };
+        if (settled.status === 'rejected') throw Object.assign(new Error('card-6\'s maker settle failed'), { reached: { settled } });
+        return { action: 'dispatch', code: 'work-owed', outcome: 'escalate', reached: { settled } };
+      } });
+      await controlledWorld({ cards: [6], claims: double, memory }).loop.run().catch(() => {});
+      // The owner's answer: L3 forgets every action it remembers the run having begun for the card.
+      memory.actions.clear();
+      await controlledWorld({ cards: [6], claims: double, memory }).loop.run().catch(() => {});
+      assert.equal(double.started.length, starts, JSON.stringify(double.started));
+    });
+  }
+});
+
 /**
  * Results whose run leaves the card set aside, each naming `to`, the column the run left it in, as
  * `card` in `src/scheduling/workflows.mjs` names it: the claim's column, or a later settle's or
@@ -541,17 +567,23 @@ test('a run started with concurrency 1 and two card-<n> runs open takes up the f
 test('a first pull that admits a usage limit\'s trial card ends each open card-<n> run, then starts the first eligible card in pull order as the trial', async () => {
   // Card 1's run is open: alone on the board, and ahead of card 2 in pull order. Its run ended, card 1
   // is the first eligible card, so it is the trial's (`R-SCHED-176`; "Admission after a usage limit", step 2).
-  for (const cards of [[1], [1, 2]]) {
+  // Where card 1 reaches Done as its run ends, a read made after the ending leaves it out ("The card workflow").
+  for (const [cards, done, trial] of [[[1], false, [{ card: 1 }]], [[1, 2], false, [{ card: 1 }]], [[1, 2], true, [{ card: 2 }]]]) {
     const double = claimsDouble();
     double.open(1);
     const built = controlledWorld({ cards, concurrency: 1, clock: manualClock(CLOCK_START), claims: double });
+    const { end } = double;
+    double.end = async (card) => {
+      await end(card);
+      if (done) await built.fake.operations.moveItem((await built.fake.operations.readItems()).find(({ number }) => number === 1).id, COLUMNS.done);
+    };
     seed(built.directory, 'hold-a.json', JSON.stringify({ reason: 'a usage limit', time: CLOCK_START - 3_600_000, run: 'r-earlier', limit: { provider: 'claude' } }));
     // The world's board makes no status issue, so the trial's notice fails; only that may fail.
     const failure = await built.loop.pull().then(() => undefined, (thrown) => thrown);
-    for (const each of failure?.errors ?? []) assert.match(each.message, /the notice for hold a failed/);
+    for (const each of failure?.errors ?? [failure].filter(Boolean)) assert.match(each.message, /the notice for hold a failed/);
     assert.deepEqual(double.ended, [1], `[${cards}]: card 1's open run, which no worker may carry beside the trial card, is ended`);
     assert.deepEqual(double.awaited.filter((card) => card === 1).length, double.started.filter(({ card }) => card === 1).length, `[${cards}]: card 1's open run is not carried`);
-    assert.deepEqual(double.started, [{ card: 1 }], `[${cards}]: card 1, first in pull order, is the trial's card`);
+    assert.deepEqual(double.started, trial, `[${cards}]${done ? ', card 1 in Done as its run ended' : ''}: the first eligible card in pull order is the trial's card`);
   }
 });
 

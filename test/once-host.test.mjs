@@ -275,9 +275,10 @@ test('rigger once, taking a card from its maker to two sound verdicts, leaves no
 /**
  * A consumer on this file's Service holding card 10 in Ready, whose `change` kind has `reviewer`
  * as its one judge, a fake `gh` holding its board, and the stand-in agent opening a pull request
- * as its maker and ruling it sound as its judge. `once()` runs the bin's `once` there.
+ * as its maker and ruling it sound as its judge. `once()` runs the bin's `once` there, under `PATH`
+ * as `path` makes it from the world's and the agent's, and under `NODE_OPTIONS` `options` where given.
  */
-async function serviceWorld({ issue } = {}) {
+async function serviceWorld({ issue, path = (held) => held, options } = {}) {
   const settings = config();
   settings.kinds = { ...settings.kinds, change: { ...settings.kinds.change, judges: ['reviewer'] } };
   const consumer = consumerRepository(settings);
@@ -286,7 +287,7 @@ async function serviceWorld({ issue } = {}) {
   const fake = installFakeGh(directory, { repo: REPO, project: PROJECT, board: { columns: COLUMNS, fields: FIELDS, items: [card(10, 'Ready')] }, origin: join(dirname(consumer), 'origin.git') });
   if (issue !== undefined) seedRepository(fake, { issues: [issue], permissions: PERMISSIONS });
   const agent = standInAgent({ 10: { engineer: { pr: true }, reviewer: { findings: true } } });
-  const env = { ...process.env, PATH: agent.first(directory + delimiter + process.env.PATH), CLAUDE_CONFIG_DIR: temporaryDirectory('rigger-once-service-home-') };
+  const env = { ...process.env, PATH: path(agent.first(directory + delimiter + process.env.PATH), agent), CLAUDE_CONFIG_DIR: temporaryDirectory('rigger-once-service-home-'), ...(options && { NODE_OPTIONS: options }) };
   const column = async () => (await (await fake.model()).operations.readItems()).find(({ number }) => number === 10).column;
   // The forge reads each pull request as mergeable once it holds it, where its default reads it unknown.
   const mergeable = () => {
@@ -337,4 +338,43 @@ test('rigger once, claiming a card whose escalation the owner answered, gives it
   const ran = world.once();
   assert.equal(ran.status, 0, ran.stdout + ran.stderr);
   givenTheAnswer(world.agent, ran.stdout + ran.stderr);
+});
+
+// The break, for PR #2250's round-2 finding D: a maker's settle that failed reached the verb as its
+// message alone, so the log id its failure on the Service names was nowhere in what the verb said.
+// Host reason: wiring; the Service's record of the settle's failure names the log id the verb must print.
+// Rigger decision: none; the history records the settle's failure.
+// proves R-RECORD-9
+test('rigger once, whose maker\'s settle fails at a refused transition record or a failed read of the issue\'s comments, names the failure once with the log id its failure on the Service names', SETTLES_WITHIN, async (t) => {
+  const scratch = temporaryDirectory('rigger-settle-refusal-');
+  // The event sink's append of the move to Review, refused by a preload refusing `node:fs`'s append of it.
+  const refuse = join(scratch, 'refuse.mjs');
+  writeFileSync(refuse, ['// ABOUTME: Refuses the event sink\'s append of card 10\'s move to Review.', "import fs from 'node:fs';", "import { syncBuiltinESMExports } from 'node:module';", 'const append = fs.appendFileSync;',
+    "fs.appendFileSync = (path, bytes, ...rest) => { const row = String(path).endsWith('/.rigger/events.jsonl') ? JSON.parse(String(bytes)) : {}; if (row.layer === 'L2' && row.event === 'transition' && row.cause === 'returned') throw new Error('SETTLE_REFUSAL'); return append(path, bytes, ...rest); };",
+    'syncBuiltinESMExports();', ''].join('\n'));
+  // A `gh` ahead of the fake that fails the read of card 10's comments once the maker has run.
+  const reads = (agent, fake) => {
+    const gh = join(scratch, 'gh');
+    writeFileSync(gh, ['#!/bin/sh', '# ABOUTME: Fails the read of issue 10\'s comments once the stand-in has run, and hands every other request to the fake gh.', `if [ -f ${JSON.stringify(join(agent.dir, 'runs.jsonl'))} ] && printf '%s' "$*" | grep -q 'issue(number: 10) { comments('; then echo 'COMMENTS_REFUSED' >&2; exit 1; fi`, `exec ${JSON.stringify(fake)} "$@"`, ''].join('\n'));
+    chmodSync(gh, 0o755);
+    return gh;
+  };
+  for (const [what, settings, said] of [
+    ['a refused transition record', { options: [process.env.NODE_OPTIONS, `--import=${refuse}`].filter(Boolean).join(' ') }, 'SETTLE_REFUSAL'],
+    ['a failed read of the issue\'s comments', { path: (held, agent) => `${dirname(reads(agent, join(held.split(delimiter)[1], 'gh')))}${delimiter}${held}` }, 'COMMENTS_REFUSED'],
+  ]) {
+    await t.test(what, async () => {
+      const world = await serviceWorld(settings);
+      const ran = world.once();
+      const output = ran.stdout + ran.stderr;
+      const [run] = await runsOf(world.temporal, 'card-10');
+      const failed = (await historyOf(world.temporal, 'card-10', run.runId)).find((each) => each.activityTaskFailedEventAttributes)?.activityTaskFailedEventAttributes.failure.message ?? '';
+      assert.match(failed, /^activity settleMaker failed; the worker's log holds why under log-/, output);
+      const [id] = /log-[0-9a-f-]{36}/.exec(failed);
+      assert.equal(ran.status, 1, output);
+      const lines = output.split('\n').filter((line) => line.includes(said));
+      assert.equal(lines.length, 1, `the verb names the failure once: ${output}`);
+      assert.ok(lines[0].includes(id), `with the log id ${id} its failure on the Service names: ${output}`);
+    });
+  }
 });

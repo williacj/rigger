@@ -293,9 +293,10 @@ function claiming({ config, board, facts, l2, sink, kill, readAdmission, follow,
    * admission and takes the claims, answering as `take` does with `failures` and `notices` beside them.
    * Where admission is closed and a trial is due, it takes one card whose answer dispatches a role,
    * marked `trial`, adopts no open run, and has the handle hold the trial; none where `unread`, a
-   * status issue `follow` could not read. While the handle holds a trial, it takes nothing.
+   * status issue `follow` could not read. While the handle holds a trial, it takes nothing. `again`
+   * marks the read a trial's pull makes once the open runs it ended are over.
    */
-  const claim = async (limit, setAsides, poll, read, failures, notices, memory, unread = false) => {
+  const claim = async (limit, setAsides, poll, read, failures, notices, memory, unread = false, again = false) => {
     // The cards claimed as this read begins. One's work can end while the read is in flight, which may then show the card as it was before.
     const atWork = new Set(claims);
     const columns = await board.readColumns();
@@ -311,13 +312,12 @@ function claiming({ config, board, facts, l2, sink, kill, readAdmission, follow,
     const unclaimed = offered.filter((item) => available(item) && !running.has(item.number));
     // Each card's answer is kept as L2 gave it at the pull, so L3 asks nothing again to begin.
     const answers = new Map();
-    const rank = (ranked) => pullOrder({ items: ranked, columns, declared }, (card) => {
+    const ordered = pullOrder({ items: unclaimed, columns, declared }, (card) => {
       const next = eligible(card, decide(card), memory);
       answers.set(card.number, next);
       return next;
     });
-    const ordered = rank(unclaimed);
-    let { pulls } = ordered;
+    const { pulls } = ordered;
     if (halted()) return { claims: [], failures, notices };
     const admissionState = readAdmission();
     if (admissionState.state === 'unreadable') {
@@ -376,8 +376,8 @@ function claiming({ config, board, facts, l2, sink, kill, readAdmission, follow,
       }
       throw failure;
     }
-    // A trial's card is the first eligible in pull order, a card whose open run it ended among them (`R-SCHED-176`).
-    if (trying && beyond.length > 0) ({ pulls } = rank(offered.filter(available)));
+    // A trial's card is the first eligible in pull order on a read made once the runs it ended are over, their cards among them (`R-SCHED-176`, "The card workflow").
+    if (trying && beyond.length > 0 && !again) return claim(limit, setAsides, poll, read, failures, notices, memory, unread, true);
     const taken = [];
     for (const pull of pulls) {
       if ((limit !== undefined && taken.length + adopted.length >= limit) || (trying && taken.length > 0)) break;
@@ -389,7 +389,7 @@ function claiming({ config, board, facts, l2, sink, kill, readAdmission, follow,
       if (trying) admitting().admit(pull.card, trying.providers);
       claims.add(pull.card);
       if (!merge) slots.add(pull.card);
-      const card = offered.find((item) => item.number === pull.card);
+      const card = unclaimed.find((item) => item.number === pull.card);
       setAsides?.claimed(card.number, card.column, read, decide.ordinals?.get(card.number));
       taken.push({ ...pull, card, next, decide, order: order++, scope: memory === undefined ? undefined : { memory }, queueDepth: pulls.length - taken.length - 1, inFlight: slots.size, ...(trying && { trial: true }) });
     }
@@ -1932,6 +1932,9 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
       claims.delete(card.number);
       return { reached, failure };
     }
+    // A maker's settle that found its work absent or unreadable bars the card's makers for the rest of a no-clock invocation, as `attempt` does (`R-LOOP-19`).
+    const work = reached?.settled?.status === 'fulfilled' ? reached.settled.value?.makerWork : reached?.settled?.reason?.makerWork;
+    if (claim.scope !== undefined && work !== undefined && work !== 'present') claim.scope.memory.barred.add(card.number);
     // A settle's failure the card's account says already is not said again.
     if (failure !== null && failure === reached?.settled?.reason) failure = null;
     failure = released(release, claim, failure);

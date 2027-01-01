@@ -17,7 +17,7 @@ import { DefaultLogger } from '@temporalio/worker';
 
 import { BRANCH_REFUSED, LINE_DELETED, LINE_MOVED } from '../src/execution/workspace.mjs';
 import { SIGN_STOPPED } from '../src/execution/groups.mjs';
-import { ACTIONS, FAILURE_TYPES, LIMITS, bounded, claimReporter } from '../src/scheduling/activities.mjs';
+import { ACTIONS, FAILURE_TYPES, LIMITS, bounded, claimReporter, collect } from '../src/scheduling/activities.mjs';
 import { endedBy } from '../src/scheduling/card-steps.mjs';
 import { claimEnded } from '../src/scheduling/workers.mjs';
 import { failureConverter, holdSaved, MARKS } from '../src/scheduling/failures.mjs';
@@ -1474,6 +1474,24 @@ test('a claim\'s report keeps the first original its run\'s activities threw, th
     assert.deepEqual(later.get(7), seeded ? { run: 'r-2' } : { run: 'r-2', reached: { action: 'move' } }, `${seeded ? 'a report its start made' : 'a report its first activity made'} keeps nothing of the terminated run`);
     assert.equal(late.logged.filter(({ message }) => message.includes(logIdOf(thrown)) && message.includes('LATE')).length, 1, 'the late original is logged once, under its failure\'s log id');
   }
+  // The break, for PR #2250's round-2 finding C: a late activity of a run whose report its claim has
+  // already taken, before any later run of the card starts, adds nothing to a report no verb will read.
+  const collected = new Map([[7, { run: 'r-1' }]]);
+  const into = claimReporter(collected);
+  const late = context({ workflowExecution: { workflowId: 'card-7', runId: 'r-1' } });
+  const [entered, finish] = [Promise.withResolvers(), Promise.withResolvers()];
+  const pending = left(late.env, bounded('decide', async () => { entered.resolve(); await finish.promise; throw new Error('LATE'); }, undefined, into), { card: 7 });
+  await entered.promise;
+  const log = keptLog();
+  assert.throws(() => claimEnded(7, { failure: Object.assign(new Error('card-7 was terminated'), { ended: 'terminated' }) }, collect(collected, 7), log), /terminated/);
+  finish.resolve();
+  const { thrown } = await pending;
+  assert.equal(collected.get(7).failure, undefined, 'the taken report\'s slot holds nothing of the late activity');
+  assert.equal([...log.entries, ...late.logged.map(({ message }) => message)].filter((entry) => entry.includes(logIdOf(thrown)) && entry.includes('LATE')).length, 1, 'the late original is logged once, under its failure\'s log id');
+  // The card's next run takes the slot, at its start or its first activity, and the run taken still adds nothing.
+  await context({ workflowExecution: { workflowId: 'card-7', runId: 'r-3' } }).env.run(async () => into.reached(7, { action: 'move' }));
+  await late.env.run(async () => into.reached(7, { action: 'hold' }));
+  assert.deepEqual(collected.get(7).reached, { action: 'move' }, 'the next run\'s report holds its own activity alone');
 });
 
 // The break, for PR #2250's attacker's finding 6: a failure the card workflow made, with no activity's
