@@ -52,7 +52,8 @@ function polling(options = {}) {
       writeFileSync(path, `export default ${JSON.stringify(next)};\n`);
     },
     /** Settles once the next poll is set for `at` milliseconds after the start. */
-    setFor: (at) => positive(() => armed.at(-1) === START + at),
+    setFor: (at) => positive(() => armed.at(-1) === START + at, 20_000)
+      .catch(() => assert.fail(`the next poll is set for ${armed.at(-1) - START} ms after the start, not ${at}`)),
     /** How long after the start each pull trigger was recorded. */
     pulls: () => events().filter(({ event, trigger }) => event === 'trigger' && trigger === 'pull').map(({ ts }) => Date.parse(ts) - START),
     named: (name) => events().filter(({ layer, event }) => layer === 'L3' && event === name),

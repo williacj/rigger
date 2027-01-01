@@ -359,7 +359,8 @@ test('rigger run, whose config file\'s clock.poll grows while run runs, polls at
 
   // A timer fires no earlier than it was set for, give or take the millisecond the two clocks round to.
   const long = (gap) => gap >= after - 5;
-  await waitFor(() => child.exitCode !== null || gaps().filter(long).length >= 2, 40_000);
+  await waitFor(() => child.exitCode !== null || gaps().filter(long).length >= 2, 40_000)
+    .catch(() => assert.fail(`no two gaps of ${after} ms once the file gave it: ${gaps().slice(-5)}`));
   assert.equal(child.exitCode, null, stderr);
   const since = gaps().slice(gaps().findIndex(long));
   assert.ok(since.every((gap) => long(gap) && gap < 2 * after), `gaps of ${since} ms once the interval in force was ${after} ms`);
