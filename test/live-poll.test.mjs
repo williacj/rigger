@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { liveSettings } from '../src/config/live.mjs';
+import * as live from '../src/config/live.mjs';
 import { validate } from '../src/config/validate.mjs';
 import { readEvents, streamPath } from '../src/observation/sink.mjs';
 import rigger from '../rigger.config.mjs';
@@ -35,7 +35,7 @@ function polling(options = {}) {
     return schedule(call, delay);
   };
   // The `run` verb with the live settings' own reader, which `inline-verbs.mjs` otherwise withholds.
-  const verb = (given) => runVerb({ ...given, reread: liveSettings });
+  const verb = (given) => runVerb({ ...given, reread: live.liveSettings });
   const here = keptUpRunVerb({ clock, triggers: HOURLY_REPORT, verb, ...options });
   const path = join(here.consumer, 'rigger.config.mjs');
   const stream = join(here.consumer, '.rigger');
