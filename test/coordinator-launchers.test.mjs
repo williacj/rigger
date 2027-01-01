@@ -3067,7 +3067,8 @@ test('second hosts reuse prepared executable bytes but keep their call records a
     const originals = tools.map(tool => identity(first, tool));
     for (const [index, tool] of tools.entries()) {
       assert.deepEqual(identity(peer, tool), originals[index], `repeated preparation of ${tool}`);
-      assert.equal(originals[index].mode, 0o555, tool);
+      assert.equal(originals[index].mode & 0o222, 0, tool);
+      assert.equal(originals[index].mode & 0o500, 0o500, tool);
     }
     writeFileSync(join(first.bin, 'npm-ci-fails'), '');
     writeFileSync(join(first.bin, 'npm-ci-output'), 'private');

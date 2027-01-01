@@ -66,3 +66,32 @@ The same Mini command and runtime above measured d2efe5bb against staged tree 2b
 | 2-0-1 | 2b5e1f72 | 0.134 | 159.206 | 102.571 | 0 |
 
 All runs passed. The three eligible pairs matched on all existing titles and skips. Median elapsed fell from 206.571 to 158.315 seconds and CPU from 106.663 to 101.641 seconds. This comparison applies to the launcher file alone.
+
+## Worker lifetime after the second review
+
+The two-test host probe first prepared the commands inside a test, then used them
+from another test in the same worker. At 1e388864 the second use failed with
+ENOENT after the first test cleaned up. Creating the scratch directory at module
+scope keeps its lifetime with the worker. Preparation remains lazy. The same
+probe passed with one preparation per command. The installed command check
+requires owner read and execute permission and rejects write permission without
+pinning unrelated mode bits.
+
+The same launcher measurement compared d2efe5bb with staged tree 2cb33d87
+before this journal update. The #2066 baseline repair interrupted collection.
+The resumed comparison kept the eligible first pair and excluded both halves
+of pair 1-0 because its candidate overlapped other work.
+
+| Attempt | Tree | Queue s | Elapsed s | CPU s | Overlap samples |
+|---|---|---:|---:|---:|---:|
+| 0-0-0 | 192fe537 | 595.818 | 198.934 | 104.525 | 0 |
+| 0-0-1 | 2cb33d87 | 545.782 | 151.973 | 103.055 | 0 |
+| 1-0-0 | 192fe537 | 3588.034 | 203.653 | 107.399 | 0 |
+| 1-0-1 | 2cb33d87 | 3785.342 | 153.156 | 99.212 | 22 |
+| 1-1-0 | 192fe537 | 0.118 | 195.871 | 103.680 | 0 |
+| 1-1-1 | 2cb33d87 | 0.120 | 155.517 | 97.625 | 0 |
+| 2-0-0 | 192fe537 | 0.140 | 199.408 | 102.057 | 0 |
+| 2-0-1 | 2cb33d87 | 0.142 | 147.475 | 95.161 | 0 |
+
+All existing outcomes matched. The three eligible pairs reduced the file median
+from 198.934 to 151.973 seconds elapsed and 103.680 to 97.625 CPU seconds.

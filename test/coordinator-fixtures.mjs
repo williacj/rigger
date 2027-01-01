@@ -556,10 +556,11 @@ function prepareHostSeed(path) {
 function preparedCommands() {
   const directory = scratch('coord-commands-');
   const commands = new Map();
+  const commandMode = 0o555;
   const verify = (path, expected) => {
     const stat = lstatSync(path);
     assert.ok(stat.isFile(), path);
-    assert.equal(stat.mode & 0o7777, 0o555, path);
+    assert.equal(stat.mode & 0o7777, commandMode, path);
     assert.equal(stat.ino, expected.ino, path);
     assert.deepEqual(readFileSync(path), expected.bytes, path);
   };
@@ -570,7 +571,7 @@ function preparedCommands() {
     const path = join(directory, name);
     if (!commands.has(path)) {
       fixture(directory, name, body);
-      chmodSync(path, 0o555);
+      chmodSync(path, commandMode);
       commands.set(path, { ino: lstatSync(path).ino, bytes: readFileSync(path) });
     }
     verify(path, commands.get(path));
@@ -578,10 +579,12 @@ function preparedCommands() {
   };
 }
 
-let workerCommands;
+// Register directory cleanup with the file even when the first factory runs in a test.
+// The command bodies themselves are still prepared on first use.
+const workerCommands = preparedCommands();
 
 export function hostsFromSeed() {
-  const install = workerCommands ??= preparedCommands();
+  const install = workerCommands;
   const copy = seedCopies(prepareHostSeed);
   return {
     secondHost: (w, options) => secondHost(w, options, copy, install),
