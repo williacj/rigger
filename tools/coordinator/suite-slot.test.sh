@@ -1318,7 +1318,7 @@ for mode in early term ignore kill; do
   cat "$T/pipe" >"$T/output" & reader=$!; bg_track "$reader"
   limit=60
   case "$mode" in ignore|kill) limit=2 ;; esac
-  "$SLOT" --limit "$limit" piped -- perl -MPOSIX=pause -e '
+  pipe_command=("$SLOT" --limit "$limit" piped -- perl -MPOSIX=pause -e '
     my ($dir, $mode) = @ARGV;
     exit 7 if $mode eq "early";
     $SIG{TERM} = "IGNORE" if $mode eq "ignore";
@@ -1327,13 +1327,38 @@ for mode in early term ignore kill; do
     open my $f, ">", "$dir/child.pid" or die;
     print $f "$$\n"; close $f;
     pause();
-  ' "$T" "$mode" >"$T/pipe" 2>&1 & PA=$!; bg_track "$PA"
+  ' "$T" "$mode")
+  if [ "$mode" = kill ]; then
+    # The shell reports both SIGKILL and an ordinary exit 137 as 137. Let the
+    # wrapper's own parent record the native wait word, separately from cat.
+    pipe_command=(perl -MPOSIX=WIFSIGNALED,WTERMSIG,SIGKILL -e '
+      my $dir = shift;
+      my $pid = fork();
+      die "fork: $!" unless defined $pid;
+      if (!$pid) {
+        open my $f, ">", "$dir/wrapper.pid" or die $!;
+        print $f "$$\n"; close $f or die $!;
+        exec { $ARGV[0] } @ARGV or die "exec: $!";
+      }
+      close STDOUT; close STDERR;
+      waitpid($pid, 0) == $pid or exit 1;
+      my $status = $?;
+      open my $out, ">", "$dir/wrapper.status" or exit 1;
+      print $out "$pid $status\n";
+      close $out or exit 1;
+      exit 1 unless WIFSIGNALED($status) && WTERMSIG($status) == SIGKILL;
+    ' "$T" "${pipe_command[@]}")
+  fi
+  "${pipe_command[@]}" >"$T/pipe" 2>&1 & PA=$!; bg_track "$PA"
   signal_status=none
   expected=7
   if [ "$mode" != early ]; then
     check "$mode command ready" wait_for 8 test -s "$T/child.pid"
     child=$(cat "$T/child.pid")
     if [ "$mode" = kill ]; then
+      supervisor=$PA
+      read -r PA <"$T/wrapper.pid" || { bad "missing wrapper pid"; exit 1; }
+      bg_track "$PA"
       # Record any other children, even timers that closed their own pipes.
       helpers=$(/bin/ps -axo pid=,ppid= | awk -v w="$PA" -v c="$child" '$2==w && $1!=c { print $1 }')
       kill -KILL "$PA"; signal_status=$?; expected=137
@@ -1343,7 +1368,19 @@ for mode in early term ignore kill; do
   fi
   check "$mode pipe reached EOF" wait_for 17 dead "$reader"
   reap "$reader"; reader_status=$?
-  reap "$PA" 2>"$T/wrapper.wait"; wrapper_status=$?
+  if [ "$mode" = kill ]; then
+    reap "$supervisor" 2>"$T/wrapper.wait"; parent_status=$?
+    wrapper_status=unconfirmed
+    if read -r observed raw <"$T/wrapper.status" &&
+       [ "$observed" = "$PA" ] && [ "$signal_status" = 0 ] &&
+       [ "$parent_status" = 0 ] && [ "$raw" = 9 ]; then
+      wrapper_status=$((128 + raw))
+    else
+      echo "wrapper pid=$PA observed=$observed raw=$raw supervisor=$parent_status" >&2
+    fi
+  else
+    reap "$PA" 2>"$T/wrapper.wait"; wrapper_status=$?
+  fi
   if [ "$wrapper_status" != "$expected" ]; then
     echo "pipe evidence mode=$mode signal=$signal_status reader=$reader_status wrapper=$wrapper_status expected=$expected" >&2
     cat "$T/wrapper.wait" >&2
