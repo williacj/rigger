@@ -532,10 +532,11 @@ Checks at the merge:
   Every row is within the table above.
 - **`npm run matrix:check`** and **`npm run lint:spec-style`** pass.
 - **`test/network-boundary.test.mjs`** passes 18 of 18, after the regeneration.
-- **The 25 affected host files**, run as above on `24f801f2`'s code: 677 pass, 0 fail, 18 skipped.
-  - The first run held 18 files. Its one failure was `package`, which needs a clean tree; the tree
-    still held the wiring uncommitted.
-  - The second run, on the clean committed tree, held `package` and the last seven files.
+- **The 25 affected host files**, run as above on `24f801f2`'s code, in two runs.
+  - The first run held 18 files: 491 pass, 1 fail, 18 skipped. The failure was in `package`, which
+    needs a clean tree; the tree still held the wiring uncommitted.
+  - The second run, on the clean committed tree, held `package` again and the last seven files: 186
+    pass, 0 fail.
 - **`npm run preflight -- 2043`** on the clean tree at `24f801f2`: every check passed.
 
 ## The rebase
