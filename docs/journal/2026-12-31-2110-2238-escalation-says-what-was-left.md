@@ -12,6 +12,14 @@
 
 The source was written before the tests, against the `tdd` skill's loop. No test here was watched fail before its code existed. What stands in its place is the `proof:diff` report and the guarded mutations below.
 
+### The owner's exception
+
+Both judges ruled `needs revision` at `3a0b97e5` on that departure alone, each marking all twelve acceptance items met. The owner then accepted it in [PV-U158 on the card](https://github.com/williacj/rigger/issues/2238#issuecomment-8272623015), dated 2026-12-31:
+
+> the owner accepts that the source in pull request #2247 was written before its tests.
+
+The same comment says it covers this card's pull request alone, at `3a0b97e5` and any later head, changes no rule, and leaves a later round's new code to be written test-first. The round that records it adds no code and no test.
+
 ## The breaks the tests catch
 
 | Card's break | Receipts |
