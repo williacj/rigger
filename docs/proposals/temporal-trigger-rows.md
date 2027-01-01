@@ -267,7 +267,7 @@ observes.
 | `R-SAFE-15` | deterministic | the recorded history of a trigger run with a failed try and a retry holds only what the Schedule's row admits: the execution timeout and the timer as durations, the pickup time, the try's number, the outcome and an issue number |
 | the release check leaves trigger runs alone | deterministic | a start whose list of open runs holds a trigger run: the release check's choice of runs omits it, and no terminate names it (`D51` rule 4) |
 | an older trigger workflow type | deterministic | the reconcile updates a Schedule whose action names an older type to the bundle's type (`D51` rule 10) |
-| the firing's outcome in v0's form | deterministic | a card firing records `trigger.outcome` with `outcome: 'card'` and the issue, and a `report` firing with `outcome: 'job'`, each read by v0's record parser without a refusal (`D51` rule 6) |
+| the firing's outcome in v0's form | host | #1601's rollback test: the engine of the newest published release before #1601's merge, installed from its tarball, starts over an event record the Schedule-firing engine wrote, holding a card firing's `trigger.outcome` with `outcome: 'card'` and the issue and a `report` firing's with `outcome: 'job'`. It reads the record without refusing it, takes the newest as each trigger's last firing, and fires once for the newest later occurrence under `fire` and none under `skip` (`D51` rule 6) |
 
 **Declared schedules.**
 
