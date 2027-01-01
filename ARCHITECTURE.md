@@ -5812,7 +5812,7 @@ Claiming through the Temporal Service from `rigger run` and `rigger once` (#2043
 210, the CLI and config row by 60 and L0's by 20, and the package total by 290. The owner ruled so on
 2026-12-31, at 2043#8265644111 and 2043#8267944204, and raised L3's row and the package total by 10
 more on 2027-01-01, at 2043#8282171970. `npm run budget:package` measures `src/scheduling/` at 3,519
-lines at the head, `src/cli/` and `src/config/` at 3,247, and `src/substrate/` at 4,256, with
+lines at the head, `src/cli/` and `src/config/` at 3,248, and `src/substrate/` at 4,256, with
 #2238's rises beside these. Each rise is
 the row's excess over its value at the merge base, rounded up to the next ten.
 
