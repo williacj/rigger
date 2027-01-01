@@ -17,20 +17,11 @@ import { TEMPORAL_SDK } from './layer-boundaries.mjs';
 import { TEMPORAL_ACTIVITIES, UNREVIEWED_ACTIVITY, temporalL3Import } from './layer-boundaries.mjs';
 import { rereadImport } from './layer-boundaries.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
+import { environmentReads, nodesOf } from './source-structure.mjs';
 import { PULL, assertRefused, run, world } from './verdict-world.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const VERB = 'src/cli/verdict.mjs';
-
-/** The syntax nodes under `node`, `node` first. */
-function* nodesOf(node) {
-  if (!node || typeof node.type !== 'string') return;
-  yield node;
-  for (const [key, value] of Object.entries(node)) {
-    if (key === 'loc') continue;
-    for (const held of Array.isArray(value) ? value : [value]) if (held && typeof held === 'object') yield* nodesOf(held);
-  }
-}
 
 /**
  * The string `node` always evaluates to, where the source fixes it: a string literal, a template
@@ -562,9 +553,7 @@ const verbProgram = () => parse(readFileSync(join(ROOT, VERB), 'utf8'), { ecmaVe
 // proves R-VERDICT-9
 test('src/cli/verdict.mjs reads no environment variable', () => {
   const nodes = [...nodesOf(verbProgram())];
-  const env = nodes.filter((node) => (node.type === 'Identifier' && node.name === 'env') || (node.type === 'Literal' && node.value === 'env')
-    || (node.type === 'MemberExpression' && node.property.type === 'Identifier' && node.property.name === 'env'));
-  assert.deepEqual(env.map((node) => node.start), []);
+  assert.ok(!environmentReads(readFileSync(join(ROOT, VERB), 'utf8')), 'the verb names an environment');
   // `process` is reached for its working directory and its standard input and output alone.
   const reached = nodes.filter((node) => node.type === 'MemberExpression' && node.object.type === 'Identifier' && node.object.name === 'process').map((node) => node.property.name);
   assert.deepEqual([...new Set(reached)].sort(), ['cwd', 'stdin', 'stdout']);
