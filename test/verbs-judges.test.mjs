@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -17,13 +17,14 @@ import { gitIn, repositoryAt, withOrigin } from './git-repository.mjs';
 import { scratch } from './process-fixtures.mjs';
 import { standInAgent } from './stub-claude.mjs';
 import { chmodSync } from 'node:fs';
-import { agentFiles } from './verb-consumer.mjs';
+import { agentFiles, TEMPORAL } from './verb-consumer.mjs';
 
 /** The stand-in agent every role in this file runs as, on the PATH each verb runs under. */
 const agent = standInAgent();
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const bin = join(root, JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).bin.rigger);
+/** The command, its `once` and `run` bound to v0's inline per-card path (#2043's grant). */
+const bin = join(root, 'test', 'inline-rigger.mjs');
 
 /** The consumer's repository and board: not this repository's, so no line here reads as board 6. */
 const REPO = 'acme/widgets';
@@ -44,13 +45,13 @@ const LINE = `rigger-${CARD}`;
  * with no kind listing any provisioning step, so the template's `change` kind names `reviewer` as
  * its one judge. `origin` holds `LINE` one commit past `main`, at `head`. A fake `gh` holds card
  * `CARD` in the Review column and, beside it, its one open pull request from `LINE` at `head` over
- * `main`. `verb(name)` runs the real bin's verb from the target, with this file's stand-in agent
+ * `main`. `verb(name)` runs the command's verb from the target, with this file's stand-in agent
  * first on PATH and the fake `gh` after it.
  */
 function world(t) {
   const directory = scratch(t);
   const kinds = Object.fromEntries(Object.entries(template.kinds).map(([name, kind]) => [name, { ...kind, provisioning: [] }]));
-  const config = { ...template, repo: REPO, board: { ...template.board, project: PROJECT }, kinds };
+  const config = { ...template, repo: REPO, board: { ...template.board, project: PROJECT }, temporal: TEMPORAL, kinds };
   const target = withOrigin(repositoryAt(join(directory, 'target'), { 'rigger.config.mjs': `export default ${JSON.stringify(config)};\n`, ...agentFiles(config) }), join(directory, 'origin.git'));
   const main = gitIn(target, 'rev-parse', 'HEAD').trim();
   const trunk = gitIn(target, 'symbolic-ref', '--short', 'HEAD').trim();

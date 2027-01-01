@@ -24,6 +24,7 @@ import { SETTLES_WITHIN as BOUNDS } from './settles-within.mjs';
 import { standInAgent } from './stub-claude.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 import { COLUMNS, FIELDS, PROJECT, REPO, card, consumerConfig } from './verb-consumer.mjs';
+import { serviceTemporalNow } from './service-consumer.mjs';
 import { judgeVerbWorld } from './judge-start-verb.mjs';
 import { once as onceVerb } from '../src/cli/once.mjs';
 import { run as runVerb } from '../src/cli/run.mjs';
@@ -36,13 +37,13 @@ const bin = join(root, JSON.parse(readFileSync(join(root, 'package.json'), 'utf8
 
 /**
  * A consumer for the test `t`, in a scratch directory its teardown sweeps: a repository with a
- * local bare `origin`, under the consumer's config at N 3, a fake `gh` holding `items`, and a `git`
+ * local bare `origin`, under the consumer's config at N `concurrency`, a fake `gh` holding `items`, and a `git`
  * that gives no answer to the first two adds of card #10's workspace, so L1 makes it on neither of
  * its two attempts. `verb(name, env)` runs the real bin's verb there, `env` added to its environment.
  */
-function consumer(t, items = [card(10, 'Ready')]) {
+function consumer(t, items = [card(10, 'Ready')], concurrency = 3) {
   const directory = scratch(t);
-  const target = withOrigin(repositoryAt(join(directory, 'consumer'), { 'rigger.config.mjs': `export default ${JSON.stringify(consumerConfig(3))};\n` }), join(directory, 'origin.git'));
+  const target = withOrigin(repositoryAt(join(directory, 'consumer'), { 'rigger.config.mjs': `export default ${JSON.stringify({ ...consumerConfig(concurrency), temporal: serviceTemporalNow(import.meta.url) })};\n` }), join(directory, 'origin.git'));
   const gh = join(directory, 'gh');
   mkdirSync(gh);
   // The repository holds the board's issues, so the newest number and an opened issue's count them.
@@ -159,28 +160,42 @@ function assertRun(events, closer, said) {
   assert.deepEqual([...runs], [closer.run], said);
 }
 
+// One execution holds both observations: the closer's run, and what once prints of it.
 // proves R-FAIL-8
-test('rigger once\'s hold closer\'s run equals the run field of every event that invocation recorded', (t) => {
+test('rigger once, whose claim\'s decide answers a hold after two alike failures, closes admission, prints closerLine\'s text for the hold\'s closer, and its closer\'s run equals the run field of every event that invocation recorded', (t) => {
   const here = consumer(t);
   const ran = here.verb('once');
   const [closer] = here.closers();
   assert.equal(closer?.kind, 'hold', ran.said);
+  assert.equal(here.events().filter((event) => event.event === 'admission.close').length, 1, ran.said);
+  assert.ok(`${ran.out}${ran.err}`.split('\n').includes(`rigger once: ${closerLine(closer)}`), ran.said);
   assertRun(here.events(), closer, ran.said);
 });
 
 // proves R-FAIL-8
-test('where a hold\'s close rejects and its closer is not saved, rigger run exits non-zero naming the failure', (t) => {
-  const here = consumer(t);
-  mkdirSync(join(here.state, 'admission'), { recursive: true });
-  chmodSync(join(here.state, 'admission'), 0o555);
-  t.after(() => chmodSync(join(here.state, 'admission'), 0o755));
+test('where a hold\'s close rejects and its closer is not saved, rigger run exits non-zero naming the failure, and pulls no card waiting behind the held one, as where it is saved', async (t) => {
+  // Card 20 waits behind card 10 at N 1, so the slot card 10's hold frees would pull it, were the
+  // invocation not stopped ("Failure model", "Where a hold's closer could not be saved").
+  for (const saved of [false, true]) await t.test(saved ? 'saved' : 'not saved', (t) => {
+    const here = consumer(t, [card(10, 'Ready'), card(20, 'Ready')], 1);
+    if (!saved) {
+      mkdirSync(join(here.state, 'admission'), { recursive: true });
+      chmodSync(join(here.state, 'admission'), 0o555);
+      t.after(() => chmodSync(join(here.state, 'admission'), 0o755));
+    }
 
-  const ran = here.verb('run');
+    const ran = here.verb('run');
 
-  assert.notEqual(ran.code, 0, ran.said);
-  assert.notEqual(ran.code, null, ran.said);
-  assert.deepEqual(here.closers(), []);
-  assert.ok(ran.err.split('\n').some((line) => /^rigger run: admission cannot write .*\/admission\/\.tmp-[0-9a-f]+: EACCES$/.test(line)), ran.said);
+    assert.deepEqual(here.events().filter(({ event }) => event === 'pull').map((each) => each.card), [10], ran.said);
+    if (saved) {
+      assert.equal(here.closers().length, 1, ran.said);
+      return;
+    }
+    assert.notEqual(ran.code, 0, ran.said);
+    assert.notEqual(ran.code, null, ran.said);
+    assert.deepEqual(here.closers(), []);
+    assert.ok(ran.err.split('\n').some((line) => /^rigger run: admission cannot write .*\/admission\/\.tmp-[0-9a-f]+: EACCES \(log-[0-9a-f-]{36}\)$/.test(line)), ran.said);
+  });
 });
 
 /** Each board item's column by issue number, as the fake `gh`'s board holds them once every write it took is replayed. */
@@ -242,7 +257,7 @@ test('where the hold\'s own notice fails at a step, rigger run names the failed 
 // The counterexample succeeds, omits either report, dispatches a third judge, or uses maker wording.
 // proves R-FAIL-8, R-SCHED-20
 test('rigger run holds a judge pair nonzero with its card role and both reports and makes no third dispatch', async (t) => {
-  const ran = judgeVerbWorld(t);
+  const ran = judgeVerbWorld(t, undefined, serviceTemporalNow(import.meta.url));
   const said = `${ran.out}${ran.err}`;
   await checkBoth({
     body: async () => {
@@ -272,7 +287,7 @@ test('rigger run holds a judge pair nonzero with its card role and both reports 
 // Refusing this event must retain the baseline report, never spend a host retry or close admission.
 // proves R-FAIL-8
 test('rigger run R38 dispatch keeps the established report without retry or hold', (t) => {
-  const ran = judgeVerbWorld(t, 'dispatch');
+  const ran = judgeVerbWorld(t, 'dispatch', serviceTemporalNow(import.meta.url));
   const said = `${ran.out}${ran.err}`;
   assert.equal(ran.code, 1, said);
   assert.match(said, /card #10.*judge.*reviewer.*handed back no outcome/);
@@ -285,7 +300,7 @@ test('rigger run R38 dispatch keeps the established report without retry or hold
 // Refusing this event must retain the baseline report, never spend a host retry or close admission.
 // proves R-FAIL-8
 test('rigger run R38 scratch keeps the established report without retry or hold', (t) => {
-  const ran = judgeVerbWorld(t, 'scratch');
+  const ran = judgeVerbWorld(t, 'scratch', serviceTemporalNow(import.meta.url));
   const said = `${ran.out}${ran.err}`;
   assert.equal(ran.code, 1, said);
   assert.match(said, /card #10.*judge.*reviewer.*was dispatched, and its dispatch failed/);
@@ -298,7 +313,7 @@ test('rigger run R38 scratch keeps the established report without retry or hold'
 // Refusing this event must retain the baseline report, never spend a host retry or close admission.
 // proves R-FAIL-8
 test('rigger run R38 start keeps the established report without retry or hold', (t) => {
-  const ran = judgeVerbWorld(t, 'start');
+  const ran = judgeVerbWorld(t, 'start', serviceTemporalNow(import.meta.url));
   const said = `${ran.out}${ran.err}`;
   assert.equal(ran.code, 1, said);
   assert.match(said, /card #10.*judge.*reviewer.*was dispatched, and its dispatch failed/);
@@ -311,7 +326,7 @@ test('rigger run R38 start keeps the established report without retry or hold', 
 // Refusing this event must retain the baseline report, never spend a host retry or close admission.
 // proves R-FAIL-8
 test('rigger run R38 survivor keeps the established report without retry or hold', (t) => {
-  const ran = judgeVerbWorld(t, 'survivor');
+  const ran = judgeVerbWorld(t, 'survivor', serviceTemporalNow(import.meta.url));
   const said = `${ran.out}${ran.err}`;
   assert.equal(ran.code, 1, said);
   assert.match(said, /card #10.*judge.*reviewer.*did not start: the role/);
@@ -324,7 +339,7 @@ test('rigger run R38 survivor keeps the established report without retry or hold
 // Refusing this event must retain the baseline report, never spend a host retry or close admission.
 // proves R-FAIL-8
 test('rigger run R38 timeout keeps the established report without retry or hold', (t) => {
-  const ran = judgeVerbWorld(t, 'timeout');
+  const ran = judgeVerbWorld(t, 'timeout', serviceTemporalNow(import.meta.url));
   const said = `${ran.out}${ran.err}`;
   assert.equal(ran.code, 1, said);
   assert.match(said, /card #10.*judge.*reviewer.*did not start: the role/);
@@ -345,7 +360,7 @@ test('rigger run R38 timeout keeps the established report without retry or hold'
  */
 function statusConsumer(t, { closers, issues, refuseState = false }) {
   const directory = scratch(t);
-  const target = withOrigin(repositoryAt(join(directory, 'consumer'), { 'rigger.config.mjs': `export default ${JSON.stringify(consumerConfig(3))};\n` }), join(directory, 'origin.git'));
+  const target = withOrigin(repositoryAt(join(directory, 'consumer'), { 'rigger.config.mjs': `export default ${JSON.stringify({ ...consumerConfig(3), temporal: serviceTemporalNow(import.meta.url) })};\n` }), join(directory, 'origin.git'));
   const dir = join(directory, 'gh');
   mkdirSync(dir);
   const fake = installFakeGh(dir, { repo: REPO, project: PROJECT, board: { columns: COLUMNS, fields: FIELDS, items: [] } });
@@ -584,7 +599,7 @@ test('rigger once refuses a config board accessor before closer work, whose body
   const here = statusConsumer(t, { closers: ['hold-a1-issue-7.json'], issues: [statusIssue(7, 'a1')] });
   assert.equal(here.gh('api', `repos/${REPO}/issues/7`, '-X', 'PATCH', '-f', 'state=closed').status, 0);
   writeFileSync(join(here.target, 'rigger.config.mjs'), [
-    `const config = ${JSON.stringify(consumerConfig(3))};`,
+    `const config = ${JSON.stringify({ ...consumerConfig(3), temporal: serviceTemporalNow(import.meta.url) })};`,
     'const board = config.board;',
     "Object.defineProperty(config, 'board', { get() {",
     "  if (new Error().stack.includes('/src/workflow/facts.mjs')) {",
@@ -636,7 +651,7 @@ for (const [what, thrown] of [
     const here = statusConsumer(t, { closers: ['hold-a1-issue-7.json'], issues: [statusIssue(7, 'a1')] });
     assert.equal(here.gh('api', `repos/${REPO}/issues/7`, '-X', 'PATCH', '-f', 'state=closed').status, 0);
     writeFileSync(join(here.target, 'rigger.config.mjs'), [
-      `const config = ${JSON.stringify(consumerConfig(3))};`,
+      `const config = ${JSON.stringify({ ...consumerConfig(3), temporal: serviceTemporalNow(import.meta.url) })};`,
       'const board = config.board;',
       "Object.defineProperty(config, 'board', { get() {",
       "  if (new Error().stack.includes('/src/workflow/facts.mjs')) {",
@@ -690,7 +705,7 @@ for (const [verb, what, thrown] of [
     const here = statusConsumer(t, { closers: ['hold-a1-issue-7.json'], issues: [statusIssue(7, 'a1')] });
     assert.equal(here.gh('api', `repos/${REPO}/issues/7`, '-X', 'PATCH', '-f', 'state=closed').status, 0);
     writeFileSync(join(here.target, 'rigger.config.mjs'), [
-      `const config = ${JSON.stringify(consumerConfig(3))};`,
+      `const config = ${JSON.stringify({ ...consumerConfig(3), temporal: serviceTemporalNow(import.meta.url) })};`,
       'const board = config.board;',
       'let thrown;',
       "Object.defineProperty(config, 'board', { get() {",

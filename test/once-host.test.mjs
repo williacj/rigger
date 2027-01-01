@@ -8,8 +8,10 @@ import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readEvents } from '../src/observation/sink.mjs';
 import { installFakeGh, seedRepository } from './fake-gh.mjs';
+import { ANSWERED, PERMISSIONS, givenTheAnswer, issueOf } from './answered-escalation-world.mjs';
 import { gitIn } from './git-repository.mjs';
 import { consumerRepository } from './once-consumer.mjs';
+import { historyOf, runsOf, serviceTemporal, serviceTemporalNow } from './service-consumer.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 import { EXIT_IF_WARMING, ownedChild, sweep, warmed } from './process-fixtures.mjs';
 import { installStandInAgent, standInAgent } from './stub-claude.mjs';
@@ -21,8 +23,8 @@ const { 60_000: SETTLES_WITHIN } = BOUNDS;
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const bin = join(root, JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).bin.rigger);
 
-/** The consumer's config: the template's, with its repository, its board and N 3 filled in, and kinds listing no provisioning. */
-const config = () => consumerConfig(3);
+/** The consumer's config: the template's, with its repository, its board and N 3 filled in, kinds listing no provisioning, and a Namespace of its own on the run's dev server. */
+const config = () => ({ ...consumerConfig(3), temporal: serviceTemporalNow(import.meta.url) });
 
 /**
  * A stand-in for the agent CLI every role in the template's config dispatches through, placed in
@@ -204,7 +206,7 @@ test('1437 A12: engine exit cleanup ends its judge without a failure event or a 
 // Host reason: wiring.
 // Ordinary decision counterpart: test/once.test.mjs :: once after the bin's pause claims nothing, and after its resume claims as it does where no pause was
 test('the bin passes the owner pause and resume to the next once process', SETTLES_WITHIN, () => {
-  const consumer = consumerRepository();
+  const consumer = consumerRepository(config());
   const dir = temporaryDirectory('rigger-once-owner-');
   const fake = installFakeGh(dir, { repo: REPO, project: PROJECT,
     board: { columns: COLUMNS, fields: FIELDS, items: [card(20, 'Ready'), card(10, 'Ready')] } });
@@ -232,7 +234,7 @@ test('the bin passes the owner pause and resume to the next once process', SETTL
 // Host reason: wiring.
 // Ordinary decision counterpart: test/once.test.mjs :: once hands loop the process's own environment, which reaches the maker, as a variable set only in the bin's environment shows
 test('the real maker receives the environment set only on the once bin', SETTLES_WITHIN, async t => {
-  const consumer = consumerRepository();
+  const consumer = consumerRepository(config());
   const dir = temporaryDirectory('rigger-once-env-');
   installFakeGh(dir, { repo: REPO, project: PROJECT,
     board: { columns: COLUMNS, fields: FIELDS, items: [card(10, 'Ready')] } });
@@ -268,4 +270,111 @@ test('rigger once, taking a card from its maker to two sound verdicts, leaves no
   for (const path of [join(root, 'rigger-10'), ...judges]) assert.deepEqual(readdirSync(path), ['.git'], `${path}\n${said}`);
   assert.equal(gitIn(consumer, 'rev-parse', 'refs/heads/rigger-10').trim(), pull.sha);
   assert.equal((await (await fake.model()).operations.readItems())[0].column, 'Review');
+});
+
+/**
+ * A consumer on this file's Service holding card 10 in Ready, whose `change` kind has `reviewer`
+ * as its one judge, a fake `gh` holding its board, and the stand-in agent opening a pull request
+ * as its maker and ruling it sound as its judge. `once()` runs the bin's `once` there, under `PATH`
+ * as `path` makes it from the world's and the agent's, and under `NODE_OPTIONS` `options` where given.
+ */
+async function serviceWorld({ issue, path = (held) => held, options } = {}) {
+  const settings = config();
+  settings.kinds = { ...settings.kinds, change: { ...settings.kinds.change, judges: ['reviewer'] } };
+  const consumer = consumerRepository(settings);
+  gitIn(join(dirname(consumer), 'origin.git'), 'branch', '-M', 'main');
+  const directory = temporaryDirectory('rigger-once-service-');
+  const fake = installFakeGh(directory, { repo: REPO, project: PROJECT, board: { columns: COLUMNS, fields: FIELDS, items: [card(10, 'Ready')] }, origin: join(dirname(consumer), 'origin.git') });
+  if (issue !== undefined) seedRepository(fake, { issues: [issue], permissions: PERMISSIONS });
+  const agent = standInAgent({ 10: { engineer: { pr: true }, reviewer: { findings: true } } });
+  const env = { ...process.env, PATH: path(agent.first(directory + delimiter + process.env.PATH), agent), CLAUDE_CONFIG_DIR: temporaryDirectory('rigger-once-service-home-'), ...(options && { NODE_OPTIONS: options }) };
+  const column = async () => (await (await fake.model()).operations.readItems()).find(({ number }) => number === 10).column;
+  // The forge reads each pull request as mergeable once it holds it, where its default reads it unknown.
+  const mergeable = () => {
+    const path = join(directory, 'board.json');
+    const state = JSON.parse(readFileSync(path, 'utf8'));
+    state.repository.mergeable = Object.fromEntries(state.repository.pullRequests.map(({ number }) => [number, 'MERGEABLE']));
+    writeFileSync(path, JSON.stringify(state));
+  };
+  return { temporal: settings.temporal, agent, column, mergeable, once: () => spawnSync(process.execPath, [bin, 'once'], { cwd: consumer, env, encoding: 'utf8' }) };
+}
+
+/** The names of the activities `events` schedules, each with the task queue it was scheduled on, in order. */
+const scheduled = (events) => events.filter((each) => each.activityTaskScheduledEventAttributes)
+  .map(({ activityTaskScheduledEventAttributes: { activityType, taskQueue } }) => ({ name: activityType.name, queue: taskQueue.name }));
+
+// Host reason: wiring. One execution holds both observations: the first `once` judges card 10 in
+// its own Namespace, and the second, once the pull request is mergeable, takes the merge claim.
+// Rigger decision: none; the dev server records what `once` started and which task queue ran each activity.
+// proves R-WORK-68
+test('rigger once claims a card by its card-<n> run in the Namespace its config names, whose history holds the card\'s steps, and starts no card-<n> run in another Namespace on the same Service; then takes a merge claim in one process, its history showing the merge completed on rigger-merge and its settle on rigger, and the card is then in Done', SETTLES_WITHIN, async () => {
+  const world = await serviceWorld();
+  const other = await serviceTemporal(import.meta.url);
+  const ran = world.once();
+  assert.equal(ran.status, 0, ran.stdout + ran.stderr);
+  const [run] = await runsOf(world.temporal, 'card-10');
+  assert.ok(run, `no card-10 run in ${world.temporal.namespace}: ${ran.stdout}${ran.stderr}`);
+  const steps = scheduled(await historyOf(world.temporal, 'card-10', run.runId)).map(({ name }) => name);
+  for (const step of ['decide', 'prepareWorkspace', 'dispatchRole', 'settleMaker', 'settleJudge']) assert.ok(steps.includes(step), `the run's history holds no ${step}: ${steps}`);
+  assert.deepEqual(await runsOf(other, 'card-10'), [], `a card-10 run in ${other.namespace}`);
+  world.mergeable();
+  const merged = world.once();
+  assert.equal(merged.status, 0, merged.stdout + merged.stderr);
+  const [, mergeRun] = await runsOf(world.temporal, 'card-10');
+  assert.ok(mergeRun, `no second card-10 run: ${merged.stdout}${merged.stderr}`);
+  const events = await historyOf(world.temporal, 'card-10', mergeRun.runId);
+  const completed = new Set(events.filter((each) => each.activityTaskCompletedEventAttributes).map((each) => String(each.activityTaskCompletedEventAttributes.scheduledEventId)));
+  const done = events.filter((each) => each.activityTaskScheduledEventAttributes && completed.has(String(each.eventId))).map(({ activityTaskScheduledEventAttributes: { activityType, taskQueue } }) => `${activityType.name}@${taskQueue.name}`);
+  assert.ok(done.includes('merge@rigger-merge'), `no merge completed on rigger-merge: ${done}`);
+  assert.ok(done.includes('settleMerge@rigger'), `no merge settle completed on rigger: ${done}`);
+  assert.equal(await world.column(), 'Done', merged.stdout + merged.stderr);
+});
+
+// Host reason: wiring.
+// Rigger decision: none; the stand-in records the instruction its maker was given.
+// proves R-ESCALATE-31
+test('rigger once, claiming a card whose escalation the owner answered, gives its maker the owner\'s answer after the escalation it answers', SETTLES_WITHIN, async () => {
+  const world = await serviceWorld({ issue: issueOf(10, [ANSWERED]) });
+  const ran = world.once();
+  assert.equal(ran.status, 0, ran.stdout + ran.stderr);
+  givenTheAnswer(world.agent, ran.stdout + ran.stderr);
+});
+
+// The break, for PR #2250's round-2 finding D: a maker's settle that failed reached the verb as its
+// message alone, so the log id its failure on the Service names was nowhere in what the verb said.
+// Host reason: wiring; the Service's record of the settle's failure names the log id the verb must print.
+// Rigger decision: none; the history records the settle's failure.
+// proves R-RECORD-9
+test('rigger once, whose maker\'s settle fails at a refused transition record or a failed read of the issue\'s comments, names the failure once with the log id its failure on the Service names', SETTLES_WITHIN, async (t) => {
+  const scratch = temporaryDirectory('rigger-settle-refusal-');
+  // The event sink's append of the move to Review, refused by a preload refusing `node:fs`'s append of it.
+  const refuse = join(scratch, 'refuse.mjs');
+  writeFileSync(refuse, ['// ABOUTME: Refuses the event sink\'s append of card 10\'s move to Review.', "import fs from 'node:fs';", "import { syncBuiltinESMExports } from 'node:module';", 'const append = fs.appendFileSync;',
+    "fs.appendFileSync = (path, bytes, ...rest) => { const row = String(path).endsWith('/.rigger/events.jsonl') ? JSON.parse(String(bytes)) : {}; if (row.layer === 'L2' && row.event === 'transition' && row.cause === 'returned') throw new Error('SETTLE_REFUSAL'); return append(path, bytes, ...rest); };",
+    'syncBuiltinESMExports();', ''].join('\n'));
+  // A `gh` ahead of the fake that fails the read of card 10's comments once the maker has run.
+  const reads = (agent, fake) => {
+    const gh = join(scratch, 'gh');
+    writeFileSync(gh, ['#!/bin/sh', '# ABOUTME: Fails the read of issue 10\'s comments once the stand-in has run, and hands every other request to the fake gh.', `if [ -f ${JSON.stringify(join(agent.dir, 'runs.jsonl'))} ] && printf '%s' "$*" | grep -q 'issue(number: 10) { comments('; then echo 'COMMENTS_REFUSED' >&2; exit 1; fi`, `exec ${JSON.stringify(fake)} "$@"`, ''].join('\n'));
+    chmodSync(gh, 0o755);
+    return gh;
+  };
+  for (const [what, settings, said] of [
+    ['a refused transition record', { options: [process.env.NODE_OPTIONS, `--import=${refuse}`].filter(Boolean).join(' ') }, 'SETTLE_REFUSAL'],
+    ['a failed read of the issue\'s comments', { path: (held, agent) => `${dirname(reads(agent, join(held.split(delimiter)[1], 'gh')))}${delimiter}${held}` }, 'COMMENTS_REFUSED'],
+  ]) {
+    await t.test(what, async () => {
+      const world = await serviceWorld(settings);
+      const ran = world.once();
+      const output = ran.stdout + ran.stderr;
+      const [run] = await runsOf(world.temporal, 'card-10');
+      const failed = (await historyOf(world.temporal, 'card-10', run.runId)).find((each) => each.activityTaskFailedEventAttributes)?.activityTaskFailedEventAttributes.failure.message ?? '';
+      assert.match(failed, /^activity settleMaker failed; the worker's log holds why under log-/, output);
+      const [id] = /log-[0-9a-f-]{36}/.exec(failed);
+      assert.equal(ran.status, 1, output);
+      const lines = output.split('\n').filter((line) => line.includes(said));
+      assert.equal(lines.length, 1, `the verb names the failure once: ${output}`);
+      assert.ok(lines[0].includes(id), `with the log id ${id} its failure on the Service names: ${output}`);
+    });
+  }
 });

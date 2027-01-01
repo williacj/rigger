@@ -11,6 +11,7 @@ import { fixedCommand } from './in-process-fixtures.mjs';
 import { gitIn, repositoryIn } from './git-repository.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 import { admissionOf, closerText, seed } from './admission-world.mjs';
+import { TEMPORAL } from './verb-consumer.mjs';
 
 /** The consumer's repository and board: not this repository's, so no line here reads as board 6. */
 export const REPO = 'acme/widgets';
@@ -38,7 +39,7 @@ export const pulled = (text) => pullLines(text).map((line) => Number(line.match(
 export const refusalOf = (text, number) => text.split('\n').find((line) => new RegExp(`^\\s*refuse\\s+#${number}\\b`).test(line));
 
 /** The consumer's config, as `plan` above writes it. */
-export const CONSUMER = { ...template, repo: REPO, board: { ...template.board, project: PROJECT } };
+export const CONSUMER = { ...template, repo: REPO, board: { ...template.board, project: PROJECT }, temporal: TEMPORAL };
 
 
 /** The head SHA and merge base of the pull request the judge tests below seed, each written by hand. */

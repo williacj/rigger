@@ -22,6 +22,7 @@ import { verdictCheck } from '../scripts/verdict-check.mjs';
 import { manualClock } from './clock-report-world.mjs';
 import { repositoryAt } from './git-repository.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
+import { TEMPORAL } from './verb-consumer.mjs';
 
 const CARD = 42;
 const PULL = 77;
@@ -274,7 +275,7 @@ test('for every form of role name the config admits, the check its judge is give
   writeFileSync(join(directory, template.roles.reviewer.agent), '# The reviewer.\n');
   for (const role of ADMITTED) {
     const shown = JSON.stringify(role);
-    const config = { ...template, repo: 'acme/widgets', board: { ...template.board, project: 3 }, roles: { ...template.roles, [role]: template.roles.reviewer }, kinds: { change: { ...template.kinds.change, judges: [role] } } };
+    const config = { ...template, repo: 'acme/widgets', board: { ...template.board, project: 3 }, temporal: TEMPORAL, roles: { ...template.roles, [role]: template.roles.reviewer }, kinds: { change: { ...template.kinds.change, judges: [role] } } };
     assert.deepEqual(validate(config), [], `${shown}: the config admits the role`);
     const [judge] = judgeAnswer(reviewCard('change', config.kinds), config.kinds, config.epicLabel, { ...config, sink }).judges.map((each) => dispatched(each, id));
     assert.ok(judge.instruction.includes(`\n\`${judge.check}\`\n`), `${shown}: the instruction names the check on a line of its own`);

@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { existsSync, lstatSync, mkdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { once as onceVerb } from '../src/cli/once.mjs';
+import { once as onceVerb } from './inline-verbs.mjs';
 import { readEvents } from '../src/observation/sink.mjs';
 import { dispatch } from '../src/execution/run.mjs';
 import { gitEnvironment } from '../src/substrate/git-environment.mjs';

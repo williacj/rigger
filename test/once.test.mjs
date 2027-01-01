@@ -5,7 +5,7 @@ import { fromHome } from './home-path-cases.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { run as runVerb } from '../src/cli/run.mjs';
+import { run as runVerb } from './inline-verbs.mjs';
 import { pause } from '../src/cli/pause.mjs';
 import { resume } from '../src/cli/resume.mjs';
 import { run as surface } from '../src/cli/verbs.mjs';
@@ -13,7 +13,7 @@ import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, writeFile
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import template from '../templates/rigger.config.mjs';
-import { once as onceVerb } from '../src/cli/once.mjs';
+import { once as onceVerb } from './inline-verbs.mjs';
 import { openSink, readEvents } from '../src/observation/sink.mjs';
 import { addGroup } from '../src/execution/groups.mjs';
 import { dispatch, killRecordedGroups } from '../src/execution/run.mjs';

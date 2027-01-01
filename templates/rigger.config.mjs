@@ -77,4 +77,8 @@ export default {
   },
   escalate: { 'recorded-decision': 'owner', critical: 'owner', ambiguous: 'owner' },
   telemetry: { push: false },
+  // The Temporal Service `rigger run` and `rigger once` claim each card through: the one
+  // "Installing the Temporal Service job" in the README sets up on this Mac. Set `namespace` to
+  // this repository's own Namespace: Rigger refuses this config until you do.
+  temporal: { address: '127.0.0.1:7233', namespace: 'TEMPORAL_NAMESPACE', tls: false },
 };

@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { appendFileSync, chmodSync, existsSync, mkdirSync, promises, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 
-import { run as runVerb } from '../src/cli/run.mjs';
+import { run as runVerb } from './inline-verbs.mjs';
 import { writeGroups } from '../src/execution/groups.mjs';
 import { emptyDirectory, makeScratch, removeCardDirectories } from '../src/execution/workspace.mjs';
 import { readEvents, streamPath } from '../src/observation/sink.mjs';

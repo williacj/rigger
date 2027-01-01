@@ -74,6 +74,6 @@ test('run starts provisioning, the Codex probe and the maker on its supplied hos
     }
     return child;
   };
-  const result = await run({ target, host, send, ask, clock: host.clock, write() {} });
+  const result = await run({ target, host, send, ask, clock: host.clock, write() {}, inline: true });
   assert.deepEqual(started, ['/bin/sh', 'probe', 'codex'], result.text);
 });

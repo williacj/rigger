@@ -6,6 +6,7 @@
 import { onceEventWorld, makerSpan } from './once-event-world.mjs';
 import { assertCommandContext } from './event-context-world.mjs';
 import { card as consumerCard } from './verb-consumer.mjs';
+import { serviceTemporalNow } from './service-consumer.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
@@ -51,7 +52,7 @@ const card = (number) => ({
  */
 function consumer() {
   const kinds = Object.fromEntries(Object.entries(template.kinds).map(([name, kind]) => [name, { ...kind, provisioning: [] }]));
-  const config = { ...template, repo: REPO, board: { ...template.board, project: PROJECT }, kinds };
+  const config = { ...template, repo: REPO, board: { ...template.board, project: PROJECT }, temporal: serviceTemporalNow(import.meta.url), kinds };
   const directory = temporaryDirectory('rigger-verb-kill-');
   const where = withOrigin(repositoryAt(join(directory, 'consumer'), { 'rigger.config.mjs': `export default ${JSON.stringify(config)};\n` }), join(directory, 'origin.git'));
   return { where, stream: join(where, '.rigger', 'events.jsonl') };
@@ -343,7 +344,7 @@ test('given a sink that refuses the L0 kill event of the owner\'s verdict post, 
 // The real once wiring must not substitute its shared pull-time reader during maker settlement.
 // proves R-RECORD-7
 test('fresh once records scratch comments pull-request reads and move under the maker dispatch', { timeout: 60000 }, (t) => {
-  const here = onceEventWorld(t);
+  const here = onceEventWorld(t, { temporal: serviceTemporalNow(import.meta.url) });
   const ran = here.invoke();
   assert.equal(ran.status, 0, ran.stdout + ran.stderr);
   const span = makerSpan(here.events());
@@ -361,7 +362,7 @@ test('fresh once records scratch comments pull-request reads and move under the 
 // Continuing work must keep its maker identity after exit 0, including the extra tip read.
 // proves R-RECORD-7
 test('continuing once records scratch tip comments pull-request reads and move under the maker dispatch', { timeout: 60000 }, (t) => {
-  const here = onceEventWorld(t, { continuing: true });
+  const here = onceEventWorld(t, { continuing: true, temporal: serviceTemporalNow(import.meta.url) });
   const ran = here.invoke();
   assert.equal(ran.status, 0, ran.stdout + ran.stderr);
   const span = makerSpan(here.events());
@@ -380,7 +381,7 @@ test('continuing once records scratch tip comments pull-request reads and move u
 // The lane's facts([item]) is a card read even though the initial board facts are shared.
 // proves R-RECORD-7
 test('once lane rerun records one-card facts under that card without a dispatch', { timeout: 60000 }, (t) => {
-  const here = onceEventWorld(t, { merging: true });
+  const here = onceEventWorld(t, { merging: true, temporal: serviceTemporalNow(import.meta.url) });
   const ran = here.invoke();
   assert.equal(ran.status, 0, ran.stdout + ran.stderr);
   const events = here.events();
@@ -405,7 +406,7 @@ test('once lane rerun records one-card facts under that card without a dispatch'
 // A pull over several cards must not attribute the shared facts read to its first card.
 // proves R-RECORD-7
 test('once pull-time facts over multiple cards retain absent card and dispatch context', { timeout: 60000 }, (t) => {
-  const here = onceEventWorld(t, { merging: true, peers: [consumerCard(20, 'Coding')] });
+  const here = onceEventWorld(t, { merging: true, peers: [consumerCard(20, 'Coding')], temporal: serviceTemporalNow(import.meta.url) });
   const ran = here.invoke();
   assert.equal(ran.status, 0, ran.stdout + ran.stderr);
   const events = here.events();

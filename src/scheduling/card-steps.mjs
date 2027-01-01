@@ -409,7 +409,8 @@ function dispatchingFrom(done) {
     return next === 'escalate' ? { step: 'escalate', decision, placed } : { step: next };
   }
   if (last.step === 'empty') return { step: 'decide' };
-  if (last.step === 'panel') return { step: 'return', answer: { ...placed, ...last.value } };
+  // A panel whose decide answers `judge`, a dead engine's dispatch left, runs again ("Redo on Temporal").
+  if (last.step === 'panel') return last.value?.action === 'judge' ? { step: 'panel', decision: last.value } : { step: 'return', answer: { ...placed, ...last.value } };
   if (last.step === 'notice') return { step: 'return', answer: { ...decision, outcome: last.value.outcome, ...placed } };
   if (last.step === 'escalate') return { step: 'return', answer: last.value };
   if (last.step === 'move') return { step: 'return', answer: { ...decision, outcome: last.value.outcome } };

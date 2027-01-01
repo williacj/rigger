@@ -27,7 +27,8 @@ const otherFailed = () => ({ name: 'another check', ok: false, detail: 'failed b
  */
 export function consumerWith(temporal, files = {}) {
   const directory = temporaryDirectory('rigger-doctor-temporal-');
-  const settings = temporal === undefined ? consumerConfig(1) : { ...consumerConfig(1), temporal };
+  const { temporal: unset, ...keyless } = consumerConfig(1);
+  const settings = temporal === undefined ? keyless : { ...keyless, temporal };
   const consumer = repositoryAt(join(directory, 'consumer'), { 'rigger.config.mjs': `export default ${JSON.stringify(settings)};\n` });
   for (const [name, text] of Object.entries(files)) {
     mkdirSync(join(consumer, name, '..'), { recursive: true });

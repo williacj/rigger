@@ -16,7 +16,10 @@ import { MockActivityEnvironment } from '@temporalio/testing';
 import { DefaultLogger } from '@temporalio/worker';
 
 import { BRANCH_REFUSED, LINE_DELETED, LINE_MOVED } from '../src/execution/workspace.mjs';
-import { ACTIONS, FAILURE_TYPES, LIMITS, bounded } from '../src/scheduling/activities.mjs';
+import { SIGN_STOPPED } from '../src/execution/groups.mjs';
+import { ACTIONS, FAILURE_TYPES, LIMITS, bounded, claimReporter, collect } from '../src/scheduling/activities.mjs';
+import { endedBy } from '../src/scheduling/card-steps.mjs';
+import { claimEnded } from '../src/scheduling/workers.mjs';
 import { failureConverter, holdSaved, MARKS } from '../src/scheduling/failures.mjs';
 import { tookMove } from '../src/scheduling/activities.mjs';
 import { runCommand } from '../src/substrate/process.mjs';
@@ -31,7 +34,7 @@ import { recordEvent } from './fake-repository.mjs';
 import { moduleOver, seed, stateOf } from './admission-world.mjs';
 import { HEARTBEAT } from './activities-world.mjs';
 import { markerComment } from './fake-repository.mjs';
-import { PASSING } from './loop-world.mjs';
+import { PASSING, boardOf, controlledWorld, handleOn } from './loop-world.mjs';
 import { manualClock } from './clock-report-world.mjs';
 import { trackerWorld, turn } from './process-fixtures.mjs';
 import { createHash } from 'node:crypto';
@@ -502,6 +505,8 @@ test('a failure leaves under the type of what the engine acts on: a write the Se
     ['an escalation, its record refused', 'escalate', branched, { refused: 'review.escalate' }, failed],
     ['a failed maker\'s settle, its branch unreadable', 'settleMaker', makerLeaving(1), { before: failing('refs/heads') }, unread, ['changeColumn']],
     ['a failed maker\'s settle, its branch unreadable and its pull request open', 'settleMaker', makerLeaving(1), { before: failing('refs/heads') }, failed, ['changeColumn', push]],
+    // What the maker left is read as the settle runs, as the workers hand L1's read of its tip.
+    ['a maker\'s settle, the event of L1\'s read of its tip refused', 'settleMaker', { maker: async () => { throw unrecorded(); } }, {}, refusedEvent, ['changeColumn']],
   ]) {
     let now = {};
     const here = activitiesWorld({ ...world, before: async (call) => now.before?.(call), refuses: (event) => event === now.refused, awaited: async () => now.standing ?? true });
@@ -1274,13 +1279,14 @@ test('a routed role\'s settle of a trial\'s dispatch that met the limit again co
  * the handle, the refusal's closer, the comments on the issue naming a hold, the engine's follow of
  * the issue, a means to close it as the owner does, and `again(at, later)`: once the closers reset by
  * `at` are gone, the next trial, a later routed run's on the same issue and handle, its dispatch
- * refused with the reset time `later`.
+ * refused with the reset time `later`. Where `engine` is set, the queue and the handle are the
+ * engine's own, `loop()`'s `notices` and `admission`, over a board whose issue #30 reads open.
  */
-async function routedShared({ resetsAt, first, trials = 0, linked = false, reopened = false, refused }) {
+async function routedShared({ resetsAt, first, trials = 0, linked = false, reopened = false, refused, engine = false }) {
   let time;
   let limit = { provider: 'claude', ...(resetsAt && { resetsAt }) };
-  const state = stateOf();
-  const admission = moduleOver(state, { now: () => time });
+  const loop = engine ? controlledWorld({ cards: [], clock: { ...manualClock(NOW), now: () => time }, board: { ...handleOn(boardOf([])), readIssueState: async () => ({ state: 'open' }) } }).loop : undefined;
+  const admission = loop?.admission ?? moduleOver(stateOf(), { now: () => time });
   const ids = [];
   for (let at = 0; at <= trials; at += 1) {
     time = NOW - (first - at) * 3_600_000;
@@ -1300,7 +1306,7 @@ async function routedShared({ resetsAt, first, trials = 0, linked = false, reope
   // A routed run of the card over `issues`, its role's dispatch settled, on the engine's one handle.
   const routing = async (issues) => {
     const world = activitiesWorld({
-      escalate: { ambiguous: 'pm' }, ...makerLeaving(0), notices: sharedQueue(() => admission), admission, before, repository: { issues },
+      escalate: { ambiguous: 'pm' }, ...makerLeaving(0), notices: loop?.notices ?? sharedQueue(() => admission), admission, before, repository: { issues },
       dispatching: onL1({ routed: async () => exited(1, { provider: 'claude', usageLimit: limit }) }),
     });
     const { env } = context();
@@ -1369,9 +1375,10 @@ test('rows 1a, 6, 6b, 6f, 6g, 8, 9 and 9c: a routed role\'s settle of a trial\'s
     await scene.follow();
     assert.match(scene.told(id)[0]?.body ?? '', trialSaid('2026-12-25T22:00:00.000Z'));
   });
-  for (const failing of [false, true]) await t.test(`row 6g: after the owner closed and reopened the issue, a refusal with a reset time says cards are admitted again at it${failing ? ', its comment refused and made at the engine\'s follow' : ''}`, async () => {
+  // The last case runs over the engine's own queue and handle, whose follow the refusal's notice makes first (`R-SCHED-175`).
+  for (const [failing, engine] of [[false, false], [true, false], [false, true]]) await t.test(`row 6g: after the owner closed and reopened the issue, a refusal with a reset time says cards are admitted again at it${failing ? ', its comment refused and made at the engine\'s follow' : ''}${engine ? ', over the engine\'s queue and handle' : ''}`, async () => {
     const refused = failing ? {} : undefined;
-    const scene = await routedShared({ resetsAt: '2026-12-25T22:00:00.000Z', first: 3, trials: 1, linked: true, reopened: true, refused });
+    const scene = await routedShared({ resetsAt: '2026-12-25T22:00:00.000Z', first: 3, trials: 1, linked: true, reopened: true, refused, engine });
     const { id } = scene.refusal();
     if (failing) {
       assert.equal(scene.told(id).length, 0, 'the premise: the comment was refused');
@@ -1408,4 +1415,149 @@ test('rows 1a, 6, 6b, 6f, 6g, 8, 9 and 9c: a routed role\'s settle of a trial\'s
     await scene.follow();
     assert.equal(scene.refusal(), undefined, 'row 9c: the close after the comment lifts the hold');
   });
+});
+
+// The break: a start that took up a dead engine's claim settles that engine's judge dispatch in a
+// process that never held the claim, so the settle fails and the judge hands back no outcome.
+// proves R-WORK-20
+test('settleJudge, in a process that never held the claim, as at a start that took up a dead engine\'s claim, answers left and settles nothing', async () => {
+  const here = activitiesWorld({ ...PAIRED });
+  const { env } = context();
+  const run = ranIn(env, here);
+  assert.deepEqual(await run('settleJudge', { judge: 'reviewer' }), { value: { outcome: 'left' } });
+});
+
+/** A run's failure as the client hands it: the SDK's own words, with what the run failed with as its cause. */
+const runFailed = (cause) => Object.assign(new Error('Workflow execution failed'), { name: 'WorkflowFailedError', cause });
+
+/** The log id a wrapper's failure names. */
+const logIdOf = (failure) => /log-[0-9a-f-]{36}/.exec(failure.message)?.[0];
+
+/** A log that keeps each entry written to it. */
+const keptLog = () => { const entries = []; return { entries, error: (entry) => entries.push(entry) }; };
+
+// The break, for PR #2250's attacker's findings 2 and 3: the report kept the last original in place
+// of the first, so the verb named one under a log id the run's failure did not name and the first was
+// logged nowhere; and a terminated run's late activity replaced the next run's report.
+// proves R-RECORD-9
+test('a claim\'s report keeps the first original its run\'s activities threw, the wrapper logging each later one, gives the verb the one the run\'s failure names, and takes nothing from another run', async () => {
+  const reports = new Map();
+  const report = claimReporter(reports);
+  const { env, logged } = context({ workflowExecution: { workflowId: 'card-7', runId: 'r-2' } });
+  const [first, second] = [new Error('FIRST'), new Error('SECOND')];
+  const { thrown: decided } = await left(env, bounded('decide', async () => { throw first; }, undefined, report), { card: 7 });
+  const { thrown: noticed } = await left(env, bounded('holdNotice', async () => { throw second; }, undefined, report), { card: 7 });
+  assert.equal(reports.get(7).failure, first, 'the report keeps the first original');
+  assert.equal(reports.get(7).logId, logIdOf(decided), 'under the log id its failure names');
+  const entries = logged.map(({ message }) => message).join('\n');
+  assert.ok(entries.includes(logIdOf(noticed)) && entries.includes('SECOND'), 'the wrapper logs the later original under its failure\'s log id');
+  assert.ok(!entries.includes('FIRST'), 'and not the first, which the verb names');
+  // The run may fail with either throw: the verb is given the original the run's failure names, or
+  // else the run's failure in its own words, and the workers' log then holds the first.
+  for (const [failed, given] of [[decided, first], [noticed, undefined]]) {
+    const log = keptLog();
+    const thrown = (() => { try { claimEnded(7, { failure: runFailed(failed) }, reports.get(7), log); } catch (failure) { return failure; } })();
+    if (given !== undefined) assert.equal(thrown, given, 'the original the run\'s failure names');
+    else assert.equal(thrown.message, noticed.message, 'Rigger\'s words of the failure the run ended with');
+    assert.equal(thrown.logId ?? logIdOf(thrown), logIdOf(failed), 'under the log id the run\'s failure names');
+    assert.deepEqual(log.entries.filter((entry) => entry.includes('FIRST')).length, given === undefined ? 1 : 0, 'the first original, not given the verb, is in the workers\' log');
+  }
+  // A terminated run's late activity adds nothing to the report of the card's later run, whether that
+  // run's start made the report or its first activity did.
+  for (const seeded of [true, false]) {
+    const later = new Map(seeded ? [[7, { run: 'r-2' }]] : []);
+    const into = claimReporter(later);
+    if (!seeded) await context({ workflowExecution: { workflowId: 'card-7', runId: 'r-2' } }).env.run(async () => into.reached(7, { action: 'move' }));
+    // The late activity throws through the wrapper, which logs the original the report did not take, once.
+    const late = context({ workflowExecution: { workflowId: 'card-7', runId: 'r-1' } });
+    const { thrown } = await left(late.env, bounded('decide', async () => { into.reached(7, { action: 'hold' }); throw new Error('LATE'); }, undefined, into), { card: 7 });
+    assert.deepEqual(later.get(7), seeded ? { run: 'r-2' } : { run: 'r-2', reached: { action: 'move' } }, `${seeded ? 'a report its start made' : 'a report its first activity made'} keeps nothing of the terminated run`);
+    assert.equal(late.logged.filter(({ message }) => message.includes(logIdOf(thrown)) && message.includes('LATE')).length, 1, 'the late original is logged once, under its failure\'s log id');
+  }
+  // The break, for PR #2250's round-2 finding C: a late activity of a run whose report its claim has
+  // already taken, before any later run of the card starts, adds nothing to a report no verb will read.
+  const collected = new Map([[7, { run: 'r-1' }]]);
+  const into = claimReporter(collected);
+  const late = context({ workflowExecution: { workflowId: 'card-7', runId: 'r-1' } });
+  const [entered, finish] = [Promise.withResolvers(), Promise.withResolvers()];
+  const pending = left(late.env, bounded('decide', async () => { entered.resolve(); await finish.promise; throw new Error('LATE'); }, undefined, into), { card: 7 });
+  await entered.promise;
+  const log = keptLog();
+  assert.throws(() => claimEnded(7, { failure: Object.assign(new Error('card-7 was terminated'), { ended: 'terminated' }) }, collect(collected, 7), log), /terminated/);
+  finish.resolve();
+  const { thrown } = await pending;
+  assert.equal(collected.get(7).failure, undefined, 'the taken report\'s slot holds nothing of the late activity');
+  assert.equal([...log.entries, ...late.logged.map(({ message }) => message)].filter((entry) => entry.includes(logIdOf(thrown)) && entry.includes('LATE')).length, 1, 'the late original is logged once, under its failure\'s log id');
+  // The card's next run takes the slot, at its start or its first activity, and the run taken still adds nothing.
+  await context({ workflowExecution: { workflowId: 'card-7', runId: 'r-3' } }).env.run(async () => into.reached(7, { action: 'move' }));
+  await late.env.run(async () => into.reached(7, { action: 'hold' }));
+  assert.deepEqual(collected.get(7).reached, { action: 'move' }, 'the next run\'s report holds its own activity alone');
+});
+
+// The break, for PR #2250's attacker's finding 6: a failure the card workflow made, with no activity's
+// original behind it, reached the verb as the SDK's "Workflow execution failed".
+// proves R-RECORD-9
+test('a run that failed with a failure the card workflow made is given to the verb in Rigger\'s words, a refused record\'s under its code', () => {
+  for (const [what, made, code] of [
+    ['an unrecorded hold', ApplicationFailure.create({ type: FAILURE_TYPES.unrecorded, message: 'a judge of r-2 was held, and the closer of its hold was saved, but the event sink refused its admission.close record', nonRetryable: true }), 'EVENT_REFUSED'],
+    ['a dispatch the Service ended', endedBy('dispatchRole', 'START_TO_CLOSE', 'r-2'), undefined],
+    // As `unheldFailure` in `src/scheduling/card-steps.mjs` words a usage limit's hold whose closer was not saved.
+    ['a usage limit\'s hold not saved', ApplicationFailure.create({ type: FAILURE_TYPES.failed, message: 'card #7\'s engineer was stopped at a usage limit, and the closer of its hold was not saved, so admission may be open; the worker\'s log holds why', nonRetryable: true }), undefined],
+  ]) {
+    const failure = runFailed(made);
+    const thrown = (() => { try { claimEnded(7, { failure }, undefined, keptLog()); } catch (each) { return each; } })();
+    assert.equal(thrown.message, made.message, `${what}: Rigger's words`);
+    assert.equal(thrown.code, code, `${what}: its code`);
+    assert.equal(thrown.cause, failure, `${what}: the run's failure beside them`);
+  }
+});
+
+// The break, for PR #2250's attacker's finding 4: a judge's hold whose notice the forge refused kept
+// the notice's failure off the judge's closer, as v0's `closing` carries it, and the verb lost it.
+// proves R-SCHED-175, R-SCHED-176
+test('a judge\'s hold whose notice the forge refuses is given to the verb with that notice\'s failure on its closer, and the notice\'s original in the workers\' log', async () => {
+  const reports = new Map();
+  const refusing = async ({ args }) => { if (args.includes('POST') && args[1].endsWith('/issues')) throw new Error('HTTP 403'); };
+  const here = activitiesWorld({ ...PAIRED, ...CLOSES.recorded, reports, notices: QUEUE, before: refusing, dispatching: { ...onL1({ missing: { reviewer: 2 } }), reports } });
+  const { env } = context();
+  const run = ranIn(env, here);
+  assert.equal((await run('decide')).value?.action, 'judge', 'the premise: the panel answered');
+  for (let each = 0; each < 2; each += 1) {
+    await run('prepareWorkspace', { judge: 'reviewer' });
+    await run('dispatchRole', { judge: 'reviewer', interval: 1_000 });
+  }
+  // The panel's decision after the judge's second try holds it, as `paneled` asks L2.
+  await run('decide');
+  const [{ failure: held }] = reports.get(CARD).reached.judges;
+  assert.equal(held?.decision, 'hold', 'the premise: L2 held the judge');
+  const noticed = await env.run(here.acts.holdNotice, { card: CARD }).then(() => assert.fail('the notice was made'), (failure) => failure);
+  const log = keptLog();
+  const thrown = (() => { try { claimEnded(CARD, { failure: runFailed(noticed) }, reports.get(CARD), log); } catch (failure) { return failure; } })();
+  assert.match(thrown.errors?.[0]?.closer?.notice?.cause ?? '', /HTTP 403/, 'the judge\'s closer carries the notice\'s failure');
+  assert.ok(log.entries.some((entry) => entry.includes(logIdOf(noticed))), 'the notice\'s original is in the workers\' log under its failure\'s log id');
+});
+
+// The break, for PR #2250's attacker's finding 5: a dispatch's signs reached the engine only in the
+// maker's and the judges' outcomes, where v0 observes those of every dispatch (`R-STATE-37`).
+// proves R-STATE-37
+test('the signs L1 settles a dispatch with, or stops it with, are in its claim\'s report, and reach the verb with the claim\'s result or its failure', async () => {
+  const SIGN = { kind: 'unended', group: 41, reason: 'a process of the dispatch outlived it' };
+  for (const [what, routed] of [
+    ['a dispatch that settled', async () => exited(0, { signs: [SIGN] })],
+    ['a dispatch a sign stopped', async () => { throw Object.assign(new Error('a sign stopped the dispatch'), { code: SIGN_STOPPED, signs: [SIGN] }); }],
+  ]) {
+    const reports = new Map();
+    const here = activitiesWorld({ ...PAIRED, reports, dispatching: { ...onL1({ routed }), reports } });
+    const { env } = context();
+    const run = ranIn(env, here);
+    assert.equal((await run('decide')).value?.action, 'judge', `${what}: the premise: the panel answered`);
+    await run('prepareWorkspace', { judge: 'reviewer' });
+    await run('dispatchRole', { judge: 'reviewer', interval: 1_000 });
+    assert.deepEqual(reports.get(CARD).signs, [SIGN], `${what}: the report holds its signs`);
+    // A judge a sign stopped hands back no outcome, so its claim fails even where its run returned.
+    for (const ended of [{ result: { action: 'judge', code: null } }, { failure: runFailed(new Error('the run failed')) }]) {
+      const given = (() => { try { return claimEnded(CARD, ended, reports.get(CARD), keptLog()); } catch (failure) { return failure; } })();
+      assert.deepEqual(given.signs, [SIGN], `${what}: the verb is given them with the claim's ${Object.keys(ended)[0]}`);
+    }
+  }
 });

@@ -9,15 +9,19 @@ import { basename, dirname, join, resolve } from 'node:path';
 
 import { OWNER, validate, worktreeTopic } from '../config/validate.mjs';
 import { killRecordedGroups } from '../execution/run.mjs';
-import { closedCardsHandle, emptyingHandle, escalationDirectoryHandle, judgeDirectoryHandle, removeCardDirectories, scratchRemovalHandle, workspaceHandle } from '../execution/workspace.mjs';
+import { closedCardsHandle, emptyingHandle, escalationDirectoryHandle, judgeDirectoryHandle, removeCardDirectories, scratchRemovalHandle, topicFor, workspaceHandle } from '../execution/workspace.mjs';
+import { liveHeartbeat } from '../config/live.mjs';
+import { configNames } from '../scheduling/activities.mjs';
 import { loop } from '../scheduling/loop.mjs';
+import { serviceEngine } from '../scheduling/workers.mjs';
 import { readEvents, streamPath } from '../observation/sink.mjs';
 import { failedPushLine } from '../observation/push.mjs';
 import { readSide, repositoryReads } from '../substrate/forge/read.mjs';
-import { NOT_STARTED } from '../substrate/process.mjs';
+import { throughL0 } from '../substrate/forge/runners.mjs';
+import { EVENT_REFUSED, NOT_STARTED } from '../substrate/process.mjs';
 import { readCredentials } from '../substrate/temporal.mjs';
 import { factsCall } from '../workflow/facts.mjs';
-import { failed, nextAction } from '../workflow/next-action.mjs';
+import { failed, kindOf, nextAction } from '../workflow/next-action.mjs';
 import { REVIEW_WITHHELD, columnChanges } from '../workflow/transitions.mjs';
 import { CONFIG } from './init.mjs';
 import { PACKAGE, closerLine, outsideText, consumerConfig, gitAnswer, real, sameTree, settled, unreadableAdmission, within } from './doctor.mjs';
@@ -207,7 +211,7 @@ export const claimVerb = async (verb, limit, options) => {
  * choose the wording shared by `once` and `run`.
  */
 async function claiming(verb, limit, opened, {
-  target = process.cwd(), packageRoot = PACKAGE, ask, send, host, readTimeout, clock, stop, write = standardOutput, push,
+  target = process.cwd(), packageRoot = PACKAGE, ask, send, host, readTimeout, clock, stop, write = standardOutput, push, inline = false,
 } = {}, handed) {
   const { named, refusal } = await settled(verb, opened, { target, packageRoot, ask });
   if (refusal) return refusal;
@@ -217,12 +221,13 @@ async function claiming(verb, limit, opened, {
   const invalid = validate(config);
   if (invalid.length > 0) return { text: `rigger ${verb}: \`${CONFIG}\`: ${invalid.join('; ')}`, code: 1 };
   opened.admitted(config);
+  // The verb claims each card through the Temporal Service the `temporal` key names, in its
+  // Namespace, which has no default, so a config without the key claims nothing.
+  if (config.temporal === undefined) return { text: `rigger ${verb}: \`${CONFIG}\` names no Temporal Service to claim each card through: \`temporal.namespace\` is required, and no Namespace has a default`, code: 1 };
   // A start reads the `temporal` key's API key and TLS files before anything is claimed, and
   // refuses naming each it cannot read (`R-CONFIG-20`, `R-CONFIG-23`, `R-CONFIG-24`).
-  if (config.temporal !== undefined) {
-    const { refusals: unread } = readCredentials(config.temporal, { root: named });
-    if (unread.length > 0) return { text: `rigger ${verb}: ${unread.join('; ')}`, code: 1 };
-  }
+  const { refusals: unread, credentials } = readCredentials(config.temporal, { root: named });
+  if (unread.length > 0) return { text: `rigger ${verb}: ${unread.join('; ')}`, code: 1 };
 
   const root = worktreeRoot(config, named);
   // The guard reads the resolved root before anything is claimed, as it read the target: a
@@ -324,23 +329,34 @@ async function claiming(verb, limit, opened, {
   // kept, and what the record refused of either, as lines `freshRefusals` hands the next text written
   // (`R-WORK-78`, `R-WORK-80`).
   const directoryLines = [];
-  const scratchRemoval = scratchRemovalHandle({ host, state, repository: named, sink, record, readTimeout });
-  const removeScratch = async (ended) => {
-    const { left, unrecorded } = await scratchRemoval(ended);
-    directoryLines.push(
-      ...left.map(({ card, role, path, row, reason }) => `rigger ${verb}: card #${card}'s role \`${role}\` left ${outsideText(path)} in its scratch directory, and Rigger keeps it as ${row}: ${outsideText(reason)}`),
-      ...unrecorded.map(({ event, card, role, reason }) => `rigger ${verb}: the sink refused ${event} as card #${card}'s role \`${role}\` ended, so it went unrecorded: ${outsideText(reason)}`),
-    );
+  // L1's removal of a dispatch's scratch directory and its emptying of a finished directory, each
+  // recording through `through`, the verb's sink or the one the workers hand their handles, and
+  // answering what L1 left and what went unrecorded, as the activities read it.
+  const scratchRemover = (through) => {
+    const scratchRemoval = scratchRemovalHandle({ host, state, repository: named, sink: through, record, readTimeout });
+    return async (ended) => {
+      const { left, unrecorded } = await scratchRemoval(ended);
+      directoryLines.push(
+        ...left.map(({ card, role, path, row, reason }) => `rigger ${verb}: card #${card}'s role \`${role}\` left ${outsideText(path)} in its scratch directory, and Rigger keeps it as ${row}: ${outsideText(reason)}`),
+        ...unrecorded.map(({ event, card, role, reason }) => `rigger ${verb}: the sink refused ${event} as card #${card}'s role \`${role}\` ended, so it went unrecorded: ${outsideText(reason)}`),
+      );
+      return { left, unrecorded };
+    };
   };
-  const emptying = emptyingHandle({ host, state, root, topic: worktreeTopic(config), repository: named, sink, record, readTimeout });
-  const emptyDirectory = async (finished) => {
-    const { left, unrecorded } = await emptying(finished);
-    const whose = `card #${finished.card}'s ${finished.role === undefined ? 'workspace' : `judge \`${finished.role}\`'s directory`}`;
-    directoryLines.push(
-      ...left.map(({ path, reason }) => `rigger ${verb}: ${whose}, ${outsideText(path)}, is finished with and was kept: ${outsideText(reason)}`),
-      ...unrecorded.map(({ event, reason }) => `rigger ${verb}: the sink refused ${event} as ${whose} was emptied, so it went unrecorded: ${outsideText(reason)}`),
-    );
+  const emptier = (through) => {
+    const emptying = emptyingHandle({ host, state, root, topic: worktreeTopic(config), repository: named, sink: through, record, readTimeout });
+    return async (finished) => {
+      const { left, unrecorded } = await emptying(finished);
+      const whose = `card #${finished.card}'s ${finished.role === undefined ? 'workspace' : `judge \`${finished.role}\`'s directory`}`;
+      directoryLines.push(
+        ...left.map(({ path, reason }) => `rigger ${verb}: ${whose}, ${outsideText(path)}, is finished with and was kept: ${outsideText(reason)}`),
+        ...unrecorded.map(({ event, reason }) => `rigger ${verb}: the sink refused ${event} as ${whose} was emptied, so it went unrecorded: ${outsideText(reason)}`),
+      );
+      return { left, unrecorded };
+    };
   };
+  const removeScratch = scratchRemover(sink);
+  const emptyDirectory = emptier(sink);
   // At each drain, what L1 kept of each closed card's directories, printed at every look (`R-WORK-85`).
   const closed = closedCardsHandle({ host, state, root, topic: worktreeTopic(config), repository: named, sink, record, readTimeout });
   const closedCards = {
@@ -440,7 +456,8 @@ async function claiming(verb, limit, opened, {
             : `rigger ${verb}: claimed #${card} from board ${project}; ${what}, in its workspace, ${path}`,
       ...judgeLines,
     ]),
-    ...worked.filter(({ failure }) => failure !== undefined).map(({ failure }) => `rigger ${verb}: ${failure.message}`),
+    // A settle's failure a claim's run reported names the log id its failure on the Service names (`R-RECORD-9`).
+    ...worked.filter(({ failure }) => failure !== undefined).map(({ failure }) => `rigger ${verb}: ${failure.message}${failure.logId === undefined ? '' : ` (${failure.logId})`}`),
   ];
   /**
    * Presents L3's failure: an unreadable admission's entries, which L3 carries as `unreadable`, in
@@ -451,7 +468,8 @@ async function claiming(verb, limit, opened, {
     if (held.notice !== undefined) return noticeLine(verb, held.notice.id, held.notice);
     if (Array.isArray(held.unreadable)) return `rigger ${verb}: ${unreadableAdmission(held.unreadable)}`;
     const attempts = held.attemptFailures;
-    if (!Array.isArray(attempts) || attempts.at(-1)?.maker === undefined) return `rigger ${verb}: ${held.message}`;
+    // A failure a claim's run reported names the log id the Service's failure names (`R-RECORD-9`).
+    if (!Array.isArray(attempts) || attempts.at(-1)?.maker === undefined) return `rigger ${verb}: ${held.message}${held.logId === undefined ? '' : ` (${held.logId})`}`;
     const heading = `rigger ${verb}: claimed #${held.card} from board ${project}; its maker did not start: ${attempts.at(-1).reason}, and the card was ${held.decision === 'hold' ? 'held' : 'stopped'} after ${attempts.length} attempts:`;
     return [heading, ...attempts.map((each, at) => `attempt ${at + 1}: ${JSON.stringify(each)}`)].join('\n');
   };
@@ -594,15 +612,77 @@ async function claiming(verb, limit, opened, {
     handed.code = Math.max(handed.code ?? 0, code);
     if (text !== '') write(text);
   };
+  // The engine claims each card through the Temporal Service the `temporal` key names, in its
+  // Namespace (`R-WORK-68`), and hosts the `rigger` and `rigger-merge` workers. `inline`, which only a
+  // test passes, binds v0's inline per-card path instead, until #2056 removes it (the architect's
+  // ruling on #1602, point 3).
+  let l3;
+  let engine;
+  // A no-clock `run` keeps one memory of the actions its claims began, which `loop()` and the
+  // activities share (the architect's ruling on #2083).
+  const memory = !inline && verb === 'run' && Object.keys(config.clock?.triggers ?? {}).length === 0 ? { actions: new Set(), deferred: new Set(), barred: new Set() } : undefined;
+  /**
+   * What the workers' activities are handed over `engine`, the verb's L3, and `shared`, the no-clock
+   * memory where the run keeps one: L3's admission handle and
+   * queue of notices (`R-FAIL-8`), L2's answers and column changes through `send`, the L2 the verb
+   * built with `answers` for the maker's escalation answers (`R-ESCALATE-31`), `removeScratch`
+   * (`R-WORK-78`), and L1's handles built over the sink the workers hand them (`R-RECORD-9`).
+   */
+  const activitiesGiven = (engine, shared) => {
+    const through = send ?? throughL0;
+    const topic = worktreeTopic(config);
+    const readsThrough = (via) => (card, dispatch) => repositoryReads(forge, { send: via, emitter: sink.emitter({ layer: 'L0', card, dispatch }) });
+    // What the maker left beyond what the run kept: the tip L1 reads of its line once it exited 0, what
+    // it left unsaved there, and whether no clock trigger is declared, as v0's loop hands L2 each at the maker's settle.
+    const maker = async (card, { outcome, dispatch, workspace: path, branch, start }) => {
+      const noClock = shared !== undefined;
+      if (outcome?.status !== 'fulfilled' || outcome.value?.exit !== 0) return { noClock };
+      // What a maker that started from the beginning left, which L2 names where it delivered nothing (`R-LOOP-52`).
+      const left = start === undefined ? undefined : await workspaceLeft({ card, dispatch, path, branch, start });
+      try {
+        const tip = await workspaceTip({ card, dispatch, path, branch: topicFor(topic, card), repository: named });
+        if (typeof tip !== 'string' || tip === '') throw new Error(`L1 found no tip for card #${card}'s line of work`);
+        return { tip, noClock, left };
+      } catch (failure) {
+        if (failure.code === EVENT_REFUSED) throw failure;
+        return { tipFailure: failure, noClock, left };
+      }
+    };
+    return {
+      board, columns: config.board.columns, send: through, sink, readRecord, memory: shared, l2, state, environment: process.env, host, readTimeout,
+      facts: factsCall({ config, reads: readsThrough(through)(), cardReads: readsThrough(through), decide, answers: { record: () => readRecord(), sink, refuse: (refusal) => refusals.push(refusal) }, readsBlockers: true }),
+      changes: (via) => columnChanges({ config, sink, send: via, cardReads: readsThrough(via), answers: () => readRecord() }),
+      maker, notices: engine.notices, admission: engine.admission,
+      readHeartbeat: liveHeartbeat({ target: named, started: config, emitter: sink.emitter({ layer: 'L0' }) }).read,
+      makerOf: (item) => config.kinds[kindOf(item, config.kinds, config.epicLabel).kind].maker,
+      names: configNames({ ...config, provisioning: config.provisioning ?? {} }),
+      directories: async (recording) => ({
+        workspace: await workspaceHandle({ host, root, topic, repository: named, sink: recording, keeping }),
+        judgeDirectory: judgeDirectoryHandle({ host, root, topic, repository: named, sink: recording, record }),
+        escalationDirectory: escalationDirectoryHandle({ host, root, topic, repository: named, sink: recording }),
+        removeDirectories: (card) => removeCardDirectories({ host, root, topic, card, repository: named, sink: recording, record }),
+        removeScratch: scratchRemover(recording),
+        emptyDirectory: emptier(recording),
+      }),
+    };
+  };
+  if (!inline) {
+    try {
+      engine = await serviceEngine({ temporal: config.temporal, credentials, given: () => activitiesGiven(l3, memory) });
+    } catch (failure) {
+      return { text: `rigger ${verb}: the Temporal Service at ${config.temporal.address} did not take the engine, so no card was claimed: ${outsideText(failure.message)}`, code: 1 };
+    }
+  }
   // What the board held, as the one pull of a `once` read it.
   let seen;
   // The verb hands L3 the process's own environment, which L3 hands every dispatch it makes
   // (the architect's ruling 2, P7, on #467), and no maker: L3 dispatches it through L1.
   const [settledRun] = await Promise.allSettled([(async () => {
     const drained = push === undefined ? undefined : (handOver) => push({ sink, run: opened.run, config, repository: named, directory: state, handOver });
-    const l3 = loop({ host, config, board, decide, facts, l2, sink, kill, workspace, workspaceTip, workspaceLeft, judgeDirectory, escalationDirectory, removeDirectories, removeScratch, emptyDirectory, closedCards, state, readRecord, environment: process.env, run: opened.run, clock, drained, counting });
+    l3 = loop({ host, config, board, decide, facts, l2, sink, kill, workspace, workspaceTip, workspaceLeft, judgeDirectory, escalationDirectory, removeDirectories, removeScratch, emptyDirectory, closedCards, state, readRecord, environment: process.env, run: opened.run, clock, drained, counting, claims: engine?.claims, memory });
     return verb === 'run' ? l3.run({ handOver, stop }) : l3.pull(limit, { seen: (held) => { seen = held; } });
   })()]);
+  await engine?.close();
   if (handed.code === undefined) return rendered(settledRun, { onBoard: boardLine(seen) });
   // A kept-up run that ended answers only what it had not yet handed over (the architect's ruling 1175#6560236393, (b)).
   const refused = freshRefusals();

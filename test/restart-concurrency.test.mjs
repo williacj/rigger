@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -15,13 +15,15 @@ import template from '../templates/rigger.config.mjs';
 import { readGroups } from '../src/execution/groups.mjs';
 import { readEvents } from '../src/observation/sink.mjs';
 import { installFakeGh } from './fake-gh.mjs';
+import { columnsOf } from './claim-world.mjs';
 import { gitIn, repositoryAt, withOrigin } from './git-repository.mjs';
 import { installFromTarball } from './installed-rigger.mjs';
-import { ended, fixture, holding, processState, read, until } from './process-fixtures.mjs';
+import { ended, fixture, holding, processState, read, TAIL, until } from './process-fixtures.mjs';
 import { SETTLES_WITHIN as BOUNDS } from './settles-within.mjs';
 import { standInAgent } from './stub-claude.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 import { agentFiles } from './verb-consumer.mjs';
+import { historyOf, onClient, runsOf, serviceTemporalNow } from './service-consumer.mjs';
 
 // A bound on each test alone, so that a run which never reaches the state a test waits for fails
 // here rather than holding the suite.
@@ -51,14 +53,14 @@ const CARDS = [10, 20, 30, 40];
 /** The template's kinds with no provisioning step, so each card's one dispatch before its judges is its maker. */
 const KINDS = Object.fromEntries(Object.entries(template.kinds).map(([name, kind]) => [name, { ...kind, provisioning: [] }]));
 
-/** The consumer's config, declaring `concurrency` where it is given and no `concurrency` at all where it is not. */
-function settings(concurrency) {
-  const { concurrency: declared, ...rest } = { ...template, repo: REPO, board: { ...template.board, project: PROJECT }, kinds: KINDS };
+/** The consumer's config, claiming through `temporal`, and declaring `concurrency` where it is given and no `concurrency` at all where it is not. */
+function settings(concurrency, temporal) {
+  const { concurrency: declared, ...rest } = { ...template, repo: REPO, board: { ...template.board, project: PROJECT }, temporal, kinds: KINDS };
   return concurrency === undefined ? rest : { ...rest, concurrency };
 }
 
-/** Writes the consumer's config in `repository`, declaring `concurrency` as `settings` does. */
-const configure = (repository, concurrency) => writeFileSync(join(repository, 'rigger.config.mjs'), `export default ${JSON.stringify(settings(concurrency))};\n`);
+/** Writes the consumer's config in `repository`, declaring `concurrency` and `temporal` as `settings` does. */
+const configure = (repository, concurrency, temporal) => writeFileSync(join(repository, 'rigger.config.mjs'), `export default ${JSON.stringify(settings(concurrency, temporal))};\n`);
 
 /**
  * Whether `pid` is alive: in the process table and not a zombie, as `ps` reads its state. A zombie's
@@ -109,8 +111,8 @@ async function assertWorldCleared(recorded, under, { stateOf = processState, dir
 
 /**
  * A consumer's world for the test `t`: a repository holding the consumer's config under
- * `concurrency`, its main line on `main`, with a local bare `origin`; a fake `gh` holding the four
- * cards over that `origin`; a stand-in agent acting as `plan` says; and a `gh` in `first/` that,
+ * `concurrency`, claiming through `temporal`, a Namespace of its own unless given, its main line on
+ * `main`, with a local bare `origin`; a fake `gh` holding `cards`, the four unless given, over that `origin`; a stand-in agent acting as `plan` says; and a `gh` in `first/` that,
  * on its first call alone, records the state `ps` reads for each pid listed in `watched`, then
  * answers as the fake.
  *
@@ -120,7 +122,7 @@ async function assertWorldCleared(recorded, under, { stateOf = processState, dir
  * theirs, asserts that no recorded pid is alive, and that no process works under either directory,
  * as `ps` and `lsof` read them.
  */
-function worldIn(t, concurrency, plan) {
+function worldIn(t, concurrency, plan, { cards = CARDS, temporal = serviceTemporalNow(import.meta.url) } = {}) {
   const started = [];
   t.after(() => Promise.all(started.map(ended)));
   const directory = holding(t);
@@ -130,14 +132,14 @@ function worldIn(t, concurrency, plan) {
     const under = [directory, realpathSync(agent.dir)];
     await assertWorldCleared(recorded, under);
   });
-  const repository = repositoryAt(join(directory, 'consumer'), { 'rigger.config.mjs': `export default ${JSON.stringify(settings(concurrency))};\n`, ...agentFiles(settings(concurrency)) });
+  const repository = repositoryAt(join(directory, 'consumer'), { 'rigger.config.mjs': `export default ${JSON.stringify(settings(concurrency, temporal))};\n`, ...agentFiles(settings(concurrency, temporal)) });
   gitIn(repository, 'branch', '-M', 'main');
   const origin = join(directory, 'origin.git');
   withOrigin(repository, origin);
   mkdirSync(join(directory, 'fake'));
   const fake = installFakeGh(join(directory, 'fake'), {
     repo: REPO, project: PROJECT, origin,
-    board: { columns: Object.values(template.board.columns), fields: [{ name: template.board.priority.field, options: template.board.priority.options }], items: CARDS.map(card) },
+    board: { columns: Object.values(template.board.columns), fields: [{ name: template.board.priority.field, options: template.board.priority.options }], items: cards.map(card) },
   });
   mkdirSync(join(directory, 'first'));
   writeFileSync(join(directory, 'watched'), '');
@@ -149,7 +151,7 @@ function worldIn(t, concurrency, plan) {
     'fi',
     `exec '${fake.gh}' "$@"`,
   ].join('\n'));
-  return { directory, repository, fake, agent, started, recorded, state: join(repository, '.rigger') };
+  return { directory, repository, fake, agent, started, recorded, temporal, state: join(repository, '.rigger') };
 }
 
 /**
@@ -245,8 +247,9 @@ async function killedAtTwo(t, world) {
 }
 
 // proves R-SCHED-2, R-STATE-10, R-STATE-12
-test('given four pullable cards and N 2, the installed run killed outright while two makers that never exit each left a grandchild outside its group pulled two cards, and a restart under N 1 ends all four processes before its first board read, records each kill, and pulls one card', SETTLES_WITHIN, async (t) => {
-  const world = worldIn(t, 2, ORPHANING);
+test('given four pullable cards and N 2, the installed run killed outright while two makers that never exit each left a grandchild outside its group pulled two cards, and a restart under N 1 ends all four processes before its first board read, records each kill, and works one card', SETTLES_WITHIN, async (t) => {
+  // The killed makers' dispatches end at a heartbeat timeout the test waits out, so it is brisk.
+  const world = worldIn(t, 2, ORPHANING, { temporal: briskService() });
 
   const makers = await killedAtTwo(t, world);
 
@@ -272,7 +275,7 @@ test('given four pullable cards and N 2, the installed run killed outright while
   // Item 9: the restart under N 1, against the same repository and board.
   const watched = makers.flatMap((maker) => [['stand-in', maker.standIn], ['grandchild', maker.grandchild]]);
   writeFileSync(join(world.directory, 'watched'), watched.map(([name, pid]) => `${name} ${pid}\n`).join(''));
-  configure(world.repository, 1);
+  configure(world.repository, 1, world.temporal);
   for (const number of CARDS) world.agent.plan(number, 'engineer', { hold: true });
   const before = makersAfter(world).length;
   const restarted = startRun(world, { first: true });
@@ -307,9 +310,12 @@ test('given four pullable cards and N 2, the installed run killed outright while
     }
   }
 
-  // Item 12: the restarted run's record, complete once it was killed, holds one pull.
+  // Item 12: the restarted run's record, complete once it was killed, works one card. It takes up
+  // one of the two open claims rather than pulling ("Open claims beyond what a start may run").
   const restartPulls = pullsIn(runRecord(world, 1));
-  assert.deepEqual(restartPulls.map((pull) => pull.inFlight), [1], JSON.stringify(restartRecord));
+  assert.deepEqual(restartPulls.map((pull) => pull.inFlight), [], JSON.stringify(restartRecord));
+  const worked = new Set(restartRecord.filter((event) => event.layer === 'L3' && event.event === 'dispatch' && event.role === 'engineer').map((event) => event.card));
+  assert.equal(worked.size, 1, JSON.stringify(restartRecord));
 });
 
 // proves R-SCHED-2
@@ -393,3 +399,169 @@ test('the teardown still reports a process left working under the world after it
   );
   assert.ok(reads >= 2, 'the working-directory check ran after the recorded stand-in had exited');
 });
+
+/** The Service the two restart cases claim through: a Namespace of its own, and a heartbeat each second, so a taken-up dispatch whose worker died is redone within ten seconds. */
+const briskService = () => ({ ...serviceTemporalNow(import.meta.url), heartbeat: { timeout: 10_000, interval: 1_000 } });
+
+/**
+ * The installed run under N 2 over cards 10 and 20 alone, killed outright once both makers hold, so
+ * both claims stay open on the Service; then each maker opens its pull request and its judge rules
+ * it sound, as the stand-in acts from then on.
+ */
+async function bothOpen(t) {
+  const world = worldIn(t, 2, { 10: { engineer: { hold: true } }, 20: { engineer: { hold: true } } }, { cards: [10, 20], temporal: briskService() });
+  const engine = startRun(world);
+  await killedOnce(t, engine, () => {
+    const now = makersAfter(world);
+    for (const run of now) world.recorded.set(run.pid, `card #${run.card}'s stand-in`);
+    return now.length >= 2 && now.every((run) => held(world, run));
+  }, 'both stand-ins held');
+  for (const number of [10, 20]) {
+    world.agent.plan(number, 'engineer', { pr: true });
+    world.agent.plan(number, 'reviewer', { findings: true });
+  }
+  return world;
+}
+
+/** The runs of `card-<number>` on `world`'s Service, oldest first, each with the reason it was terminated with, where it was. */
+async function runsOfCard(world, number) {
+  const runs = await runsOf(world.temporal, `card-${number}`);
+  return Promise.all(runs.map(async (run) => {
+    const events = await historyOf(world.temporal, `card-${number}`, run.runId);
+    return { ...run, terminated: events.find((each) => each.workflowExecutionTerminatedEventAttributes)?.workflowExecutionTerminatedEventAttributes.reason };
+  }));
+}
+
+// proves R-SCHED-2
+test('given two claims open when the installed run was killed, a restart under N 1 takes one up, terminates the other naming release <version>: beyond-concurrency, overlaps no two dispatches, and works both cards, leaving neither in an in-progress column', SETTLES_WITHIN, async (t) => {
+  const world = await bothOpen(t);
+  configure(world.repository, 1, world.temporal);
+  const restarted = startRun(world);
+  world.recorded.set(restarted.pid, 'the restarted engine');
+  const [code] = await once(restarted, 'exit');
+  assert.equal(code, 0, restarted.said);
+
+  const { version } = JSON.parse(read(root, 'package.json'));
+  const runs = [...await runsOfCard(world, 10), ...await runsOfCard(world, 20)];
+  assert.deepEqual(runs.filter((run) => run.terminated !== undefined).map((run) => run.terminated), [`release ${version}: beyond-concurrency`], JSON.stringify(runs));
+
+  const record = runRecord(world, 1);
+  assert.ok(mostOverlapping(record) <= 1, JSON.stringify(record));
+  const worked = new Set(record.filter((event) => event.layer === 'L3' && event.event === 'dispatch' && event.role === 'engineer').map((event) => event.card));
+  assert.deepEqual([...worked].sort(), [10, 20], JSON.stringify(record));
+  const columns = await columnsOf({ model: world.fake.model });
+  for (const number of [10, 20]) assert.equal(columns[number], template.board.columns.review, `card #${number}: ${restarted.said}`);
+});
+
+// Host reason: wiring.
+// Rigger decision: none; the record shows which cards once dispatched for.
+test('given two claims open when the installed run was killed, rigger once started afterwards starts dispatches for one card alone before it exits', SETTLES_WITHIN, async (t) => {
+  const world = await bothOpen(t);
+  const path = [join(world.directory, 'fake'), world.agent.dir, installed.path].join(delimiter);
+  const started = spawn(installed.rigger, ['once'], { cwd: world.repository, env: { ...process.env, PATH: path }, stdio: ['ignore', 'ignore', 'pipe'] });
+  world.started.push(started);
+  world.recorded.set(started.pid, 'once');
+  started.said = '';
+  started.stderr.on('data', (chunk) => { started.said += chunk; });
+  await once(started, 'exit');
+  const dispatched = new Set(runRecord(world, 1).filter((event) => event.layer === 'L1' && event.event === 'dispatch.start').map((event) => event.card));
+  assert.equal(dispatched.size, 1, `once dispatched for ${[...dispatched]}: ${started.said}`);
+});
+
+/**
+ * A `gh` in `gate/` of `world`'s directory, answering as the fake does, but for the `nth` call whose
+ * arguments match the shell pattern `on`: that call writes its pid to `gated` and never answers, as
+ * a forge call the claim's step is in when Rigger stops. Answers whether that call has begun.
+ */
+function gate(world, on, nth) {
+  mkdirSync(join(world.directory, 'gate'));
+  fixture(join(world.directory, 'gate'), 'gh', [
+    `case "$*" in ${on})`,
+    '  count=$(($(/bin/cat "$here/count" 2>/dev/null || echo 0) + 1))',
+    '  echo "$count" > "$here/count"',
+    `  if [ "$count" -eq ${nth} ]; then echo $$ > "$here/gated"; exec ${TAIL.replace('$here/hold', '$here/../hold')}; fi`,
+    ';;',
+    'esac',
+    `exec '${world.fake.gh}' "$@"`,
+  ].join('\n'));
+  return () => existsSync(join(world.directory, 'gate', 'gated'));
+}
+
+/** Starts the installed `rigger run` in `world` as `startRun` does, with the gating `gh` of `gate` first on its path. */
+function startGated(world) {
+  const path = [join(world.directory, 'gate'), join(world.directory, 'fake'), world.agent.dir, installed.path].join(delimiter);
+  const engine = spawn(installed.rigger, ['run'], { cwd: world.repository, env: { ...process.env, PATH: path }, stdio: ['ignore', 'ignore', 'pipe'] });
+  world.started.push(engine);
+  world.recorded.set(engine.pid, 'the engine');
+  engine.said = '';
+  engine.stderr.on('data', (chunk) => { engine.said += chunk; });
+  return engine;
+}
+
+/** Whether a worker has polled `world`'s `rigger` task queue for workflow tasks since `since`, a time in milliseconds. */
+const polledSince = (world, since) => onClient(world.temporal, async (client) => {
+  const { pollers } = await client.workflowService.describeTaskQueue({ namespace: world.temporal.namespace, taskQueue: { name: 'rigger' }, taskQueueType: 1 });
+  return pollers.some(({ lastAccessTime }) => Number(lastAccessTime.seconds) * 1000 + lastAccessTime.nanos / 1e6 >= since);
+});
+
+/**
+ * The table under "A restart that interrupts a claim's step": for each step, where card 10's claim
+ * is stopped, the plan the stand-in acts on, the gating `gh`'s pattern and which matching call it
+ * holds, and the fake's seed. A dispatch is held by its maker; each other step by its forge call.
+ * The engine's own pull reads the board first, so `decide`'s read of it is the second.
+ */
+/**
+ * Runs `rigger run` in `world` until it exits, its maker having opened a pull request its judge
+ * ruled sound, then has the forge read every pull request as mergeable, so the next run merges.
+ */
+async function judged(world) {
+  const first = startRun(world);
+  const [code] = await once(first, 'exit');
+  assert.equal(code, 0, first.said);
+  const path = join(world.directory, 'fake', 'board.json');
+  const state = JSON.parse(readFileSync(path, 'utf8'));
+  state.repository.mergeable = Object.fromEntries((state.repository.pullRequests ?? []).map(({ number }) => [number, 'MERGEABLE']));
+  writeFileSync(path, JSON.stringify(state));
+}
+
+const STEPS = {
+  'a dispatch': { plan: { engineer: { hold: true } } },
+  decide: { plan: {}, on: '*"projectV2(number: 3) { items(first: 100)"*', nth: 2 },
+  'a board write': { plan: {}, on: '*updateProjectV2ItemFieldValue*', nth: 1 },
+  'the merge': { plan: { engineer: { pr: true }, reviewer: { findings: true } }, on: '*/merge*', nth: 1, mergeable: true },
+};
+
+for (const [step, { plan, on, nth, mergeable }] of Object.entries(STEPS)) {
+  for (const signal of ['SIGTERM', 'SIGKILL']) {
+    // Host reason: a real signal to the installed bin, and the Service's own record of each run.
+    // Rigger decision: none; #2044 proves what the board is owed after the start.
+    test(`given rigger run stopped by ${signal} while card 10's claim is in ${step}, its card-10 run open, the restart starts no second card-10 run while that run is open`, SETTLES_WITHIN, async (t) => {
+      const world = worldIn(t, 1, { 10: plan }, { cards: [10], temporal: serviceTemporalNow(import.meta.url) });
+      if (mergeable) await judged(world);
+      const gated = on === undefined ? () => world.agent.held(10) : gate(world, on, nth);
+      const engine = on === undefined ? startRun(world) : startGated(world);
+      const exited = once(engine, 'exit');
+      await until(() => gated() || engine.exitCode !== null, t);
+      assert.ok(gated(), `the run exited before card 10's claim reached ${step}: ${engine.said}`);
+      // The newest run is the claim's: the merge's seed ran an earlier claim of card 10 to its end.
+      const open = (await runsOf(world.temporal, 'card-10')).at(-1);
+      assert.equal(open?.status.name, 'RUNNING', `card-10's run is not open before the stop: ${engine.said}`);
+      engine.kill(signal);
+      await exited;
+
+      const earlier = new Set(readEvents(world.state).map((event) => event.run));
+      const since = Date.now();
+      const restarted = startRun(world);
+      // The restart's workers poll once its first pull has decided on card 10: they start only at a
+      // claim's start or its result, and a new claim's start follows its recorded pull.
+      let polled = false;
+      while (!polled && restarted.exitCode === null) polled = await polledSince(world, since);
+      const runs = await runsOf(world.temporal, 'card-10');
+      const at = runs.findIndex((run) => run.runId === open.runId);
+      const closed = runs[at].closeTime?.getTime() ?? Infinity;
+      for (const later of runs.slice(at + 1)) assert.ok(later.startTime.getTime() >= closed, `a second card-10 run started while the first was open: ${JSON.stringify(runs)}\n${restarted.said}`);
+      const pulled = readEvents(world.state).filter((event) => !earlier.has(event.run) && event.layer === 'L3' && event.event === 'pull' && event.card === 10);
+      for (const pull of pulled) assert.ok(Date.parse(pull.ts) >= closed, `the restart pulled card 10 while its run was open: ${JSON.stringify(pull)}`);
+    });
+  }
+}

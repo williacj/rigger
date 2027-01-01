@@ -1190,7 +1190,8 @@ export async function signVerbWorld(t, options = {}) {
   const { gitEnvironment } = await import('../src/substrate/git-environment.mjs');
   const { run } = await import('../src/cli/run.mjs');
   const { realHost } = await import('../src/substrate/host.mjs');
-  writeFileSync(join(world.consumer, 'rigger.config.mjs'), `export default ${JSON.stringify(world.config)};\n`);
+  const { TEMPORAL } = await import('./verb-consumer.mjs');
+  writeFileSync(join(world.consumer, 'rigger.config.mjs'), `export default ${JSON.stringify({ ...world.config, temporal: TEMPORAL })};\n`);
   mkdirSync(join(world.consumer, '.claude', 'agents'), { recursive: true });
   for (const role of Object.values(world.config.roles)) writeFileSync(join(world.consumer, role.agent), '# Role\nDo the work.\n');
   gitIn(world.consumer, 'add', 'rigger.config.mjs', '.claude');
@@ -1212,7 +1213,7 @@ export async function signVerbWorld(t, options = {}) {
   const startVerb = () => {
     for (const key of originals.keys()) Object.defineProperty(realHost, key, { configurable: true, value: key === 'spawn'
       ? (command, args, given) => command === 'git' ? native(command, args, given) : world.host.spawn(command, args, given) : world.host[key] });
-    running = run({ target: world.consumer, host: world.routed, clock: world.clock, stop: controller.signal,
+    running = run({ target: world.consumer, host: world.routed, clock: world.clock, stop: controller.signal, inline: true,
       ask: (command, args) => { assert.equal(command, 'git'); return rawSpawnSync(command, args, { encoding: 'utf8', env: gitEnvironment() }); },
       send: (command, args) => { assert.equal(command, 'gh'); return store.answer(args); }, write: (line) => text.push(line),
     }).finally(() => { ended = true; for (const [key, descriptor] of originals) Object.defineProperty(realHost, key, descriptor); });

@@ -18,6 +18,7 @@ import { fileURLToPath } from 'node:url';
 import { installFakeGh } from './fake-gh.mjs';
 import { repositoryAt, withOrigin } from './git-repository.mjs';
 import { COLUMNS, FIELDS, PROJECT, REPO, consumerConfig, agentFiles } from './verb-consumer.mjs';
+import { serviceTemporalNow } from './service-consumer.mjs';
 
 // Host reason: wiring.
 // Rigger decision: none; L3 forwards the host unconditionally, and maker success establishes the premise.
@@ -47,7 +48,7 @@ test('L3 hands the supplied host to a completed maker dispatch for its start-ide
 // proves R-SCHED-28
 test('L17: the run bin stays up past the drain and polls while a trigger is declared, and exits 143 at SIGTERM with its hand-overs whole', BOUNDS[60_000], async () => {
   const directory = temporaryDirectory('rigger-clock-run-host-');
-  const config = { ...consumerConfig(1), clock: { poll: 100, triggers: { hourly: {
+  const config = { ...consumerConfig(1), temporal: serviceTemporalNow(import.meta.url), clock: { poll: 100, triggers: { hourly: {
     interval: 3_600_000, anchor: new Date(Date.now() + 3_600_000).toISOString(), catchUp: 'skip', job: 'report',
   } } } };
   const consumer = withOrigin(repositoryAt(join(directory, 'consumer'), {
@@ -107,7 +108,7 @@ import { onClock } from './clock-report-verb-world.mjs';
 function pushedRun({ side, work = true, refuseEnd = false }) {
   const directory = temporaryDirectory('rigger-drain-verb-host-');
   const clock = manualClock();
-  const settings = { ...consumerConfig(1), telemetry: { push: true }, clock: { poll: 1000, triggers: { hourly: {
+  const settings = { ...consumerConfig(1), temporal: serviceTemporalNow(import.meta.url), telemetry: { push: true }, clock: { poll: 1000, triggers: { hourly: {
     interval: 3_600_000, anchor: new Date(START).toISOString(), catchUp: 'skip', job: 'report',
   } } } };
   const consumer = repositoryAt(join(directory, 'consumer'), { 'rigger.config.mjs': `export default ${JSON.stringify(settings)};\n`, ...agentFiles(settings) });
@@ -182,7 +183,7 @@ test('D13: the run verb exits nonzero naming an unrecorded drain-push event at t
 // proves R-STATE-17, R-STATE-9
 test('D17: SIGTERM ends the run bin and its push held by a bare origin hook, with no further push.end and whole stream lines', BOUNDS[60_000], async (t) => {
   const directory = temporaryDirectory('rigger-drain-signal-host-');
-  const settings = { ...consumerConfig(1), telemetry: { push: true }, clock: { poll: 100, triggers: { hourly: {
+  const settings = { ...consumerConfig(1), temporal: serviceTemporalNow(import.meta.url), telemetry: { push: true }, clock: { poll: 100, triggers: { hourly: {
     interval: 3_600_000, anchor: new Date(Date.now() + 3_600_000).toISOString(), catchUp: 'skip', job: 'report',
   } } } };
   const origin = join(directory, 'origin.git');

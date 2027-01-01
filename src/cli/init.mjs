@@ -255,6 +255,7 @@ async function ruledInForce(target, templates, { ask, emitter, timeout }) {
   const refusals = validate(config);
   if (config?.repo === PLACEHOLDER.repo) config.repo = 'owner/repository';
   if (config?.board?.project === PLACEHOLDER.project) config.board.project = 1;
+  if (config?.temporal?.namespace === PLACEHOLDER.namespace) config.temporal.namespace = 'repository';
   if (validate(config).length > 0) return { code: 1, lines: listing(`${named} is refused:`, refusals) };
   const { config: own } = await consumerConfig(templates, { ask, emitter, timeout });
   const lacks = Object.keys(own.roles).filter((role) => !Object.hasOwn(config.roles, role)).map((role) => `\`${role}\``);

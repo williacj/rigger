@@ -21,7 +21,7 @@ import { admissions, heldAs, refusedAgain, trialAt } from './admission.mjs';
 import { judgeIdentity } from '../workflow/judges.mjs';
 import { FAILURE_TYPES, MARKS } from './failures.mjs';
 import { CODES, coded, recoded } from '../workflow/next-action.mjs';
-import { closeFailures, limitReason } from '../workflow/status-issue.mjs';
+import { causeOf, closeFailures, limitReason } from '../workflow/status-issue.mjs';
 import { REVIEW_WITHHELD, limitCleared, unrecordedNamed, usageLimitAnswer } from '../workflow/transitions.mjs';
 import { eligible, labelsUnread, scratchEnded } from './loop.mjs';
 import { mergeWaits } from './merge-wait.mjs';
@@ -183,13 +183,14 @@ const cancels = (thrown) => thrown instanceof CancelledFailure || (typeof thrown
  * The log entry is one string, because the SDK's logger cuts long text in what it is handed beside it,
  * and it gives the message apart, because `inspect` shows an error by its stack, which need not hold it.
  */
-function leaving(name, original, columns = {}) {
+function leaving(name, original, columns = {}, take = () => false) {
   let failure;
   if (cancellationSignal().aborted && reading(() => cancels(original), false)) {
     failure = new CancelledFailure(`activity ${name} was cancelled`);
   } else {
     const type = reading(() => typeOf(original), FAILURE_TYPES.failed);
-    const id = logged(`activity ${name}`, original);
+    const id = `log-${randomUUID()}`;
+    if (!reading(() => take(original, id), false)) logged(`activity ${name}`, original, id);
     const took = reading(() => Object.keys(columns).find((key) => typeof original.column === 'string' && columns[key] === original.column), undefined);
     const held = reading(() => original.holdSaved === true, false);
     failure = ApplicationFailure.create({ message: `activity ${name} failed; the worker's log holds why under ${id}${took === undefined ? '' : `${TOOK}${took}`}`, type, nonRetryable: true, details: held ? [MARKS.holdSaved] : undefined });
@@ -221,13 +222,12 @@ const ended = () => cancellationSignal().aborted && ['TIMED_OUT', 'NOT_FOUND'].i
 
 /**
  * Writes `original`, what `what` failed with, to the worker's log on the host as one string, giving
- * its message apart, and answers the log id it is written under.
+ * its message apart, under the log id `id`, and answers that id: the activity's log, or `to`.
  */
-function logged(what, original) {
-  const id = `log-${randomUUID()}`;
+export function logged(what, original, id = `log-${randomUUID()}`, to = log) {
   const message = reading(() => `${original.message ?? ''}`, '');
   const inspected = reading(() => inspect(original, { maxStringLength: Infinity }), `a thrown ${typeof original}`);
-  reading(() => log.error(`${what} failed (${id}): ${message}\n${inspected}`));
+  reading(() => to.error(`${what} failed (${id}): ${message}\n${inspected}`));
   return id;
 }
 
@@ -262,14 +262,62 @@ const noting = (sink, refusals) => ({ ...sink, emitter: (context) => {
 
 /**
  * The wrapper at every activity's boundary: `act`, as activity `name`, whose every throw leaves as
- * `leaving` says, naming by its key in `columns` the column a move the board took went to.
+ * `leaving` says, naming by its key in `columns` the column a move the board took went to. The
+ * claim's report of the card its input names takes the original, as `take` does.
  */
-export const bounded = (name, act, columns) => async (input) => {
+export const bounded = (name, act, columns, report) => async (input) => {
   try {
     return await act(input);
   } catch (original) {
-    throw leaving(name, original, columns);
+    throw leaving(name, original, columns, (failure, id) => report?.take(input, failure, id));
   }
+};
+
+/**
+ * What the claims of one engine process report to its verb ("What a claim reports to its verb"),
+ * kept in `reports` by card for the run whose activity adds to it, so a later run of the card
+ * begins a report of its own: `reached`, the card's account as v0's per-card path gives it, which
+ * `reached` adds fields to and `judged` adds a judge to, in place of its earlier try; `signs`, those
+ * of each dispatch's outcome; and `failure`, the original of the first throw the wrapper took from an
+ * activity of the card, under its `logId`, each later one left to the wrapper to log. A judge's
+ * activity that threw hands back no outcome, as v0's `judges` names it. An activity of another run
+ * than the one the report is of, such as a terminated run's late one, adds nothing.
+ */
+/** What the verb says of `original`: its words, and its cause's where they do not already hold them, as v0's failures carry both. */
+const said = (original) => (original?.cause instanceof Error && !causeOf(original).includes(original.cause.message) ? `${causeOf(original)}: ${original.cause.message}` : causeOf(original));
+
+/** Takes card `card`'s report from `reports` for its verb, leaving its slot to the next run, so a run taken adds nothing after (`R-RECORD-9`). */
+export const collect = (reports, card) => {
+  const report = reports.get(card);
+  reports.set(card, { collected: [...(report?.collected ?? []), report?.run] });
+  return report;
+};
+
+export const claimReporter = (reports) => {
+  const run = () => activityInfo().workflowExecution.runId;
+  const of = (card) => (reports.get(card)?.run === run() ? reports.get(card) : undefined);
+  // A slot no run holds takes the first report of a run whose report was not taken already.
+  const told = (card, fields) => {
+    const { run: holder, collected = [] } = reports.get(card) ?? {};
+    if (of(card) || (holder === undefined && !collected.includes(run()))) reports.set(card, { ...(of(card) ?? { run: run(), ...(collected.length > 0 && { collected }) }), ...fields });
+  };
+  const reached = (card, fields) => told(card, { reached: { ...of(card)?.reached, ...fields } });
+  const judged = (card, role, outcome, failure) => {
+    const judges = [...(of(card)?.reached?.judges ?? []).filter((each) => each.role !== role), { role, ...(outcome === undefined ? {} : { outcome }), ...(failure === undefined ? {} : { failure }) }];
+    const place = (each) => (of(card)?.named ?? []).indexOf(each.role);
+    reached(card, { judges: judges.sort((one, other) => place(one) - place(other)) });
+  };
+  return {
+    of, told, reached, judged,
+    signed: (card, ran) => told(card, { signs: [...(of(card)?.signs ?? []), ...(ran?.value?.signs ?? ran?.reason?.signs ?? [])] }),
+    take: ({ card, judge } = {}, original, id) => {
+      if (card !== undefined && of(card)?.failure === undefined) told(card, { failure: original, logId: id });
+      // A judge whose dispatch L1 ran with a record refused has L1's outcome, as v0's path gives it.
+      if (card !== undefined && judge !== undefined) judged(card, judge, original?.outcome, original?.outcome === undefined ? new Error(`card #${card}'s judge \`${judge}\` handed back no outcome: ${said(original)}`, { cause: original }) : undefined);
+      // The report took it only where its run's report now holds it; the wrapper logs any other.
+      return card !== undefined && of(card)?.logId === id;
+    },
+  };
 };
 
 /**
@@ -318,6 +366,16 @@ const named = ({ outcome, reason, context }) => ({ outcome, ...(outcome === 'mer
 const keptWhy = (kept, owed) => (kept.action === 'judge' ? recoded(owed, kept) : coded(owed.code, kept, `every judge L2 owes was started in this invocation already, so none is dispatched again: ${owed.why}`));
 
 /** What `answers`, L2's newest answer for each card, holds for `card` from the run asking now, or a throw where it holds none. */
+/**
+ * v0's account of a card whose maker `attempt` ran, with L2's settle of it `settled`, as
+ * `Promise.allSettled` records it: its workspace, its maker's outcome, and, for a continuing
+ * attempt, the pull request and head it continued.
+ */
+const makerReached = (attempt, settled) => ({
+  workspace: attempt.workspace?.path, outcome: attempt.maker, settled,
+  ...(attempt.continuing && attempt.continued !== undefined ? { action: 'continue', pull: attempt.continued.pull, head: attempt.continued.head } : {}),
+});
+
 function keptIn(answers, card) {
   const held = answers.get(card);
   if (held?.run !== activityInfo().workflowExecution.runId) throw new Error(`card #${card} has no answer of L2's from this run, so there is nothing to carry out`);
@@ -451,11 +509,15 @@ async function concluding(held, role, judge, outcome) {
  *   which `decide` passes a judge panel through `eligible`, or none for any other run.
  *
  * `maker(card, left)` is handed what this run kept of the card's maker, `left`: its `outcome`,
- * `dispatch` id and `workspace` path, which what it answers overrides.
+ * `dispatch` id and `workspace` path, and for a maker that started from the beginning its line's
+ * `branch` and `start`, which what it answers, or the promise it answers settles to, overrides; it
+ * is read inside the settle, so what it throws leaves as the settle's failure.
  */
-export function activities({ board, columns, facts, changes, send, awaited, beaten, maker, notices, admission, sink, readHeartbeat, readRecord = () => [], makerOf = () => undefined, names = { roles: [], steps: [] }, answers = new Map(), memory, now = Date.now, pause = (delay) => new Promise((resolve) => { whenElapsed(delay, resolve, { hold: true }); }), timers = {} }) {
+export function activities({ board, columns, facts, changes, send, awaited, beaten, maker, notices, admission, sink, readHeartbeat, readRecord = () => [], makerOf = () => undefined, names = { roles: [], steps: [] }, answers = new Map(), reports, memory, now = Date.now, pause = (delay) => new Promise((resolve) => { whenElapsed(delay, resolve, { hold: true }); }), timers = {} }) {
   if (typeof send !== 'function') throw new Error(`L3 was handed no spawn for its activities' forge calls, so it could not stop a write: send is ${typeof send}`);
   if (typeof readHeartbeat !== 'function') throw new Error(`L3 was handed no read of the live heartbeat settings, so it could not decide a dispatch: readHeartbeat is ${typeof readHeartbeat}`);
+  // A process with no claims to report to, as a test's, logs every failure, as the wrapper does.
+  const report = reports === undefined ? undefined : claimReporter(reports);
   /** This run's own entry for `card`, or undefined where another run made it. */
   const ours = (card) => {
     const held = answers.get(card);
@@ -820,6 +882,30 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
   };
 
   /**
+   * The failure v0's `attempt` ends a held or stopped card with, for L2's answer `answer` for `card`:
+   * it names the card and each attempt's failure, in order, carrying them as `attemptFailures`, and,
+   * for a hold, `decision` and the closer its close saved.
+   */
+  const heldOf = async (card, answer) => {
+    const attemptFailures = [...(answer.firstFailure === undefined ? [] : [answer.firstFailure]), answer.failure];
+    const held = answer.action === 'hold';
+    const each = attemptFailures.map((failure, at) => `attempt ${at + 1}: ${JSON.stringify(failure)}`);
+    const closer = held ? await holds.get(card)?.closer.catch(() => undefined) : undefined;
+    return Object.assign(new Error(`card #${card} was ${held ? 'held' : 'stopped'} after ${each.length} attempts, each failing before the maker:\n${each.join('\n')}`), { card, attemptFailures, ...(held ? { decision: 'hold', closer } : {}) });
+  };
+
+  /**
+   * The failure v0's `heldJudge` ends judge `answer.role` of `card` with, for L2's `hold` answer
+   * `answer`: it names the card, the judge and both of L2's failures, carrying them and the closer
+   * its close saved.
+   */
+  const heldJudge = async (card, answer) => {
+    const { role, firstFailure, failure } = answer;
+    const closer = await holds.get(card)?.closer.catch(() => undefined);
+    return Object.assign(new Error(`card #${card}'s judge \`${role}\` was held after two dispatches that failed the same way:\nfirst: ${JSON.stringify(firstFailure)}\nsecond: ${JSON.stringify(failure)}`), { card, role, decision: 'hold', firstFailure, failure, closer });
+  };
+
+  /**
    * L2's panel decision for the judges this run kept in `own`, as v0's `judges` asks it: each judge
    * handed on with the answer L2 gave it as it settled, withheld, held or escalating. An escalation
    * it answers is kept for `escalate` to write; a hold has admission closed, where no judge's hold
@@ -831,6 +917,7 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
     const result = storable({ action: decision.action, code: decision.code ?? null, pull: decision.pull, head: decision.head, category: decision.category, withheld: decision.withheld }, columns, names);
     await answeredHolding(card, result, decision.why, decision.action === 'hold' ? decision : undefined);
     keep(card, own.item, decision, undefined, { judged: own.judged });
+    if (decision.action === 'hold' && decision.limit === undefined) report?.judged(card, decision.role, undefined, await heldJudge(card, decision));
     return result;
   };
 
@@ -907,6 +994,12 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
       const settleJudge = (judge, outcome) => judgeSettle({ card, judge, outcome, ask, facts, readRecord });
       if (composed.maker !== undefined) attempt.startBody = composed.maker.startBody;
       keep(card, item, composed.maker === undefined ? next : { ...next, maker: composed.maker }, attempt, { judged, round, ask, settleJudge, closeHold: (answer) => closed(card, answer), ...(composed.refused === undefined ? { makerId } : {}), ...(next.action === 'judge' ? { panel: {} } : {}) });
+      if (['move', 'return', 'escalate', 'refuse', 'ignore'].includes(next.action) && report?.of(card)?.reached === undefined) report?.reached(card, next);
+      // A move after the maker's settle in the same claim is said on a line of its own, as v0's next pull said it.
+      else if (next.action === 'move') report?.told(card, { later: [...(report.of(card).later ?? []), { card, ...next }] });
+      if (['hold', 'stop'].includes(next.action) && next.limit === undefined && next.role === undefined) report?.told(card, { held: await heldOf(card, next) });
+      // The verb says the judges in the order L2 names them, as v0's panel carries them.
+      if (next.action === 'judge') report?.told(card, { named: [...new Set([...(report.of(card)?.named ?? []), ...next.judges.map(({ role }) => role)])] });
       return result;
     },
 
@@ -926,7 +1019,12 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
       kept(card);
       const hold = holds.get(card);
       if (hold?.run !== activityInfo().workflowExecution.runId) throw new Error(`card #${card} has no hold of this run's to give notice of`);
-      return notified(card);
+      return notified(card).catch((failure) => {
+        // A notice that failed is carried on the closer of each hold it was owed for, the card's or a judge's, as v0's `closing` carries it.
+        const holding = [report?.of(card)?.held, ...(report?.of(card)?.reached?.judges ?? []).map((judge) => judge.failure)];
+        for (const held of holding) if (held?.closer !== undefined && failure?.answer?.failed !== undefined) held.closer = { ...held.closer, notice: failure.answer.failed };
+        throw failure;
+      });
     },
 
     /**
@@ -944,7 +1042,10 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
         const read = await readHeartbeat();
         return { outcome: 'routed', role: routed.role.role, round: 1, heartbeatTimeout: read.timeout, heartbeatInterval: read.interval, timeout: routed.role.timeout };
       }
-      return { outcome: 'moved', to: keyOf(await l2.escalated(item, routed)) };
+      const to = keyOf(await l2.escalated(item, routed));
+      // A panel's escalation leaves its judges the card's account, as v0's `judges` does.
+      if (report?.of(card)?.reached?.judges === undefined) report?.reached(card, routed);
+      return { outcome: 'moved', to };
     },
 
     /**
@@ -962,6 +1063,7 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
       const { outcome, dispatch } = held.role;
       const hold = await limitSettled(card, held.item, held.answer.role.role, { ...outcome, dispatch, started: held.role.started });
       const ended = await settledAfter(card, 'routed role', hold, () => guarded().roleSettled(held.item, held.escalation, outcome, { dispatch, firstFailure: held.roleFailure }));
+      if (ended?.action !== 'again') report?.reached(card, { action: 'handled', escalationRole: { role: held.answer.role.role, outcome, settled: ended } });
       if (ended?.action === 'again') {
         held.roleFailure = outcome;
         held.role = undefined;
@@ -985,12 +1087,15 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
      * a settle that then fails leaves as `settledAfter` says.
      */
     settleJudge: async ({ card, judge: role }) => {
-      const held = kept(card);
-      const ran = held.panel?.[role];
+      // A dispatch this process never held, a dead engine's in a claim a start took up, is left, not settled.
+      const ran = ours(card)?.panel?.[role];
       if (ran?.pending === undefined) return { outcome: 'left' };
+      const held = kept(card);
       const { judge, outcome } = await ran.pending;
       const hold = await limitSettled(card, held.item, role, outcome);
-      return { ...(await settledAfter(card, 'judge', hold, () => concluded(held, role, judge, outcome))), ...hold };
+      const settled = { ...(await settledAfter(card, 'judge', hold, () => concluded(held, role, judge, outcome))), ...hold };
+      report?.judged(card, role, outcome);
+      return settled;
     },
 
     /**
@@ -1009,9 +1114,9 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
       const hold = attempt.maker === undefined ? {} : await limitSettled(card, item, makerOf(item), attempt.maker);
       return settledAfter(card, 'maker', hold, async () => {
         attempt.settled = true;
-        const left = { outcome: attempt.maker, dispatch: attempt.maker?.dispatch, workspace: attempt.workspace?.path };
-        // `counts` is L1's read of what the maker left unsaved, which #2056 has `maker` answer as `left`.
-        const { outcome, dispatch, tip, tipFailure, workspace, noClock, left: counts } = { ...left, ...maker(card, left) };
+        const left = { outcome: attempt.maker, dispatch: attempt.maker?.dispatch, workspace: attempt.workspace?.path, ...(continuing ? {} : { branch: attempt.workspace?.branch, start: attempt.workspace?.start }) };
+        // `counts` is L1's read of what the maker left unsaved, which `maker` answers as `left`.
+        const { outcome, dispatch, tip, tipFailure, workspace, noClock, left: counts } = { ...left, ...(await maker(card, left)) };
         const l2 = guarded();
 
         const exitedZero = outcome.status === 'fulfilled' && outcome.value.exit === 0;
@@ -1026,9 +1131,11 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
             await pause(5_000);
           }
         } catch (failure) {
+          report?.reached(card, makerReached(attempt, { status: 'rejected', reason: failure }));
           if (failure?.code === REVIEW_WITHHELD) return { outcome: 'withheld', ...hold };
           throw failure;
         }
+        report?.reached(card, makerReached(attempt, { status: 'fulfilled', value: settled }));
         if (settled?.action === 'escalate') keep(card, item, settled);
         if (settled?.action !== undefined) return { outcome: settled.action, category: settled.category, ...hold };
         // A maker that never started is handed back to L2 for its attempt decision, as v0's loop hands it.
@@ -1101,6 +1208,7 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
       } catch (refusal) {
         throw refused(`card #${card}'s merge of pull request #${pull} ended ${ended.outcome}${failure === null ? '' : ` (${failure.message})`}, and the event sink refused to record its end`, refusal);
       }
+      report?.reached(card, { action: 'merge', pull, head, merge: ended });
       if (failure !== null) throw failure;
       return { outcome: ended.outcome, unknown: answer?.unknownMergeability, gateBehind: answer?.gateBehind };
     },
@@ -1210,7 +1318,7 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
       return { ended: { outcome: 'not merged', reason: thrown.message }, failure };
     }
   };
-  return Object.fromEntries(Object.keys(LIMITS).map((name) => [name, bounded(name, async (input) => storable(await acts[name](input), columns, names), columns)]));
+  return Object.fromEntries(Object.keys(LIMITS).map((name) => [name, bounded(name, async (input) => storable(await acts[name](input), columns, names), columns, report)]));
 }
 
 /**
@@ -1251,12 +1359,14 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
  * labels, as `scratchEnded` says (`R-WORK-78`). `memory`, a no-clock run's memory,
  * shared with `loop()` and `activities`, takes the identity of each judge L1 settled with a result.
  */
-export function dispatchActivities({ answers, memory, columns, state, sink: recording, environment, workspace, judgeDirectory, escalationDirectory, removeDirectories, removeScratch, emptyDirectory, l2, makerOf, contact, host, readTimeout, dispatch = dispatchOnL1, role = roleDispatch, endEarlier = earlierAttemptsEnded, now = Date.now, after = (delay, done) => whenElapsed(delay, done, { hold: true }) }) {
+export function dispatchActivities({ answers, reports, memory, columns, state, sink: recording, environment, workspace, judgeDirectory, escalationDirectory, removeDirectories, removeScratch, emptyDirectory, l2, makerOf, contact, host, readTimeout, dispatch = dispatchOnL1, role = roleDispatch, endEarlier = earlierAttemptsEnded, now = Date.now, after = (delay, done) => whenElapsed(delay, done, { hold: true }) }) {
   // Each record these activities, or L1 and L0 under them, ask for through the `sink` handed here
   // passes through this one, so each the sink refuses reaches the worker's log on the host as it is
   // refused, whatever later wraps or replaces the failure (`R-RECORD-9`). The injected `workspace`,
   // `judgeDirectory` and `removeDirectories` record through whatever sink their builder gave them.
   const sink = reporting(recording);
+  // A process with no claims to report to, as a test's, logs every failure, as the wrapper does.
+  const report = reports === undefined ? undefined : claimReporter(reports);
   // The stop of each dispatch of a card that runs in this process, by card, so the card's group
   // ending stops each before it ends their groups (`R-STATE-50`).
   const running = new Map();
@@ -1347,11 +1457,12 @@ export function dispatchActivities({ answers, memory, columns, state, sink: reco
     }
     // Once the heartbeat timeout has passed unread, the dispatch waits for the SDK's end, the card's group ending or not.
     if (lost && !cancelled.aborted) await new Promise((resolve) => { cancelled.addEventListener('abort', resolve, { once: true }); });
+    report?.signed(card, outcome);
     const reported = outcome.status === 'rejected' && [EVENT_REFUSED, SIGN_STOPPED].includes(outcome.reason?.code);
     // The cancellation leaves the activity holding nothing of what L1 could not record, which `reporting` wrote to the host's log as the sink refused it.
     if (cancelled.aborted) throw new CancelledFailure(`the dispatch was ended, and L1 has ended its group: ${cancelled.reason?.message ?? cancelled.reason}`);
     if (fenced) throw new CancelledFailure(`card #${card}'s group ending ran, so the dispatch started nothing after it, and L1 has ended its group`);
-    if (refusals.length > 0) throw Object.assign(new Error(`the event sink refused ${refusals.length} record(s) of the dispatch (${refusals.join(', ')}), each in the worker's log as it was refused`, outcome.status === 'rejected' ? { cause: outcome.reason } : {}), { code: EVENT_REFUSED });
+    if (refusals.length > 0) throw Object.assign(new Error(`the event sink refused ${refusals.length} record(s) of the dispatch (${refusals.join(', ')}), each in the worker's log as it was refused`, outcome.status === 'rejected' ? { cause: outcome.reason } : {}), { code: EVENT_REFUSED, outcome });
     if (reported) throw outcome.reason;
     return outcome;
   };
@@ -1480,7 +1591,11 @@ export function dispatchActivities({ answers, memory, columns, state, sink: reco
         ran.steps = [];
         await earlierEnded(held, { what: `judge ${judge}'s directory for card #${card}` });
         const made = await unmade(() => judgeDirectory(card, judge, head));
-        if (made.status === 'rejected') return unmadeJudge(held, judge, made);
+        if (made.status === 'rejected') {
+          const answered = await unmadeJudge(held, judge, made);
+          report?.judged(card, judge, answered.outcome === 'withheld' ? undefined : made);
+          return answered;
+        }
         // Judges' directories are made at once; each is added to the map as it stands once made.
         held.directories = { ...held.directories, [judge]: made.value };
         return { outcome: 'made' };
@@ -1578,7 +1693,11 @@ export function dispatchActivities({ answers, memory, columns, state, sink: reco
       }
       // One that never started is concluded at once; one that ran, by its settle.
       const ended = { ...outcome, dispatch: id };
-      return unstarted(ended) ? concluded(held, judge, answer, ended) : { outcome: 'ran' };
+      if (!unstarted(ended)) return { outcome: 'ran' };
+      // A judge L2 withheld is said as the verb kept why; one L2 escalated, by its outcome, as in v0.
+      const answered = await concluded(held, judge, answer, ended);
+      report?.judged(card, judge, answered.outcome === 'withheld' ? undefined : ended);
+      return answered;
     },
 
     /** Stops each dispatch of the card running here, has L1 end every group the record names for the card, and settles once each has ended or is recorded as not ended. */
@@ -1590,5 +1709,5 @@ export function dispatchActivities({ answers, memory, columns, state, sink: reco
       return { outcome: 'ended' };
     },
   };
-  return Object.fromEntries(Object.keys(DISPATCH_LIMITS).map((name) => [name, bounded(name, async (input) => storable(await acts[name](input), columns))]));
+  return Object.fromEntries(Object.keys(DISPATCH_LIMITS).map((name) => [name, bounded(name, async (input) => storable(await acts[name](input), columns), undefined, report)]));
 }

@@ -10,8 +10,8 @@ import { dirname, join } from 'node:path';
 
 import config from '../rigger.config.mjs';
 import { dispatch } from '../src/execution/run.mjs';
-import { once as onceVerb } from '../src/cli/once.mjs';
-import { run as runVerb } from '../src/cli/run.mjs';
+import { once as onceVerb } from './inline-verbs.mjs';
+import { run as runVerb } from './inline-verbs.mjs';
 import { readEvents } from '../src/observation/sink.mjs';
 import { loop } from '../src/scheduling/loop.mjs';
 import { factsCall } from '../src/workflow/facts.mjs';

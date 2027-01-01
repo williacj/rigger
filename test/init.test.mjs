@@ -1004,7 +1004,7 @@ test('an asset a repository holds with no template behind it is still found', as
   ].sort());
 });
 
-test('the config init writes is accepted once the consumer names its board, and refused until then', async () => {
+test('the config init writes is accepted once the consumer names its board and its Namespace, and refused until then', async () => {
   // The whole chain, end to end: the template read off disk, `repo` filled in from git, the file
   // written, imported as the module a consumer's Rigger would import, and read by the validator
   // that refuses anything Rigger does not offer. Two defects, one either side of the board
@@ -1022,11 +1022,13 @@ test('the config init writes is accepted once the consumer names its board, and 
 
   assert.equal(written.repo, 'acme/widgets');
   assert.equal(written.board.project, 'PROJECT_NUMBER');
+  assert.equal(written.temporal.namespace, 'TEMPORAL_NAMESPACE');
   const refusals = validate(written);
-  assert.equal(refusals.length, 1, `expected the board number alone to be refused, got: ${refusals.join('; ') || 'none'}`);
+  assert.equal(refusals.length, 2, `expected the board number and the Namespace alone to be refused, got: ${refusals.join('; ') || 'none'}`);
   assert.match(refusals[0], /`board\.project`.*`PROJECT_NUMBER`/);
-  // Answering it is the whole of what it takes, so nothing else in the starter config is refused.
-  assert.deepEqual(validate({ ...written, board: { ...written.board, project: 12 } }), []);
+  assert.match(refusals[1], /`temporal\.namespace`.*`TEMPORAL_NAMESPACE`/);
+  // Answering them is the whole of what it takes, so nothing else in the starter config is refused.
+  assert.deepEqual(validate({ ...written, board: { ...written.board, project: 12 }, temporal: { ...written.temporal, namespace: 'widgets' } }), []);
 });
 
 /**

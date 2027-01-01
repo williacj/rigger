@@ -8,12 +8,17 @@ import { createHash } from 'node:crypto';
 
 import { closerText, seed } from './admission-world.mjs';
 import { claimsDouble } from './claims-double.mjs';
+import { cardClaims } from '../src/scheduling/claims.mjs';
+import { DESCRIBE_TIMEOUT } from '../src/substrate/temporal.mjs';
 import { markerComment } from './fake-repository.mjs';
 import { COLUMNS, KINDS, PASSING, cardIn, controlledWorld, waitFor } from './loop-world.mjs';
 import { boardOf, handleOn } from './loop-world.mjs';
 import { manualClock } from './loop-clock.mjs';
+import { START as CLOCK_START } from './clock-report-world.mjs';
+import { reportWorld } from './clock-report-world.mjs';
 import config from '../rigger.config.mjs';
 import { LINE_DELETED, LINE_MOVED } from '../src/execution/workspace.mjs';
+import { SIGN_STOPPED } from '../src/execution/groups.mjs';
 import { judgeIdentity } from '../src/workflow/judges.mjs';
 
 /** The poll interval of each clock-held world here, in milliseconds. */
@@ -53,6 +58,26 @@ test('a claim through the claims double starts card-<n> and takes the engine\'s 
   assert.deepEqual(double.started, [{ card: 5 }], 'one dispatching claim of card 5, with no merge target');
   assert.deepEqual(reached, [{ card: 5, action: 'move', code: null, to: 'done', outcome: 'moved' }]);
   assert.deepEqual(built.handed, [], 'the engine dispatched no maker of its own');
+});
+
+// The break, for PR #2250's attacker's finding 5: the engine observed the signs of the maker's and
+// the judges' outcomes only, so a sign of a routed role's or a step's dispatch, or one a failure
+// carried, let the next pull claim another card, where v0 observes each dispatch's (`R-STATE-37`).
+// proves R-STATE-37
+test('a claim whose run hands the engine a dispatch\'s sign, in its result or its failure, stops the run before it claims another card', async () => {
+  const SIGN = { kind: 'unended', group: 41, reason: 'a process of the routed role\'s dispatch outlived it' };
+  for (const [what, answer] of [
+    ['a result', () => ({ action: 'escalate', code: null, outcome: 'kept', reached: { action: 'handled', escalationRole: { role: 'pm', outcome: { status: 'fulfilled', value: {} } } }, signs: [SIGN] })],
+    ['a failure', () => { throw Object.assign(new Error('activity dispatchStep failed'), { signs: [SIGN] }); }],
+  ]) {
+    const double = claimsDouble({ answer });
+    const built = controlledWorld({ cards: [1, 2], concurrency: 1, claims: double });
+    const failure = await built.loop.run().then(() => undefined, (thrown) => thrown);
+    assert.deepEqual(double.started, [{ card: 1 }], `${what}: no card claimed after the sign`);
+    assert.deepEqual(built.l3Events().find(({ event }) => event === 'sign.stopped')?.signs, [SIGN], `${what}: the sign stops the run`);
+    const every = (each) => [each, ...(each?.errors ?? []).flatMap(every)];
+    assert.ok(every(failure).some((each) => each?.code === SIGN_STOPPED && each.signs.some((sign) => sign.group === SIGN.group)), `${what}: the run fails naming the sign`);
+  }
 });
 
 /**
@@ -330,6 +355,81 @@ test('a no-clock run leaves out of later pulls the maker action a card-<n> run s
   assert.deepEqual(other.started, [{ card: 6 }, { card: 6 }], 'a different maker action goes ahead');
 });
 
+// E17 over the claims dependency (`R-LOOP-19`, "An answer ends a skip"): a maker whose settle found
+// its work absent or unreadable bars the card's makers for the rest of the invocation, through the
+// owner's answer, which forgets the card's actions as `endSkips` does. Work the forge holds bars nothing.
+// proves R-LOOP-19
+test('a no-clock run whose card-<n> run settled a maker with no work on the forge gives the card no second maker once the owner answers, and one whose work the forge holds gets one, whether the run claimed it or took up a claim open at its start', async (t) => {
+  for (const [work, settled, again] of [
+    ['absent', { status: 'fulfilled', value: { action: 'escalate', category: 'ambiguous', makerWork: 'absent' } }, 0],
+    ['unreadable', { status: 'rejected', reason: Object.assign(new Error('the forge did not answer'), { makerWork: 'unreadable' }) }, 0],
+    ['present', { status: 'fulfilled', value: { action: 'escalate', category: 'ambiguous', makerWork: 'present' } }, 1],
+  ]) {
+    for (const adopt of [false, true]) {
+      await t.test(`${work}${adopt ? ', its claim open at the start' : ''}`, async () => {
+        const memory = noClockMemory();
+        const ended = () => {
+          if (settled.status === 'rejected') throw Object.assign(new Error('card-6\'s maker settle failed'), { reached: { settled } });
+          return { action: 'dispatch', code: 'work-owed', outcome: 'escalate', reached: { settled } };
+        };
+        const double = claimsDouble({ answer: ({ claim }) => (claim > 1 || adopt ? { action: 'ignore', code: null } : ended()) });
+        // A claim open at the start is taken up, and its run ends as a claimed one's does.
+        const open = adopt ? double.open(6) : undefined;
+        const first = controlledWorld({ cards: [6], claims: double, memory }).loop.run().catch(() => {});
+        if (adopt) {
+          await waitFor(() => double.awaited.includes(6));
+          try { open.close(ended()); } catch (failure) { open.fail(failure); }
+        }
+        await first;
+        const before = double.started.length;
+        if (again === 0) assert.equal(before, Number(!adopt), `the maker's run alone: ${JSON.stringify(double.started)}`);
+        // The owner's answer: L3 forgets every action it remembers the run having begun for the card.
+        memory.actions.clear();
+        await controlledWorld({ cards: [6], claims: double, memory }).loop.run().catch(() => {});
+        assert.equal(double.started.length - before, again, `after the answer: ${JSON.stringify(double.started)}`);
+      });
+    }
+  }
+});
+
+// E2 and E17 over the claims dependency for a claim open at the run's start (`R-SCHED-65`, `R-LOOP-19`):
+// the ordinal L2 read as the run took the claim up is the one it knows, so an answer given before the
+// run reads the card again ends the skip, as one given after does. A maker with no work stays barred.
+// proves R-SCHED-65, R-SCHED-69, R-LOOP-19
+test('a no-clock run that took up card-<n>\'s claim open at its start, whose maker escalated, acts on the owner\'s answer at the first pull with a slot free, whether the answer came before or after the run first read the card again, and gives a maker that exited non-zero with no work no second', async (t) => {
+  for (const exit of [1, 0]) for (const early of [false, true]) await t.test(`exit ${exit}, answered ${early ? 'before' : 'after'} the first read again`, async () => {
+    const label = 'rigger:escalated';
+    // The owner's answer: the escalation label removed by hand.
+    const answer = () => {
+      world.repository.removeLabelByHand(6, label);
+      world.fake.setIssueLabels(config.repo, 6, ['type:change']);
+    };
+    const double = claimsDouble({ answer: ({ card }) => {
+      if (card === 7 && !early) answer();
+      return { action: 'ignore', code: null };
+    } });
+    const open = double.open(6);
+    const world = controlledWorld({ cards: [6, 7], concurrency: 1, claims: double, eventRecord: (record) => record });
+    const running = world.loop.run();
+    await waitFor(() => double.awaited.includes(6));
+    // Card-6's run: its maker escalates, and L2 settles and escalates it as the Service's activities do.
+    const dispatch = 'd-12345678-1111-2222-3333-444444444444';
+    const item = (await world.fake.operations.readItems()).find((entry) => entry.number === 6);
+    await world.fake.operations.moveItem(item.id, COLUMNS.coding);
+    await world.repository.postIssueComment(6, ['```rigger-escalation', 'category: ambiguous', 'item: 1', 'reason: Which blue?', `dispatch: ${dispatch}`, '```', ''].join('\n'));
+    const card = { ...item, column: COLUMNS.coding };
+    const outcome = { status: 'fulfilled', value: { exit } };
+    const value = await world.l2.settled(card, outcome, { dispatch, noClock: true });
+    assert.equal(value.raiser, 'maker', 'the premise: the maker escalated');
+    if (exit !== 0) assert.equal(value.makerWork, 'absent', 'the premise: L2 found no work on the forge');
+    await world.l2.escalated(card, value);
+    if (early) answer();
+    open.close({ action: 'dispatch', code: 'work-owed', outcome: 'moved', to: 'owner', reached: { outcome, settled: { status: 'fulfilled', value } } });
+    await running;
+    assert.equal(double.started.some((entry) => entry.card === 6), exit === 0, JSON.stringify(double.started));
+  });
+});
+
 /**
  * Results whose run leaves the card set aside, each naming `to`, the column the run left it in, as
  * `card` in `src/scheduling/workflows.mjs` names it: the claim's column, or a later settle's or
@@ -494,4 +594,169 @@ test('a drain removes no closed card\'s directories while a card-<n> run no clai
       else assert.match((failure?.errors ?? []).flatMap((each) => each.errors ?? each).map(({ message }) => message).join('\n'), row.fails, 'the read that failed is reported');
     });
   }
+});
+
+// proves R-SCHED-2
+test('a run started with concurrency 1 and two card-<n> runs open takes up the first in pull order, terminates the other, and claims that card again once a slot frees', async () => {
+  const double = claimsDouble();
+  const first = double.open(1);
+  double.open(2);
+  const built = controlledWorld({ cards: [1, 2], concurrency: 1, claims: double });
+  const running = built.loop.run();
+  await waitFor(() => double.awaited.includes(1));
+  assert.deepEqual(double.ended, [2], 'the claim beyond N is terminated, and the one in pull order is kept');
+  assert.deepEqual(double.awaited, [1], 'only card 1\'s run is taken up');
+  assert.deepEqual(double.started, [], 'nothing started while card 1\'s claim holds the one slot');
+  first.close({ action: 'ignore', code: null });
+  await running;
+  assert.deepEqual(double.started, [{ card: 2 }], 'card 2, which the board still owes work, is claimed under a new claim once the slot frees');
+});
+
+// proves R-SCHED-2, R-SCHED-179
+test('a first pull that admits a usage limit\'s trial card ends each open card-<n> run, then starts the first eligible card in pull order as the trial', async () => {
+  // Card 1's run is open: alone on the board, and ahead of card 2 in pull order. Its run ended, card 1
+  // is the first eligible card, so it is the trial's (`R-SCHED-176`; "Admission after a usage limit", step 2).
+  // Where card 1 reaches Done as its run ends, a read made after the ending leaves it out ("The card workflow").
+  for (const [cards, done, trial] of [[[1], false, [{ card: 1 }]], [[1, 2], false, [{ card: 1 }]], [[1, 2], true, [{ card: 2 }]]]) {
+    const double = claimsDouble();
+    double.open(1);
+    const built = controlledWorld({ cards, concurrency: 1, clock: manualClock(CLOCK_START), claims: double });
+    const { end } = double;
+    double.end = async (card) => {
+      await end(card);
+      if (done) await built.fake.operations.moveItem((await built.fake.operations.readItems()).find(({ number }) => number === 1).id, COLUMNS.done);
+    };
+    seed(built.directory, 'hold-a.json', JSON.stringify({ reason: 'a usage limit', time: CLOCK_START - 3_600_000, run: 'r-earlier', limit: { provider: 'claude' } }));
+    // The world's board makes no status issue, so the trial's notice fails; only that may fail.
+    const failure = await built.loop.pull().then(() => undefined, (thrown) => thrown);
+    for (const each of failure?.errors ?? [failure].filter(Boolean)) assert.match(each.message, /the notice for hold a failed/);
+    assert.deepEqual(double.ended, [1], `[${cards}]: card 1's open run, which no worker may carry beside the trial card, is ended`);
+    assert.deepEqual(double.awaited.filter((card) => card === 1).length, double.started.filter(({ card }) => card === 1).length, `[${cards}]: card 1's open run is not carried`);
+    assert.deepEqual(double.started, trial, `[${cards}]${done ? ', card 1 in Done as its run ended' : ''}: the first eligible card in pull order is the trial's card`);
+  }
+});
+
+test('a merge claim open at a start holds no slot, so it is taken up beside the dispatching claim N admits', async () => {
+  const double = claimsDouble();
+  const merging = double.open(8, { pull: 81, head: '8'.repeat(40) });
+  const dispatching = double.open(1);
+  const built = controlledWorld({ cards: [cardIn(8, COLUMNS.review), 1], concurrency: 1, kinds: REVIEWED, forge: { pullRequests: [MERGEABLE] }, claims: double });
+  const running = built.loop.run();
+  await waitFor(() => double.awaited.length === 2);
+  assert.deepEqual(double.ended, [], 'no claim is terminated');
+  merging.close({ outcome: 'merged', to: 'done' });
+  dispatching.close({ action: 'ignore', code: null });
+  await running;
+});
+
+test('`once` with two card-<n> runs open takes up the first in pull order alone, terminates the other, and claims nothing else', async () => {
+  const double = claimsDouble();
+  const first = double.open(1);
+  double.open(2);
+  const built = controlledWorld({ cards: [1, 2, 3], claims: double });
+  const pulled = built.loop.pull(1);
+  await waitFor(() => double.awaited.includes(1));
+  first.close({ action: 'ignore', code: null });
+  const reached = await pulled;
+  assert.deepEqual(double.ended, [2], 'the second open claim is terminated');
+  assert.deepEqual(double.started, [], 'neither card 2 nor card 3 is claimed by the one pull');
+  assert.deepEqual(reached, [{ card: 1, action: 'ignore', code: null }]);
+});
+
+// proves R-STATE-60, R-SCHED-63
+test('in a run a clock trigger keeps up, a card whose claim\'s run the owner cancelled is claimed again at the next pull, and not set aside', async (t) => {
+  const double = claimsDouble({ answer: ({ claim }) => {
+    // The failure `cardClaims` names for a run the owner cancelled on the Service.
+    if (claim === 1) throw Object.assign(new Error('card-6 was cancelled'), { ended: 'cancelled' });
+    return { action: 'ignore', code: null };
+  } });
+  const { busy, stop } = heldRun(t, double);
+  await busy(1);
+  assert.deepEqual(double.started, [{ card: 6 }, { card: 6 }], 'the freed slot\'s pull claimed card 6 again');
+  await stop();
+  // A merge claim the owner cancelled or terminated, its card still mergeable, is left to the board's next decision too.
+  for (const ended of ['cancelled', 'terminated']) {
+    const merging = claimsDouble({ answer: ({ claim }) => {
+      if (claim === 1) throw Object.assign(new Error(`card-8 was ${ended}`), { ended });
+      return { outcome: 'not merged' };
+    } });
+    const held = heldRun(t, merging, [cardIn(8, COLUMNS.review)], { kinds: REVIEWED, forge: { pullRequests: [MERGEABLE] } });
+    await held.busy(1);
+    for (let poll = 0; poll < 3 && merging.started.length < 2; poll += 1) await held.poll();
+    assert.deepEqual(merging.started.map(({ pull }) => pull), [81, 81], `a merge the owner ${ended} is claimed again at a later pull`);
+    await held.stop();
+  }
+});
+
+// proves R-CONFLICT-1
+test('a merge claim through the claims dependency whose card needs its maker, in a run with no clock trigger, has its maker started while another card still runs', async (t) => {
+  // A conflict the forge refused, the merge's settle moving the card to Coding, as `settleMerge`
+  // answers it; and one the lane's re-read found, L2 answering `continue`, which the claim's report
+  // carries as the merge's end, as `merge` and `mergingNext` hand it on.
+  for (const conflict of ['refused', 'continue']) await t.test(conflict, async () => {
+    let built;
+    let release;
+    const other = new Promise((resolve) => { release = () => resolve({ action: 'ignore', code: null }); });
+    let merged = false;
+    const double = claimsDouble({ answer: async ({ card, target }) => {
+      if (card === 9) return other;
+      if (target.pull === undefined) return { action: 'ignore', code: null };
+      built.repository.update(81, { mergeable: 'conflicting' });
+      merged = true;
+      if (conflict === 'continue') return { outcome: 'not merged', reached: { action: 'merge', pull: 81, head: '8'.repeat(40), merge: { outcome: 'not merged', action: 'continue', reason: 'L2 answered continue' } } };
+      const item = (await built.fake.operations.readItems()).find((each) => each.number === 8);
+      await built.fake.operations.moveItem(item.id, COLUMNS.coding);
+      return { outcome: 'refused', to: 'coding' };
+    } });
+    const clock = manualClock();
+    // A run at two slots declaring a poll and no clock trigger, which polls while it holds a claim and a slot is free (#2008).
+    built = reportWorld(clock, { triggers: {}, cards: [cardIn(8, COLUMNS.review), 9], concurrency: 2, kinds: REVIEWED, forge: { pullRequests: [MERGEABLE] }, claims: double });
+    const running = built.loop.run();
+    await waitFor(() => merged && double.awaited.includes(9));
+    // Twenty polls on the run's clock bound the wait, so a maker never claimed fails the case at once.
+    await waitFor(() => { clock.advance(clock.now() + 1000); return double.started.some(({ card, pull }) => card === 8 && pull === undefined); }, 20_000, () => clock.now());
+    assert.deepEqual(double.started.filter(({ card }) => card === 8), [{ card: 8, pull: 81, head: '8'.repeat(40) }, { card: 8 }], 'the merge claim, then the claim for its maker');
+    assert.equal(double.started.filter(({ card }) => card === 9).length, 1, 'card 9 was claimed once');
+    release();
+    await running;
+  });
+});
+
+/**
+ * A connection to a Temporal Service that accepts every call and never answers, as `Client` in
+ * `@temporalio/client` calls it: its `workflowService` methods, under `withDeadline` and
+ * `withMetadata`. Each method called is recorded in `calls`.
+ */
+function silentService() {
+  const calls = [];
+  const never = new Promise(() => {});
+  return {
+    calls,
+    connection: {
+      workflowService: new Proxy({}, { get: (_, name) => () => { calls.push(name); return never; } }),
+      operatorService: {}, healthService: {}, plugins: [],
+      withDeadline: (_, call) => call(), withMetadata: (_, call) => call(), withAbortSignal: (_, call) => call(),
+    },
+  };
+}
+
+test('a describe the Service accepts and never answers ends the pull\'s turn at DESCRIBE_TIMEOUT, claims no card, and the next pull takes its turn', async () => {
+  const double = claimsDouble();
+  const service = silentService();
+  const armed = [];
+  const claims = cardClaims(service.connection, { namespace: 'rigger-test', bundle: { code: 'workflows' }, after: (delay, done) => { armed.push({ delay, done, calls: service.calls.length }); return () => {}; } });
+  const built = controlledWorld({ cards: [5], claims: { ...double, describe: claims.describe } });
+  const first = built.loop.pull().then(() => undefined, (thrown) => thrown);
+  await waitFor(() => armed.length === 1);
+  assert.deepEqual(armed.map(({ delay }) => delay), [DESCRIBE_TIMEOUT], 'the describe\'s deadline is DESCRIBE_TIMEOUT');
+  assert.equal(armed[0].calls, 0, 'the deadline is armed as the describe starts, before its call reaches the Service');
+  await waitFor(() => service.calls.length === 1);
+  armed[0].done();
+  assert.match((await first)?.message ?? '', /did not describe card-5 within 5000 ms/);
+  const second = built.loop.pull().then(() => undefined, (thrown) => thrown);
+  await waitFor(() => armed.length === 2);
+  assert.equal(service.calls.length, 2, 'the next pull took its turn and described card 5 again');
+  armed[1].done();
+  await second;
+  assert.deepEqual(double.started, [], 'neither pull claimed a card');
 });

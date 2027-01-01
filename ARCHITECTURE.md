@@ -497,7 +497,7 @@ The clock declaration is one top-level key, and it reads `clock: { poll, trigger
 what the Clock triggers row lists. `poll` is the milliseconds `run` waits between two polls of the
 board, as "Triggers" sets out. `poll` is required wherever a trigger is declared, and it
 has no default. The config validator refuses a clock declaration without `poll` (`R-SCHED-10`).
-From #1602's merge, `poll` is live, as "Live settings" in "Running on Temporal" sets out.
+From #2046's merge, `poll` is live, as "Live settings" in "Running on Temporal" sets out.
 
 Each trigger under `triggers` declares these keys, and every key but `author` is required:
 
@@ -735,14 +735,14 @@ names. Until #1603's switch-over, the v0 engine the rest of this document descri
 | The three workers, and the replay at a start | L3 | `src/scheduling/workers.mjs` | #1602, #1603; #1601 for `rigger-trigger` |
 | The engine's decisions on clock triggers: each occurrence's answer, the catch-up's firing, and the reconcile's plan for each Schedule | L3 | `src/scheduling/triggers.mjs` | #1601 |
 | Each Schedule's create, describe, update and delete. A trigger's Schedule has the id `trigger-<name>`, and its runs go to the `rigger-trigger` task queue | L0 | `src/substrate/temporal.mjs` | #1601 |
-| The engine: admission, pull order, N claims, holds, set-asides, drain and the board poll | L3 | `src/scheduling/loop.mjs`, as today | #1602 |
-| The live settings' re-read | config | `src/config/` | #1599, #1602 |
+| The engine: admission, pull order, N claims, holds, set-asides, drain and the board poll | L3 | `src/scheduling/loop.mjs`, as today | #2042, #2043 |
+| The live settings' re-read | config | `src/config/` | #1599, #2046 |
 | The local Service's job template, and `doctor`'s check of the Service and of that job | a verb, no layer | `templates/launchd/`, `src/cli/doctor.mjs` | #1617 for `doctor`'s check of the Service; #1898 for the job template and `doctor`'s check of that job |
 
 The workflows are L3's because carrying out L2's next actions for one claim is what `loop.mjs` does
 today. Every vocabulary boundary rule 2 names is kept. The card workflow hands L2's next action to an
 activity, as `loop.mjs` hands it to L1 or back to L2. Where this document names `loop.mjs` for one
-card's step, the card workflow and its activities carry that step from #1602's merge, and the step
+card's step, the card workflow and its activities carry that step from #2043's merge, and the step
 does what it did. `docs/proposals/temporal-loop-inventory.md` gives each function of `loop.mjs` its
 fate. `src/scheduling/lane.mjs` is deleted: L3's repo lane is the `rigger-merge` worker, which runs
 one merge at a time.
@@ -835,7 +835,7 @@ workflow"). The process installs Temporal's runtime with
   nothing either, as in v0.
 - Where the event sink refuses `merge.end`, the claim removes nothing and moves nothing. A later
   pull that reads the merge does the cleanup, under `R-WORK-35`.
-- #1602 carries v0's order and refusal tests forward, with `test/write-made-callers.test.mjs`'s
+- #2052 carries v0's order and refusal tests forward, with `test/write-made-callers.test.mjs`'s
   case of a merge its side marked made.
 - It sets `RiggerStep` before each activity, to an enum with the round, such as
   `dispatch:reviewer:2`.
@@ -848,23 +848,34 @@ workflow"). The process installs Temporal's runtime with
 
 After a restart, the engine describes `card-<n>` for each card a claim may still hold, as step 1 of
 "The release check" finds them, and awaits a running one as its claim. It takes up each claim still
-open on the Service rather than starting another. From then on the claim goes on or ends by the
+open on the Service rather than starting another, up to what the start
+may run, as below. From then on the claim goes on or ends by the
 ordinary rules, and a restart adds no path of its own. An interrupted dispatch follows "Redo on
 Temporal", whatever timeout type the Service records. An interrupted `decide`, write or merge ends
 without settling, so the claim ends with a typed failure. However the claim goes on or ends, its
 next step follows the board and does again only what the board still owes. A claim may end by a
 typed failure, or be no longer open, as one the release check terminated is. Either way the engine
 reads the board again and claims the card under a new claim only where the board still owes it work
-(`D41` rule 8), subject to `R-WORK-55`. #1602 lands the requirement saying so. The engine never
+(`D41` rule 8), subject to `R-WORK-55`. #2044 lands the requirement saying so. The engine never
 lists workflows to find a claim, because the Service's list lags behind its starts.
 
-#1602 settles two cases of a restart, with its restart proof (`D41`, the deferred table):
+Claims still open at a start may number more than the start may run: more dispatching claims than
+`concurrency`, or more than one under `once`. The engine's first pull settles them before any worker
+polls, since a worker carries every run open on its task queue. It takes up the open claims in pull
+order: under `run`, each merge claim, which holds no slot, and each dispatching claim while a slot is
+free; under `once`, the first open claim alone. It terminates each other open claim by id, with the
+reason `release <version>: beyond-concurrency`. It treats each as a claim the release check
+terminated: it reads the board again, and claims the card under a new claim only where the board
+still owes it work and a slot is free. `once` leaves each card it terminated to the next start's
+pull. The engine makes the choice in `src/scheduling/loop.mjs` (`D41` rule 2), and the terminate goes
+through the claims dependency to L0.
 
-- open dispatching claims beyond the new invocation's concurrency, or beyond `once`'s one card;
+#2044 settles a case of a restart, with its restart proof (`D41`, the deferred table):
+
 - a side effect the card workflow scheduled but no worker started before the restart, which must
   be checked against the board before it runs.
 
-Until #1602 merges, `R-SCHED-2`, `R-STATE-1` and the `once` verb in `README.md` bind both cases.
+Until #2044 merges, `R-SCHED-2`, `R-STATE-1` and the `once` verb in `README.md` bind it.
 
 ### Activities
 
@@ -942,14 +953,14 @@ Writes call pending with no group, or workspace preparation or removal holding a
 A process L1 cannot end, and so records as not ended, stands as a sign until L1 shows it gone, and
 the run stops on it as "Signs of an earlier dispatch's process" gives. While the engine cannot
 reach the Service it sees no close, and the claim stays held. How the engine establishes these
-outcomes is #1599's and #1602's, and #1602 lands the requirement saying so.
+outcomes is #1599's and #2045's, and #2045 lands the requirement saying so.
 
 Two tests prove these:
 
 - #1599's host test runs a dispatch on a real worker and cuts its path to a dev server through a
   relay, first one that refuses and then one that holds. It terminates the run from a second client
   meanwhile, and measures the group gone within the bound above.
-- #1602's tests cover five cases. In the first four, the claim is released only after each settles:
+- #2044's tests cover five cases. In the first four, the claim is released only after each settles:
   a dispatch's group alive at a terminate; a Writes call pending with no group; workspace
   preparation holding a change; and workspace removal holding a change. In the fifth, a process
   recorded as not ended raises a sign, the run claims no further card, and a later start claims the
@@ -958,7 +969,16 @@ Two tests prove these:
 **The wrapper.** One wrapper in `activities.mjs` sits at every activity's boundary. It turns every
 throw into a failure Temporal does not retry. The failure's type comes from a closed set, its
 message is fixed wording with ids and a log id, and it carries no cause. The original goes to the
-worker's log on the host, under that log id.
+worker's log on the host, under that log id, unless the claim's report takes it, as below.
+
+**What a claim reports to its verb.** Each activity hands the engine in its own process what the
+verb says of the claim: L1's results, L2's answers and settles, a hold's closer and its notice, and
+each failure's original. The engine keys each by card and run, and adds them to the claim's result,
+or puts the original in place of its failure, as the claim ends. The engine then acts on them, and
+the verb says them, as on v0's path. None of it enters what the Service stores, and none of it is a
+query, a signal or an update ("Steering"). A worker in the verb's process has the verb's output as
+its log. The verb names a failure in its original's words, with the log id the Service's failure
+names, and the wrapper writes no second entry.
 
 ### Live settings
 
@@ -986,7 +1006,7 @@ re-read finds it, beside each setting that is not live as the start read it. Whe
 configuration is invalid, the re-read is refused whole: L3 records the refusal naming the key, and
 each live setting keeps its last valid value. Removing the `clock` block while `run` keeps a trigger
 read at its start is so refused, naming `clock.poll`, and the poll keeps its last valid interval.
-#1599 and #1602 land what a re-read records.
+#1599 and #2046 land what a re-read records.
 
 ### The release check
 
@@ -1509,7 +1529,7 @@ While one or more claims are held, a `run` a clock trigger keeps up does not pol
 each slot release. Partly occupied, it therefore sees a new Ready card only at its next release.
 
 Two polls never run at once. The next poll fires `poll` milliseconds after the previous poll
-settles, not after it starts. From #1602's merge, `poll` is live, and the engine reads it as it arms
+settles, not after it starts. From #2046's merge, `poll` is live, and the engine reads it as it arms
 each poll ("Live settings"). A poll whose reads outlast `poll` therefore delays the next one, and
 never overlaps it.
 
@@ -3576,7 +3596,7 @@ Existing direct set-asides and maker bars still take precedence. A changed ident
 
 An identical remembered action is omitted before pull order, without claim or refusal. For a mixed judge answer, L3 offers only unmatched judge identities, in L2's order. Other L2 actions remain eligible unless direct set-aside memory or the maker bar below excludes them.
 
-After a non-zero maker exit, L2 reads both the card's line and its open, merged and closed pull requests. It answers **absent** only when both reads succeeded and the forge holds nothing of the card's line of work: no branch of it, and no open or merged pull request from it. It answers **present** when either read establishes a branch, or an open or merged pull request. Otherwise it answers **unreadable**, without claiming absence. L3 bars every later maker for that card in this invocation, including `continue` and `remove.following`, when L2 answered absent under `R-LOOP-19`. It also defers later maker work on unreadable facts, without asserting that `R-LOOP-19` applies. `R-WORK-56` permits deferral of an eligible removal in either case.
+After a non-zero maker exit, L2 reads both the card's line and its open, merged and closed pull requests. It answers **absent** only when both reads succeeded and the forge holds nothing of the card's line of work: no branch of it, and no open or merged pull request from it. It answers **present** when either read establishes a branch, or an open or merged pull request. Otherwise it answers **unreadable**, without claiming absence. L3 bars every later maker for that card in this invocation, including `continue` and `remove.following`, when L2 answered absent under `R-LOOP-19`. It also defers later maker work on unreadable facts, without asserting that `R-LOOP-19` applies. In a run with no clock trigger declared, `R-WORK-59` defers an eligible removal in either case.
 
 Where a hold's closer could not be saved, L3 pulls no card for the rest of the invocation, and
 claims it already holds finish. The command exits non-zero, naming the failure. Without a lock, only
@@ -4617,7 +4637,7 @@ What would reverse any one of them: a person meeting it.
 
 ### Redo on Temporal
 
-From #1602's merge, each redo records its cause. L2 decides each redo from the board, as in v0, so a
+From #2044's merge, each redo records its cause. L2 decides each redo from the board, as in v0, so a
 redo after any cause below starts from what the board shows (`D1`).
 
 | Cause | What produces it | What follows |
@@ -4642,13 +4662,12 @@ land with #1602.
 
 A dispatch other than a judge's takes its cause's path alone.
 
-**Two restart cases.** #1602 settles each, with its restart proof:
+**A restart case.** #2044 settles it, with its restart proof:
 
-- open dispatching claims beyond the new invocation's concurrency, or beyond `once`'s one card;
 - a side effect the card workflow scheduled but no worker started before the restart, which is
   checked against the board before it runs.
 
-Until #1602 merges, `R-SCHED-2`, `R-STATE-1` and the `once` verb in `README.md` bind both
+Until #2044 merges, `R-SCHED-2`, `R-STATE-1` and the `once` verb in `README.md` bind it
 ("The card workflow").
 
 A host asleep past a dispatch's deadline ends that dispatch, and the timeout type the Service
@@ -4677,7 +4696,7 @@ workflow would schedule next waits for the Service. `once` claims nothing where 
 Service, and exits non-zero naming the address. A dispatch whose worker cannot reach the Service runs
 on until the heartbeat timeout passes with no confirmed contact, then ends its group ("When a worker
 loses the Service"). The Service times it out once it returns, if the timeout has passed (#1599,
-#1602).
+#2045).
 
 A clock trigger reads the same boundary, from #1601's merge. While it is open, no firing begins,
 and each occurrence that comes due counts as missed. At the try that closes it, the engine meets
@@ -5544,7 +5563,7 @@ say what went unrecorded. Any one of these would reverse the derivation:
 The fix would then be a field on L1's `dispatch.end`, recorded by its exit-cleanup path in
 `src/execution/run.mjs`, and the redo derivation would read it.
 
-**On Temporal.** From #1602's merge, a redo also carries its cause, as "Redo on Temporal" names it:
+**On Temporal.** From #2044's merge, a redo also carries its cause, as "Redo on Temporal" names it:
 
 - L3 records `pull` with `redo: <cause>` where the card's previous run ended by `failure`, `release`
   or `cancel`. The engine reads that ending by describing the run.
@@ -5552,7 +5571,7 @@ The fix would then be a field on L1's `dispatch.end`, recorded by its exit-clean
   a heartbeat timeout. The workflow hands the dispatch that cause.
 - `report` counts redos by cause.
 
-From #1602's merge, L3 also records `merge.release` under the card as it releases a merge claim,
+From #2044's merge, L3 also records `merge.release` under the card as it releases a merge claim,
 once the claim's run has closed and rule 2 of "Activities" holds. The release check stops at it
 ("The release check"). No existing event fits: `merge.end` comes before the removal and the settle
 the claim still runs, and `slot.release` feeds throughput and utilization, which count slots. A
@@ -5674,15 +5693,15 @@ CLI and config row.
 
 | Budget | Production lines |
 |---|---|
-| L0 | 4,240 |
+| L0 | 4,260 |
 | L1 | 2,160 |
 | L2 | 2,445 |
 | The gate | 45 |
-| L3 | 3,310 |
+| L3 | 3,520 |
 | L5 | 530 |
 | L6 | 0 |
-| CLI and config | 3,190 |
-| **Package** | **15,920** |
+| CLI and config | 3,250 |
+| **Package** | **16,210** |
 
 The re-platform moves 250 lines to L0, for the Temporal adapter, and 300 to L3, for the workflows,
 the activities and the workers. Both come from L6's row, which no code spends yet. The sizes of the
@@ -5788,6 +5807,14 @@ The sizes are judgments. Their premise is the lines #2041 measured with `npm run
 2026-12-30, with `main` at `390ecac5` merged into it: L0 at 4,217, L1 at 2,118, L5 at 529, and the CLI
 and config at 3,189. The merge of #2130's change moved L1's measurement from 1,959. That change added
 160 lines to L1 and raised its row by 150, so a rise of 10 for this look no longer fitted.
+
+Claiming through the Temporal Service from `rigger run` and `rigger once` (#2043) raises L3's row by
+210, the CLI and config row by 60 and L0's by 20, and the package total by 290. The owner ruled so on
+2026-12-31, at 2043#8265644111 and 2043#8267944204, and raised L3's row and the package total by 10
+more on 2027-01-01, at 2043#8282171970. `npm run budget:package` measures `src/scheduling/` at 3,519
+lines at the head, `src/cli/` and `src/config/` at 3,248, and `src/substrate/` at 4,256, with
+#2238's rises beside these. Each rise is
+the row's excess over its value at the merge base, rounded up to the next ten.
 
 CI runs one check, against the package total. A layer that grows past its own row is a review
 finding rather than a build failure, and the rows are the agreed split rather than one gate each.

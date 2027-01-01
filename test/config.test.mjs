@@ -702,7 +702,7 @@ test('a provisioning step with no select, or selecting one label or two, is acce
   assert.deepEqual(validate(withStep({ run: 'brew install vhs', select: { labels: ['area:demo', 'area:docs'] } })), []);
   assert.deepEqual(validate(rigger), []);
   const template = (await import('../templates/rigger.config.mjs')).default;
-  assert.deepEqual(validate({ ...template, repo: 'acme/widgets', board: { ...template.board, project: 12 } }), []);
+  assert.deepEqual(validate({ ...template, repo: 'acme/widgets', board: { ...template.board, project: 12 }, temporal: { ...template.temporal, namespace: 'widgets' } }), []);
 });
 
 // A step selecting no label would provision no card, which its author did not write.

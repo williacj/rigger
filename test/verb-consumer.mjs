@@ -25,8 +25,14 @@ export const REFUSED = card(11, 'Ready', { body: 'Why this matters, and nothing 
 /** The template's kinds, each listing no provisioning step, so a claimed card's attempt runs none. */
 export const KINDS = Object.fromEntries(Object.entries(template.kinds).map(([name, kind]) => [name, { ...kind, provisioning: [] }]));
 
-/** The consumer's config: the template's, with its repository, its board and N `concurrency` filled in, and kinds listing no provisioning. */
-export const consumerConfig = (concurrency) => ({ ...template, repo: REPO, board: { ...template.board, project: PROJECT }, concurrency, kinds: KINDS });
+/**
+ * The consumer's `temporal` key: an address nothing listens on, so a test that reaches for the
+ * Service without naming the dev server fails at once rather than reaching another Service.
+ */
+export const TEMPORAL = { address: '127.0.0.1:1', namespace: 'widgets', tls: false };
+
+/** The consumer's config: the template's, with its repository, its board, N `concurrency` and its `temporal` key filled in, and kinds listing no provisioning. */
+export const consumerConfig = (concurrency) => ({ ...template, repo: REPO, board: { ...template.board, project: PROJECT }, concurrency, kinds: KINDS, temporal: TEMPORAL });
 
 /** The agent file each of `roles` in `settings` names, every role unless told otherwise, as the files a consumer commits. */
 export const agentFiles = (settings, roles = Object.keys(settings.roles)) => Object.fromEntries(roles.map((role) => [settings.roles[role].agent, `# ${role}\n`]));

@@ -32,7 +32,7 @@ export const FORGE_TIMEOUT = 60_000;
  * `input`, where a runner gives it, is the command's standard input. A call given none reads none,
  * as the process adapter starts a command given no input. `call.end` holds none of it.
  */
-async function throughL0(command, args, { emitter, timeout, side, input }) {
+export async function throughL0(command, args, { emitter, timeout, side, input }) {
   const began = performance.now();
   let result, failure;
   try {

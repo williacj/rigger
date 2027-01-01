@@ -8,7 +8,7 @@ import fs, { writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
 
-import { run } from '../src/cli/run.mjs';
+import { run } from './inline-verbs.mjs';
 import { admissionOf, closerText, moduleOver, removeClosers, seed } from './admission-world.mjs';
 import { START, manualClock, reportWorld } from './clock-report-world.mjs';
 import { seedRepositoryAt } from './fake-gh.mjs';

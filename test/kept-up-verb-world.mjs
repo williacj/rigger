@@ -10,7 +10,7 @@ import { temporaryDirectory } from './temporary-directory.mjs';
 import { COLUMNS, FIELDS, PROJECT, REPO, consumerConfig, agentFiles } from './verb-consumer.mjs';
 import { START } from './clock-report-world.mjs';
 import { onClock } from './clock-report-verb-world.mjs';
-import { run as runVerb } from '../src/cli/run.mjs';
+import { run as runVerb } from './inline-verbs.mjs';
 
 /** A report trigger whose first occurrence is an hour after `START`. */
 export const HOURLY_REPORT = { hourly: { interval: 3_600_000, anchor: new Date(START).toISOString(), catchUp: 'skip', job: 'report' } };

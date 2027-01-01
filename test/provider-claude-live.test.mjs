@@ -30,6 +30,7 @@ import { installFakeGh, seedRepository } from './fake-gh.mjs';
 import { forgeStore } from './in-process-fixtures.mjs';
 import { handleOn } from './loop-world.mjs';
 import { consumerConfig } from './verb-consumer.mjs';
+import { serviceTemporalNow } from './service-consumer.mjs';
 import { detachedWorktreeAt, gitIn, repositoryAt, worktreeAt } from './git-repository.mjs';
 import { eventsOf } from './claude-live.mjs';
 import { dirname } from 'node:path';
@@ -345,7 +346,7 @@ async function liveEscalation(t, { routed = false, negative = false } = {}) {
     assert.equal(command, 'gh');
     return store.answer(args, { cwd: directory, now: () => new Date().toISOString() });
   };
-  const config = { ...consumerConfig(1), escalate: routed ? { ambiguous: 'pm' } : undefined,
+  const config = { ...consumerConfig(1), temporal: serviceTemporalNow(import.meta.url), escalate: routed ? { ambiguous: 'pm' } : undefined,
     kinds: { change: { select: { labels: ['type:change'] }, maker: 'engineer', judges: ['owner'] } },
     roles: { engineer: { agent, provider: 'claude', tier: 'standard', timeout: SESSION }, pm: { agent: roleAgent, provider: 'claude', tier: 'standard', timeout: SESSION } } };
   config.board = { ...config.board, priority: undefined };

@@ -36,6 +36,7 @@ import * as L1 from '../src/execution/workspace.mjs';
 import { openSink } from '../src/observation/sink.mjs';
 import { ended, holdingCheckout } from './process-fixtures.mjs';
 import { hidingOtherAdds } from './process-fixtures.mjs';
+import { serviceTemporalNow } from './service-consumer.mjs';
 
 /**
  * A repository whose `origin` is a local bare repository, in a scratch directory torn down with
@@ -884,7 +885,7 @@ test('the push side pushes the stream through L0\'s process adapter to a local b
 // proves R-RECORD-13
 test('recording handed L5\'s push, telemetry.push true, pushes its stream at its return through the push side\'s default spawn and L0\'s process adapter, and origin\'s refs/rigger/events holds that stream', async (t) => {
   const { origin, repository } = clonedFromOrigin(scratch(t));
-  const config = { ...template, repo: 'acme/widgets', board: { ...template.board, project: 3 }, telemetry: { push: true } };
+  const config = { ...template, repo: 'acme/widgets', board: { ...template.board, project: 3 }, temporal: serviceTemporalNow(import.meta.url), telemetry: { push: true } };
   const lines = [];
   // Work that names the repository and its admitted config, and records one event of the run's own, as `once` does.
   const marking = ({ sink, name, admitted }) => {

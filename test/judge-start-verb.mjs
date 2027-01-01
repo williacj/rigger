@@ -25,10 +25,10 @@ const REFUSALS = {
   timeout: "event.layer === 'L0' && event.event === 'timeout.killed'",
 };
 
-/** Runs the bin in one fresh consumer, with an optional refusal at the real JSONL append boundary. */
-export function judgeVerbWorld(t, refusal) {
+/** Runs the bin in one fresh consumer claiming through the Service `temporal` names, with an optional refusal at the real JSONL append boundary. */
+export function judgeVerbWorld(t, refusal, temporal) {
   const directory = scratch(t);
-  const settings = structuredClone(consumerConfig(1));
+  const settings = { ...structuredClone(consumerConfig(1)), temporal };
   settings.kinds.change = { ...settings.kinds.change, judges: ['reviewer'] };
   const probe = ['survivor', 'timeout'].includes(refusal);
   settings.roles.reviewer = { ...settings.roles.reviewer, provider: probe ? 'codex' : 'claude' };

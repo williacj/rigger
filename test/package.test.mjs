@@ -29,6 +29,7 @@ import { ROUND, verdictSaying } from './home-path-cases.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 import { installStandInAgent } from './stub-claude.mjs';
 import { agentFiles } from './verb-consumer.mjs';
+import { serviceTemporalNow } from './service-consumer.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const read = (...parts) => readFileSync(join(root, ...parts), 'utf8');
@@ -304,7 +305,7 @@ test('the installed rigger once, run against a fixture repository and a fake boa
   const config = {
     ...template,
     repo: 'acme/widgets',
-    board: { ...template.board, project: 3 },
+    board: { ...template.board, project: 3 }, temporal: serviceTemporalNow(import.meta.url),
     kinds: Object.fromEntries(Object.entries(template.kinds).map(([name, kind]) => [name, { ...kind, provisioning: [] }])),
   };
   const fixture = withOrigin(repositoryAt(join(directory, 'fixture'), { 'rigger.config.mjs': `export default ${JSON.stringify(config)};\n`, ...agentFiles(config) }), join(directory, 'origin.git'));

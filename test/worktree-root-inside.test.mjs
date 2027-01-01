@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readdirSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { basename, delimiter, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -14,10 +14,11 @@ import { installFakeGh } from './fake-gh.mjs';
 import { repositoryAt, withOrigin, worktreeAt } from './git-repository.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 import { EXIT_IF_WARMING, warmed } from './process-fixtures.mjs';
-import { agentFiles } from './verb-consumer.mjs';
+import { agentFiles, TEMPORAL } from './verb-consumer.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const bin = join(root, JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).bin.rigger);
+/** The command, its `once` and `run` bound to v0's inline per-card path (#2043's grant). */
+const bin = join(root, 'test', 'inline-rigger.mjs');
 
 /** The consumer's repository and board: not this repository's, so no line here reads as board 6. */
 const REPO = 'acme/widgets';
@@ -36,7 +37,7 @@ const KINDS = Object.fromEntries(Object.entries(template.kinds).map(([name, kind
 const config = (worktreeRoot) => ({
   ...template,
   repo: REPO,
-  board: { ...template.board, project: PROJECT },
+  board: { ...template.board, project: PROJECT }, temporal: TEMPORAL,
   concurrency: 1,
   kinds: KINDS,
   worktrees: worktreeRoot === undefined ? template.worktrees : { ...template.worktrees, root: worktreeRoot },
@@ -70,7 +71,7 @@ function installAgentCli(dir) {
 }
 
 /**
- * Runs the real bin's `verb` from `cwd`, with a fake `gh` holding the one ready card first on PATH
+ * Runs the command's `verb` from `cwd`, with a fake `gh` holding the one ready card first on PATH
  * and an agent CLI stand-in beside it. Answers what it printed and exited, and the fake's model.
  */
 function ranFrom(verb, cwd) {

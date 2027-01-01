@@ -59,6 +59,18 @@ export function issueOf(number, escalations) {
 export const ANSWERED = { category: 'ambiguous', reason: 'Which colour should the widget turn?', answer: [by('williacj', 'Blue, as the brand guide says.')] };
 
 /**
+ * Asserts the first maker `agent`, a stand-in, recorded was given `ANSWERED`'s escalation and then
+ * the owner's answer to it, `said` naming what the verb printed.
+ */
+export function givenTheAnswer(agent, said) {
+  const [maker] = agent.runs().filter((run) => run.role === 'engineer');
+  assert.ok(maker, `no maker was dispatched: ${said}`);
+  const asked = maker.input.indexOf(`Escalation 1 (ambiguous): ${ANSWERED.reason}`);
+  const answered = maker.input.indexOf(ANSWERED.answer[0].body);
+  assert.ok(asked !== -1 && answered > asked, `the maker was not given the owner's answer after its escalation: ${maker.input}`);
+}
+
+/**
  * A `once` world over card `number` in `column`, carrying `labels`, its issue `issue` and the repository facts in
  * `repository`, its maker and judge acting as `plan` says, with every agent's request recorded in
  * `requests` as its role, working directory, input and the commit its working directory held when

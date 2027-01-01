@@ -12,14 +12,14 @@ import { gitEnvironment } from '../src/substrate/git-environment.mjs';
 import { readEvents } from '../src/observation/sink.mjs';
 import { pushAtReturn } from '../src/observation/push.mjs';
 import { validate } from '../src/config/validate.mjs';
-import { once } from '../src/cli/once.mjs';
-import { run } from '../src/cli/run.mjs';
+import { once } from './inline-verbs.mjs';
+import { run } from './inline-verbs.mjs';
 import { manualClock } from './clock-report-world.mjs';
 import { forgeStore, logicalAgent } from './in-process-fixtures.mjs';
 import { seedRepositoryAt } from './fake-gh.mjs';
 import { gitIn, repositoryAt, withOrigin } from './git-repository.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
-import { COLUMNS, FIELDS, PROJECT, REPO, card } from './verb-consumer.mjs';
+import { COLUMNS, FIELDS, PROJECT, REPO, TEMPORAL, card } from './verb-consumer.mjs';
 import { absentConfig, minimalConfig } from './optional-config.mjs';
 
 /**
@@ -58,7 +58,7 @@ export function optionalWorld(t, key, {
   assert.deepEqual(validate(settings), [], key + ': the verb receives an admitted config');
   const directory = realpathSync.native(temporaryDirectory('rigger-optional-config-'));
   const consumer = prepare(join(directory, 'consumer'), {
-    'rigger.config.mjs': 'export default ' + JSON.stringify(settings) + ';\n',
+    'rigger.config.mjs': 'export default ' + JSON.stringify({ temporal: TEMPORAL, ...settings }) + ';\n',
     '.gitignore': '.rigger/\n',
     '.claude/agents/engineer.md': '# Engineer\nMake the widget blue.\n',
     '.claude/agents/reviewer.md': '# Reviewer\nCheck the widget.\n',

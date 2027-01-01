@@ -12,13 +12,13 @@ import template from '../templates/rigger.config.mjs';
 import { validate } from '../src/config/validate.mjs';
 import { doctor } from '../src/cli/doctor.mjs';
 import { init } from '../src/cli/init.mjs';
-import { once } from '../src/cli/once.mjs';
+import { once } from './inline-verbs.mjs';
 import { pause } from '../src/cli/pause.mjs';
 import { plan } from '../src/cli/plan.mjs';
 import { recording } from '../src/cli/recording.mjs';
 import { report } from '../src/cli/report.mjs';
 import { resume } from '../src/cli/resume.mjs';
-import { run as runVerb } from '../src/cli/run.mjs';
+import { run as runVerb } from './inline-verbs.mjs';
 import { PUSH_DEFAULTS, pushAtReturn } from '../src/observation/push.mjs';
 import { readEvents } from '../src/observation/sink.mjs';
 import { DATA_REF, pushStream } from '../src/substrate/data-ref.mjs';
@@ -26,6 +26,7 @@ import { gitEnvironment } from '../src/substrate/git-environment.mjs';
 import { EVENT_REFUSED, NOT_STARTED } from '../src/substrate/process.mjs';
 import { writeWhole } from '../src/substrate/standard-error.mjs';
 import { gitIn, repositoryAt, withOrigin } from './git-repository.mjs';
+import { TEMPORAL } from './verb-consumer.mjs';
 import { assertPushEnd, held } from './push-fixtures.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 
@@ -38,7 +39,7 @@ const REPO = 'acme/widgets';
  * runs with telemetry absent.
  */
 const { telemetry: _templateTelemetry, ...TEMPLATE } = template;
-const ADMITTED = { ...TEMPLATE, repo: REPO, board: { ...TEMPLATE.board, project: 3 } };
+const ADMITTED = { ...TEMPLATE, repo: REPO, board: { ...TEMPLATE.board, project: 3 }, temporal: TEMPORAL };
 
 /**
  * The clock every push here reads unless a test names another: one that never moves, so code under

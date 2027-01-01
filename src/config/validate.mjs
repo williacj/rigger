@@ -25,7 +25,11 @@ import { MISSING, checkAcceptanceForm } from '../workflow/form-check.mjs';
 export const PLACEHOLDER = {
   repo: 'OWNER/REPOSITORY',
   project: 'PROJECT_NUMBER',
+  namespace: 'TEMPORAL_NAMESPACE',
 };
+
+/** The refusal of the key at `key` for still holding `placeholder`. */
+const stillHolds = (key, placeholder) => `\`${key}\` still holds \`${placeholder}\`, which is the name the starter config carries where only you can answer it`;
 
 /**
  * Every declaration a consumer may make, by the shape it sits in.
@@ -301,10 +305,7 @@ function readShape(value, shape, path, refusals) {
     // `undefined` on both sides is a rule that names no placeholder against a key declared with
     // no value, which is a refusal the shape earns elsewhere and not this one.
     if (rule.placeholder !== undefined && value[key] === rule.placeholder) {
-      refusals.push(
-        `\`${at(path, key)}\` still holds \`${rule.placeholder}\`, which is the name the starter `
-        + 'config carries where only you can answer it',
-      );
+      refusals.push(stillHolds(at(path, key), rule.placeholder));
     }
     if (rule.keys) readShape(value[key], rule.keys, at(path, key), refusals);
     if (rule.entries) {
@@ -984,6 +985,7 @@ function readTemporal(config, refusals) {
   for (const key of Object.keys(temporal)) {
     if (!TEMPORAL_KEYS.includes(key)) refusals.push(`\`temporal.${key}\` is not a declaration Rigger offers`);
   }
+  if (temporal.namespace === PLACEHOLDER.namespace) refusals.push(stillHolds('temporal.namespace', PLACEHOLDER.namespace));
   if (Object.hasOwn(temporal, 'heartbeat')) readHeartbeat(temporal.heartbeat, refusals);
   if (!Object.hasOwn(temporal, 'tls')) return;
   const { tls } = temporal;
