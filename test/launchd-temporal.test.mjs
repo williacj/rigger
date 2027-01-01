@@ -28,7 +28,7 @@ function valueOf(name) {
 /** The strings of the array value of `name`, in order. */
 const stringsOf = (name) => [...valueOf(name).matchAll(/<string>([^<]*)<\/string>/g)].map((match) => match[1]);
 
-// Rigger decision: D41 rule 9; the facts are the card's "The template's facts" (#1898).
+// Rigger decision: D51 rule 9; the facts are the card's "The template's facts" (#1898).
 test('the Service\'s template keeps the job alive, starts it at load, and labels it com.williacj.rigger.temporal', () => {
   assert.equal(valueOf('Label'), '<string>com.williacj.rigger.temporal</string>');
   assert.equal(valueOf('KeepAlive'), '<true/>');
