@@ -1001,12 +1001,13 @@ back a heartbeat the timer sends (`D40` rule 6).
 
 A re-read runs `consumerConfig` and the validator again, in a worker thread, so the process keeps no
 second copy of the config module. A key that is not live keeps the value read at the start until the
-next start. The validator therefore judges the configuration in effect: each live setting as the
-re-read finds it, beside each setting that is not live as the start read it. Where that
-configuration is invalid, the re-read is refused whole: L3 records the refusal naming the key, and
-each live setting keeps its last valid value. Removing the `clock` block while `run` keeps a trigger
-read at its start is so refused, naming `clock.poll`, and the poll keeps its last valid interval.
-#1599 and #2046 land what a re-read records.
+next start, and L3 records its change once, naming the key. The validator therefore judges the
+configuration in effect: each live setting as the re-read finds it, beside each setting that is not
+live as the start read it. Where that configuration is invalid, the re-read is refused whole, and
+each live setting keeps its last valid value. L3 records the refusal naming the key once for each
+distinct refusal, until a read finds the configuration valid. Removing the `clock` block while `run`
+keeps a trigger read at its start is so refused, naming `clock.poll`, and the poll keeps its last
+valid interval.
 
 ### The release check
 
@@ -5697,11 +5698,11 @@ CLI and config row.
 | L1 | 2,160 |
 | L2 | 2,445 |
 | The gate | 45 |
-| L3 | 3,520 |
+| L3 | 3,560 |
 | L5 | 530 |
 | L6 | 0 |
-| CLI and config | 3,250 |
-| **Package** | **16,210** |
+| CLI and config | 3,280 |
+| **Package** | **16,280** |
 
 The re-platform moves 250 lines to L0, for the Temporal adapter, and 300 to L3, for the workflows,
 the activities and the workers. Both come from L6's row, which no code spends yet. The sizes of the
@@ -5815,6 +5816,12 @@ more on 2027-01-01, at 2043#8282171970. `npm run budget:package` measures `src/s
 lines at the head, `src/cli/` and `src/config/` at 3,248, and `src/substrate/` at 4,256, with
 #2238's rises beside these. Each rise is
 the row's excess over its value at the merge base, rounded up to the next ten.
+
+Making the poll interval live (#2046) raises L3's row by 40 and the CLI and config row by 30, and the
+package total by 70, on 2027-01-01, on the owner's ruling at 2046#8265688110. `npm run
+budget:package` measures `src/scheduling/` at 3,555 lines at the head, and `src/cli/` and
+`src/config/` at 3,273. Each rise is the row's excess over its value at the merge base, rounded up
+to the next ten.
 
 CI runs one check, against the package total. A layer that grows past its own row is a review
 finding rather than a build failure, and the rows are the agreed split rather than one gate each.

@@ -10,7 +10,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { OWNER, validate, worktreeTopic } from '../config/validate.mjs';
 import { killRecordedGroups } from '../execution/run.mjs';
 import { closedCardsHandle, emptyingHandle, escalationDirectoryHandle, judgeDirectoryHandle, removeCardDirectories, scratchRemovalHandle, topicFor, workspaceHandle } from '../execution/workspace.mjs';
-import { liveHeartbeat } from '../config/live.mjs';
+import { liveSettings } from '../config/live.mjs';
 import { configNames } from '../scheduling/activities.mjs';
 import { loop } from '../scheduling/loop.mjs';
 import { serviceEngine } from '../scheduling/workers.mjs';
@@ -211,7 +211,7 @@ export const claimVerb = async (verb, limit, options) => {
  * choose the wording shared by `once` and `run`.
  */
 async function claiming(verb, limit, opened, {
-  target = process.cwd(), packageRoot = PACKAGE, ask, send, host, readTimeout, clock, stop, write = standardOutput, push, inline = false,
+  target = process.cwd(), packageRoot = PACKAGE, ask, send, host, readTimeout, clock, stop, write = standardOutput, push, inline = false, reread = liveSettings,
 } = {}, handed) {
   const { named, refusal } = await settled(verb, opened, { target, packageRoot, ask });
   if (refusal) return refusal;
@@ -653,7 +653,7 @@ async function claiming(verb, limit, opened, {
       facts: factsCall({ config, reads: readsThrough(through)(), cardReads: readsThrough(through), decide, answers: { record: () => readRecord(), sink, refuse: (refusal) => refusals.push(refusal) }, readsBlockers: true }),
       changes: (via) => columnChanges({ config, sink, send: via, cardReads: readsThrough(via), answers: () => readRecord() }),
       maker, notices: engine.notices, admission: engine.admission,
-      readHeartbeat: liveHeartbeat({ target: named, started: config, emitter: sink.emitter({ layer: 'L0' }) }).read,
+      readHeartbeat: engine.readHeartbeat,
       makerOf: (item) => config.kinds[kindOf(item, config.kinds, config.epicLabel).kind].maker,
       names: configNames({ ...config, provisioning: config.provisioning ?? {} }),
       directories: async (recording) => ({
@@ -679,7 +679,9 @@ async function claiming(verb, limit, opened, {
   // (the architect's ruling 2, P7, on #467), and no maker: L3 dispatches it through L1.
   const [settledRun] = await Promise.allSettled([(async () => {
     const drained = push === undefined ? undefined : (handOver) => push({ sink, run: opened.run, config, repository: named, directory: state, handOver });
-    l3 = loop({ host, config, board, decide, facts, l2, sink, kill, workspace, workspaceTip, workspaceLeft, judgeDirectory, escalationDirectory, removeDirectories, removeScratch, emptyDirectory, closedCards, state, readRecord, environment: process.env, run: opened.run, clock, drained, counting, claims: engine?.claims, memory });
+    // `reread` makes the live settings' reader, and is `null` only where a test keeps the start's values.
+    const liveConfig = reread?.({ target: named, started: config, emitter: sink.emitter({ layer: 'L0' }) });
+    l3 = loop({ liveConfig, host, config, board, decide, facts, l2, sink, kill, workspace, workspaceTip, workspaceLeft, judgeDirectory, escalationDirectory, removeDirectories, removeScratch, emptyDirectory, closedCards, state, readRecord, environment: process.env, run: opened.run, clock, drained, counting, claims: engine?.claims, memory });
     return verb === 'run' ? l3.run({ handOver, stop }) : l3.pull(limit, { seen: (held) => { seen = held; } });
   })()]);
   await engine?.close();

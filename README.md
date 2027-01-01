@@ -388,7 +388,10 @@ and how to connect:
   is `false`.
 
 A change to any of these takes effect at the next start of `rigger run`. `rigger doctor` reports
-whether it reaches the Service and the Namespace, and whether `RiggerStep` is registered.
+whether it reaches the Service and the Namespace, and whether `RiggerStep` is registered. Three
+settings are live: `temporal.heartbeat.timeout`, `temporal.heartbeat.interval` and `clock.poll`.
+Change one while `rigger run` runs and it takes effect without a restart. A change to any other
+setting waits for the next start.
 
 Almost every feature is optional. A project with a dozen roles and binding decision documents runs
 the full set. A project with one command that checks its work runs the minimum, and an absent

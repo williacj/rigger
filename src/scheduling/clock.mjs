@@ -15,11 +15,14 @@ import { whenElapsed } from '../substrate/process.mjs';
  * by name, each through `fire`, which answers whether it settled the occurrence. Polls run one
  * at a time independently of firings, so an opening cannot hold back the board. A due poll
  * calls `polled`, which answers whether to poll again, `interval` milliseconds after it settled.
+ * `readPoll`, where given, is asked for that interval each time a poll is set, and `interval` is
+ * what it last answered; a poll already set keeps its time, and an answer of none sets no poll.
  * Answers `{ poll, stop, started }`: `poll` starts polling, `stop` cancels the timer for good, and
  * `started` settles once the start's wake has fired what was missed. `stop` also answers the
  * settling of callbacks already in flight.
  */
-export function clockWakes({ triggers, poll: interval } = {}, clock = {}, { fire, polled }, { armings = new Map(), started } = {}) {
+export function clockWakes({ triggers, poll } = {}, clock = {}, { fire, polled, readPoll }, { armings = new Map(), started } = {}) {
+  let interval = poll;
   const entries = Object.entries(triggers ?? {}).filter(([name]) => armings.has(name));
   const now = clock.now ?? Date.now;
   const last = new Map(entries.map(([name, trigger]) => {
@@ -40,6 +43,20 @@ export function clockWakes({ triggers, poll: interval } = {}, clock = {}, { fire
     const occurrence = waking ? Infinity : Math.min(...entries.map(([, trigger]) => schedule(trigger, now()).next ?? Infinity));
     const next = Math.min(occurrence, polling ? Infinity : pollAt ?? Infinity, waking ? Infinity : retryAt ?? Infinity);
     if (next !== Infinity) cancel = whenElapsed(Math.max(0, next - now()), wake, { schedule: clock.schedule, cancel: clock.cancel, hold: true });
+  };
+  /** Sets the next poll an interval from now, the interval read as it is set. */
+  const setPoll = () => {
+    const from = now();
+    const set = (read) => {
+      interval = read;
+      pollAt = read === undefined ? undefined : from + read;
+      arm();
+    };
+    if (readPoll === undefined) return set(interval);
+    const setting = readPoll().then(set);
+    callbacks.add(setting);
+    setting.then(() => callbacks.delete(setting), () => callbacks.delete(setting));
+    return setting;
   };
   const tick = async () => {
     if (!active) return;
@@ -68,7 +85,7 @@ export function clockWakes({ triggers, poll: interval } = {}, clock = {}, { fire
         pollAt = undefined;
         arm();
         try {
-          if (await polled()) pollAt = now() + interval;
+          if (await polled()) await setPoll();
         } finally {
           polling = false;
         }
@@ -85,10 +102,7 @@ export function clockWakes({ triggers, poll: interval } = {}, clock = {}, { fire
   };
   return {
     started: wake(),
-    poll: () => {
-      pollAt = now() + interval;
-      arm();
-    },
+    poll: () => { setPoll(); },
     stop: () => {
       active = false;
       cancel();
