@@ -227,8 +227,9 @@ The branch was rebased from `2d893297`, #2213's head, onto `716a1d69`.
 
 ## Evidence
 
-The code is at `6a2f9a12`; `43be5f01` adds the budget rows, and the last commit adds this section
-alone.
+The code before the attacker's fixes is at `6a2f9a12`; `43be5f01` adds the budget rows. The
+subsection "At the attacker's fixes" holds the evidence at `f9692252`. The rest of this section is of
+the earlier heads.
 
 ### Suites
 
@@ -249,6 +250,59 @@ alone.
   spec-style, paths, added-timer).
 - **Host files not run.** The host tier's other files were not run here and stay unproved until CI
   runs them.
+
+### At the attacker's fixes
+
+The fixes are at `f9692252`. The last commit adds this subsection and the receipts' lines alone.
+
+- **`npm test`**, in the suite slot, on the tree of `f9692252` before it was committed: 12,264
+  tests, 4 failures.
+  - One was the test matrix, which a `// proves` line split across two lines made stale. The line
+    was joined and the matrix regenerated before the commit.
+  - Three were in `test/fake-gh.test.mjs`: "E-C P2-A4r", "E-C P1/P2/P3-A1" and "the fake gh and
+    adapter command inventories agree". Each probes the real `gh`, which this session's shell
+    replaces with a function. The same three fail at the merge base `716a1d69` under
+    `sh test/suite.sh test/fake-gh.test.mjs` in a scratch worktree, 51 of 54 passing. They are this
+    host's, not the change's, and stay unproved here until CI runs them.
+- **Pre-commit hook** at `f9692252`: 7,326 tests, 0 failures, 2 todo.
+- **Affected host files**: the same 25 files under the host tier's dev server, at `f9692252`, in three runs.
+  - **The first run** reached the first 17 files before the suite slot's 1,750-second bound ended
+    it, during `restart-concurrency`: 487 pass and 1 fail.
+  - **The second run** covered the last 8 files and `provider-claude-live` again: 180 pass and 1 fail.
+  - **The one failure** both times was `provider-claude-live`'s "the live Claude fixture answers the
+    pull request lookup". `test/maker-git-live.mjs` clones to `$TMPDIR/origin.git` and leaves it
+    there, and this session's runs reuse one `TMPDIR`, so the clone found the earlier one.
+    - Once that leftover was removed, the file ran alone: 3 pass, 0 fail, 18 skipped.
+    - The suite gives each run a fresh `TMPDIR`, so the suite never meets this. The file's line
+      predates #2043.
+  - **Across the 25 files** no test of the change failed.
+- **Mutation receipts** (`npm run mutation:receipt`, `--count 1`) at `f9692252`. Each mutant was
+  killed, and each test passed unmutated.
+  8. **Defect 1.** In `loop.mjs`, `if (trying || (limit` became `if ((limit`. Against "trial card
+     ends each open" in `test/claims.test.mjs`: killed.
+  9. **Defect 2, the first original kept.** In `claimReporter`, `const first = card !== undefined
+     && of(card)?.failure === undefined;` became `const first = card !== undefined;`. Against
+     "claim's report keeps the first": killed.
+  10. **Defect 3, the run guard.** `if (!reports.has(card) || of(card)) reports.set` became
+      `reports.set`. Against the same test: killed.
+  11. **Defect 4.** `holding` lost the judges' failures. Against "notice the forge refuses is
+      given": killed.
+  12. **Defect 5, the activity side.** `report?.signed(card, outcome);` was deleted. Against "signs
+      L1 settles a dispatch": killed.
+  13. **Defect 5, the engine side.** `observeSigns(signs);` in `carried` was deleted. Against "hands
+      the engine a dispatch" in `test/claims.test.mjs`: killed.
+  14. **Defect 6.** `inner?.name === 'ApplicationFailure' ?` became `false ?` in `claimEnded`.
+      Against "card workflow made is given": killed.
+  15. **Defect 2, the original only where named.** The log-id term was dropped from `claimEnded`'s
+      original branch. Against "claim's report keeps the first": killed.
+- **The start's seed has no receipt.** The line `if (run) reports.set(card, ...)` in `serviceEngine`'s
+  `start` runs only over a real Service. The deterministic test seeds the map as that line does.
+  Nothing kills a mutant of the line itself outside the host tier.
+- **Proof reports** (`npm run proof:diff`) at `f9692252` against `716a1d69`:
+  - `test/activities.test.mjs`: 62 tests pass at the head, with no verdict at the base. The file
+    does not load there, since it imports `claimEnded` and `claimReporter`.
+  - `test/claims.test.mjs`: 50 tests pass at the head, with no verdict at the base, as before.
+  - The receipts above stand for the new tests' discrimination.
 
 ### Mutation receipts
 
