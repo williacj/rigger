@@ -45,3 +45,11 @@ unchanged since the commit the inventory names:
   `report.mjs`, `escalation.mjs`, `transitions.mjs`, `judges.mjs`, `loop.mjs`, `workspace.mjs`,
   `facts.mjs`, `sink.mjs`, `push.mjs` and `setup-gate.mjs`. `setup-gate.mjs` is not an instance: it
   reads `settings.created` alone, which no listed activity records.
+- **Checks after that change:** `npm run check:references` and `npm run check:headers` exited 0.
+  `npm test` failed once and then passed twice: 11950 tests, 0 failures, 1 skipped, 2 todo.
+  `npm run preflight -- 2240` at `30597e3b` failed `clean` alone, on the session shell's own output
+  file under `.claude-tmp/`.
+- **Seen outside this card:** that one failing `npm test` run refused `setTimeout` arms of 300000 ms
+  in `test/acceptance-merge.test.mjs` ("once leaves the pull unmerged when a sound judge counts too
+  few items"). It did not recur. It may belong to the loaded-host family of #2156 (judgment); it
+  needs its own card or a join there.

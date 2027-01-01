@@ -195,13 +195,13 @@ its own for each entry.
 
 | Value or function | Set at | Class | Readers where not admissible; does each work from the replacement? |
 |---|---|---|---|
-| `ps`, `lsof` | `host.mjs:10-11`, absolute tool paths | **B** | card's host. `process.mjs` `serviceTracker`, `runCommand`, `containNow`, `killRecordedGroup`, `processSigns`, `processTable`, `commandLines`, `commandName`, `directoriesInUse`. No id stands in: each host supplies its own |
-| `uid()` | `host.mjs:21` | **B**, a user id | card's host. `process.mjs` `listing`, `workingIn`, `commandLines`: they stay there |
-| `pid()` | `host.mjs:22` | **B**, a process id | card's host. `process.mjs` `receiveSignal`, `workingIn`, `commandLines`, `directoriesInUse`: they stay there |
+| `ps`, `lsof` | `host.mjs:9-10`, absolute tool paths | **B** | card's host. `process.mjs` `serviceTracker`, `runCommand`, `containNow`, `killRecordedGroup`, `processSigns`, `processTable`, `commandLines`, `commandName`, `directoriesInUse`. No id stands in: each host supplies its own |
+| `uid()` | `host.mjs:18` | **B**, a user id | card's host. `process.mjs` `listing`, `workingIn`, `commandLines`: they stay there |
+| `pid()` | `host.mjs:19` | **B**, a process id | card's host. `process.mjs` `receiveSignal`, `workingIn`, `commandLines`, `directoriesInUse`: they stay there |
 | `clock.now`, `clock.pause`, `clock.schedule`, `clock.cancel` | `host.mjs:29` | C, L0; yes | the times and durations they answer or take are A-V |
-| `execFile`, `spawn`, `spawnSync`, `killChild`, `signal` | `host.mjs:12-15`, `:28` | C, L0; yes | their arguments and answers (command lines, output, pids) stay on that host |
-| `stat`, `realpath`, `access` | `host.mjs:16-20` | C, L0; yes | they take and answer paths of that host's filesystem |
-| `ending.on`, `.prependListener`, `.removeListener`, `.listeners`, `.listenerCount` | `host.mjs:23-27` | C, L0; yes | they act on that host's process |
+| `execFile`, `spawn`, `spawnSync`, `killChild`, `signal` | `host.mjs:11-14`, `:27` | C, L0; yes | their arguments and answers (command lines, output, pids) stay on that host |
+| `stat`, `realpath`, `access` | `host.mjs:15-17` | C, L0; yes | they take and answer paths of that host's filesystem |
+| `ending.on`, `.prependListener`, `.removeListener`, `.listeners`, `.listenerCount` | `host.mjs:20-25` | C, L0; yes | they act on that host's process |
 
 ### What `state` holds
 
