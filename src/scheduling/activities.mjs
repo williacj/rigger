@@ -17,7 +17,7 @@ import { stepDispatch } from '../execution/step.mjs';
 import { LINE_DELETED, LINE_MOVED, SCRATCH_REFUSED } from '../execution/workspace.mjs';
 import { EVENT_REFUSED, NOT_STARTED, READ_TIMEOUT, whenElapsed } from '../substrate/process.mjs';
 import { dispatchedEscalation } from '../workflow/escalation.mjs';
-import { admissions, heldAs, refusedAgain } from './admission.mjs';
+import { admissions, heldAs, refusedAgain, trialAt } from './admission.mjs';
 import { judgeIdentity } from '../workflow/judges.mjs';
 import { FAILURE_TYPES, MARKS } from './failures.mjs';
 import { CODES, coded, recoded } from '../workflow/next-action.mjs';
@@ -741,9 +741,21 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
    */
   const notified = (card) => {
     const hold = holds.get(card);
-    // A trial's refused dispatch after another of its provider's is noticed without a comment, as v0's `noticed` has it.
-    const quietly = (notice, closer) => (asked) => notice({ ...asked, quiet: closer?.limit?.trial === true && refusedAgain(closer, admission.read().closers ?? []) });
-    hold.notice ??= hold.closer.then((closer) => noticed((notice) => notices.hold({ card, answer: hold.answer, closer, notice: quietly(notice, closer) })));
+    // A trial's refused dispatch is noticed as v0's `noticed` has it: without a comment where it
+    // doubles the wait after another, and naming when its trial card comes where it gives a reset time.
+    const quietly = (notice, closer) => (asked) => {
+      const listed = closer?.limit?.trial === true ? admission.read().closers ?? [] : undefined;
+      return notice({ ...asked, ...(listed && { quiet: refusedAgain(closer, listed), trialAt: trialAt(closer, listed) }) });
+    };
+    // One with a reset time first follows each status issue the closers name, as L3's trigger does, so
+    // a close of the owner's has lifted the holds it followed before the notice says when a trial card
+    // comes (`R-SCHED-177`). A follow that fails is made again at the engine's next follow.
+    const following = async (closer) => {
+      const issues = closer?.limit?.trial === true && closer.limit.resetsAt !== undefined ? (admission.read().closers ?? []).flatMap(({ issue }) => issue ?? []) : [];
+      for (const issue of new Set(issues)) await noticed((notice) => notices.follow({ issue: Number(issue), notice })).catch(() => {});
+      return closer;
+    };
+    hold.notice ??= hold.closer.then(following).then((closer) => noticed((notice) => notices.hold({ card, answer: hold.answer, closer, notice: quietly(notice, closer) })));
     hold.notice.catch(() => {});
     return hold.notice;
   };

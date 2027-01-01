@@ -34,13 +34,13 @@ export const limitReason = ({ card, role, dispatch, limit: { provider, resetsAt 
  * Where no `hold` answer is at hand, as at a later trigger, the closer's usage limit `limit` says
  * the same of the limit (`R-SCHED-177`). It names no home directory (`R-SAFE-13`).
  */
-export function holdBody({ id, reason, run, hold, admission, limit: linked }) {
+export function holdBody({ id, reason, run, hold, admission, limit: linked, trialAt }) {
   const limit = hold?.limit ?? linked;
   const attempts = hold === undefined || limit !== undefined ? [] : [hold.firstFailure, hold.failure];
   const dispatches = (limit === undefined ? attempts : [hold]).map((failure) => failure?.dispatch).filter((dispatch) => dispatch !== undefined);
   const lines = [
     ...(hold === undefined ? [] : [`- Card: #${hold.card}`]),
-    ...(limit === undefined ? [] : [`- Provider: ${limit.provider}`, `- Limit resets: ${limit.resetsAt ?? 'not known'}`, `- ${admitsAgain(limit)}`]),
+    ...(limit === undefined ? [] : [`- Provider: ${limit.provider}`, `- Limit resets: ${limit.resetsAt ?? 'not known'}`, `- ${admitsAgain(limit, trialAt)}`]),
     ...attempts.map((failure, at) => `- Attempt ${at + 1}: ${failure.class}, ${failedPart(failure)}`),
     ...(dispatches.length === 0 ? [] : [`- Dispatch ids: ${dispatches.join(', ')}`]),
     `- Run: ${run}`,
@@ -51,18 +51,21 @@ export function holdBody({ id, reason, run, hold, admission, limit: linked }) {
 
 /**
  * When Rigger admits cards again after usage limit `limit` (`R-SCHED-177`, `R-SCHED-178`): at its
- * reset time where its CLI gave one, and otherwise once a trial card's dispatch meets no limit.
+ * reset time where its CLI gave one, and otherwise once a trial card's dispatch meets no limit. A
+ * trial's refusal with a reset time that leaves a limit with none says when its trial card comes, `trialAt`.
  */
-const admitsAgain = ({ provider, resetsAt }) => (resetsAt === undefined
+const admitsAgain = ({ provider, resetsAt }, trialAt) => (trialAt !== undefined
+  ? `Rigger admits one trial card at ${trialAt}, and admits cards again once that card's dispatch on ${provider} meets no usage limit`
+  : resetsAt === undefined
   ? `Rigger admits cards again once a trial card's dispatch on ${provider} meets no usage limit; it admits one an hour after this close, and doubles that wait, up to 24 hours, for each trial the limit refuses`
   : `Rigger admits cards again at ${resetsAt}, when the limit resets`);
 
 /**
  * The comment for hold `id` on a status issue already open (`R-SCHED-25`): its closer's `reason`,
  * the failing `card` where the hold names one, and, for a usage limit `limit`, when Rigger admits
- * cards again. A trial's refused dispatch says so. It names no home directory (`R-SAFE-13`).
+ * cards again, as `admitsAgain` says with `trialAt`. A trial's refused dispatch says so. It names no home directory (`R-SAFE-13`).
  */
-export const holdComment = ({ id, reason, card, limit }) => withoutHome(`${limit?.trial ? 'Rigger\'s trial card met the usage limit again, so admission stays closed' : 'Rigger closed admission again'}: ${reason}\n\n${card === undefined ? '' : `- Card: #${card}\n`}${limit === undefined ? '' : `- ${admitsAgain(limit)}\n`}${card === undefined && limit === undefined ? '' : '\n'}${holdLine(id)}\n`);
+export const holdComment = ({ id, reason, card, limit, trialAt }) => withoutHome(`${limit?.trial ? 'Rigger\'s trial card met the usage limit again, so admission stays closed' : 'Rigger closed admission again'}: ${reason}\n\n${card === undefined ? '' : `- Card: #${card}\n`}${limit === undefined ? '' : `- ${admitsAgain(limit, trialAt)}\n`}${card === undefined && limit === undefined ? '' : '\n'}${holdLine(id)}\n`);
 
 /** The comment Rigger leaves on each status issue it closes once usage limits reset (`R-SCHED-180`). */
 const RESET = 'Rigger reopened admission: the usage limit that closed it has reset.\n';
@@ -124,19 +127,20 @@ function noticeIn(ids, status, opened, timeline) {
 }
 
 /**
- * Whether the notice standing on an issue L2 read was closed since it was last written: the
- * timeline shows a close made while the issue carried the status label `status`, after every
- * comment naming a hold that counts as `noticeIn` says.
+ * The hold whose notice is the latest on an issue L2 read, counting a comment as `noticeIn` does: the
+ * last of `opened`, the hold the opening names by an account with write access, or null, and the
+ * comments naming a hold. Null where none names one, or where a close, made while the issue carried
+ * the status label `status`, follows that notice.
  */
-function closedSince(status, timeline) {
+function latestNotice(status, opened, timeline) {
+  let latest = opened;
   let labelled = false;
-  let closed = false;
   for (const entry of timeline) {
     if (entry.label === status) labelled = entry.kind === 'labeled';
-    if (entry.kind === 'comment' && holdOf(entry.body) !== null && WRITERS.includes(entry.permission) && !entry.edited) closed = false;
-    if (entry.kind === 'closed' && labelled) closed = true;
+    if (entry.kind === 'comment' && holdOf(entry.body) !== null && WRITERS.includes(entry.permission) && !entry.edited) latest = holdOf(entry.body);
+    if (entry.kind === 'closed' && labelled) latest = null;
   }
-  return closed;
+  return latest;
 }
 
 /**
@@ -144,8 +148,8 @@ function closedSince(status, timeline) {
  * item writes `items`, placing by `columns` and recording through `sink`. It answers, for one hold's
  * `closer` as L3 listed it, an async generator L3 drives (the architect's placement ruling on
  * #1016): each value it yields is the rename the closer is to take, `{ rename: 'after' | 'issue',
- * number }`, which L3 makes through `admission.mjs` and hands back unread, as `next(outcome)`, before
- * L2 writes again. L2 holds no admission handle and no callback. Where a rename found its closer
+ * number }`, with `beside`, a hold's id, for a silent refusal's. L3 makes it through `admission.mjs`
+ * and hands it back unread, as `next(outcome)`, before L2 writes again. L2 holds no admission handle and no callback. Where a rename found its closer
  * gone, L3 ends the call, and L2 writes nothing more. It returns `{ issue }`, the status issue, or
  * `{ failed }`, naming the step it stopped at and the cause, and, where the forge made that step's
  * write, its `made` mark, and any `unrecorded` events where the sink refused them. Where the step was
@@ -156,10 +160,13 @@ function closedSince(status, timeline) {
  * follows the notice there, as `ARCHITECTURE.md`, "Failure model", says: it answers `{ issue,
  * closed: true }` where the notice closed for that hold, for L3 to remove its closer; places the
  * issue in Owner where it is still the notice, first commenting where the notice never reached it;
- * and otherwise finds or opens another, as the hold's steps 2 to 6 do. A trial's closer, which a
- * `quiet` refusal links without a comment, follows the notice of the holds `beside`, the ids of the
- * other closers naming that issue, as well as its own, where its own never reached the issue. Any
- * other closer follows its own notice alone, and comments where that notice never reached the issue.
+ * and otherwise finds or opens another, as the hold's steps 2 to 6 do. A `beside-` closer follows
+ * the notice of the hold its name records where its own never reached the issue; any other closer
+ * follows its own alone. Either comments where no notice it follows reached the issue. A trial's
+ * refusal reads the timeline of the issue it picks before L3 attaches it, and, `quiet`, is attached
+ * beside the latest notice there with no close after it, naming that notice's hold, with no
+ * comment, so no close before it lifts it. `trialAt` is when the trial card a trial's refusal with a reset time leaves is due, for
+ * the comment or body to say.
  *
  * The function also carries `close`, `rigger resume`'s third step.
  */
@@ -167,7 +174,7 @@ export function statusNotice({ reads, writes, board, items, columns, sink }) {
   const status = FIXED_LABELS.status;
   /** Whether `issue`, as `readIssue` answers it, is open and carries the status label. */
   const isStatus = (issue) => issue !== null && issue.state === 'open' && issue.labels.includes(status);
-  async function* notice({ closer, others = [], hold, admission, state, quiet = false, beside = [] }) {
+  async function* notice({ closer, others = [], hold, admission, state, quiet = false, trialAt }) {
     let at;
     // Whether the step that failed read the issue the closer names, so that issue counts as unreadable.
     let reading = false;
@@ -176,9 +183,15 @@ export function statusNotice({ reads, writes, board, items, columns, sink }) {
       at = named;
       return act();
     };
-    /** Answers the rename to `rename` `number`, for L3 to make; the outcome L3 hands back failing it fails the call. */
-    async function* renamed(rename, number) {
-      const outcome = yield { rename, number };
+    /** The hold `issue`'s opening names, where an account with write access opened it, or null. */
+    const opener = async (issue) => (holdOf(issue?.body) !== null && issue.author !== null
+      && WRITERS.includes(await step(`read ${issue.author}'s permission`, () => reads.readPermission(issue.author))) ? holdOf(issue.body) : null);
+    /**
+     * Answers the rename to `rename` `number`, beside the notice of hold `beside` where given, for L3 to
+     * make; the outcome L3 hands back failing it fails the call.
+     */
+    async function* renamed(rename, number, beside = null) {
+      const outcome = yield { rename, number, ...(beside !== null && { beside }) };
       at = 'rename the closer';
       if (outcome?.status === 'rejected') throw outcome.reason;
     }
@@ -205,15 +218,15 @@ export function statusNotice({ reads, writes, board, items, columns, sink }) {
       /** Where the notice of the holds `ids` stands on the issue, as `noticeIn` says. */
       const standing = async (ids) => noticeIn(ids, status, ids.includes(holdOf(issue.body)) && issue.author !== null
         && WRITERS.includes(await step(`read ${issue.author}'s permission`, () => reads.readPermission(issue.author))), timeline);
-      // A refusal L3 calls `quiet`, linked without a comment, has as its notice that of the holds
-      // beside it on the issue; one its own notice reached, or any other, has only that, so no close
-      // before it counts, and a notice it still owes is made below.
+      // A `beside-` closer, linked without a comment, has as its notice that of the hold its name
+      // records, read from the issue alone; one its own notice reached, or any other, has only that,
+      // so no close before it counts, and a notice it still owes is made below.
       const own = await standing([closer.id]);
-      const { closed, reached } = own.reached || !quiet ? own : await standing([closer.id, ...beside]);
+      const { closed, reached } = own.reached || closer.beside === undefined ? own : await standing([closer.id, closer.beside]);
       reading = false;
       if (closed) return 'closed';
       if (!isStatus(issue)) return 'gone';
-      if (!reached && !quiet) await step(`comment on issue #${number}`, () => writes.postIssueComment(number, holdComment({ id: closer.id, reason: closer.reason, card: hold?.card, limit: closer.limit })));
+      if (!reached) await step(`comment on issue #${number}`, () => writes.postIssueComment(number, holdComment({ id: closer.id, reason: closer.reason, card: hold?.card, limit: closer.limit, trialAt })));
       return 'notice';
     };
     try {
@@ -266,15 +279,16 @@ export function statusNotice({ reads, writes, board, items, columns, sink }) {
       }
       number ??= (await step(`read the open issues labelled ${status}`, () => reads.readLabelledIssues(status)))[0];
       if (number !== undefined) {
-        // A refusal linked without a comment follows the notice standing on the issue, so where that
-        // notice was closed since it was written, as by the owner's close and reopen, it comments.
-        // The read comes before the closer names the issue, so one that fails leaves it naming none.
-        const silent = quiet && !closedSince(status, await step(`read issue #${number}'s timeline`, () => reads.readIssueTimeline(number)));
-        yield* renamed('issue', number);
-        if (!silent) await step(`comment on issue #${number}`, () => writes.postIssueComment(number, holdComment({ id: closer.id, reason: closer.reason, card: hold?.card, limit: closer.limit })));
+        // A trial's refusal reads the timeline first; a quiet one is attached beside the latest notice
+        // standing there with no close after it, naming its hold, with no comment (`R-SCHED-176`). The
+        // reads come before the closer names the issue, so one that fails leaves it naming none.
+        const timeline = closer.limit?.trial === true ? await step(`read issue #${number}'s timeline`, () => reads.readIssueTimeline(number)) : undefined;
+        const leans = quiet ? latestNotice(status, await opener(await step(`read issue #${number}`, () => reads.readIssue(number))), timeline) : null;
+        yield* renamed('issue', number, leans);
+        if (leans === null) await step(`comment on issue #${number}`, () => writes.postIssueComment(number, holdComment({ id: closer.id, reason: closer.reason, card: hold?.card, limit: closer.limit, trialAt })));
       } else {
         yield* renamed('after', await step('read the newest number', () => reads.readNewestNumber()));
-        number = await step('open the status issue', () => writes.openIssue(TITLE, holdBody({ id: closer.id, reason: closer.reason, run: closer.run, hold, admission, limit: closer.limit }), status));
+        number = await step('open the status issue', () => writes.openIssue(TITLE, holdBody({ id: closer.id, reason: closer.reason, run: closer.run, hold, admission, limit: closer.limit, trialAt }), status));
         yield* renamed('issue', number);
       }
       return number;
