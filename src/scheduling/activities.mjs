@@ -509,8 +509,9 @@ async function concluding(held, role, judge, outcome) {
  *   which `decide` passes a judge panel through `eligible`, or none for any other run.
  *
  * `maker(card, left)` is handed what this run kept of the card's maker, `left`: its `outcome`,
- * `dispatch` id and `workspace` path, which what it answers, or the promise it answers settles to,
- * overrides; it is read inside the settle, so what it throws leaves as the settle's failure.
+ * `dispatch` id and `workspace` path, and for a maker that started from the beginning its line's
+ * `branch` and `start`, which what it answers, or the promise it answers settles to, overrides; it
+ * is read inside the settle, so what it throws leaves as the settle's failure.
  */
 export function activities({ board, columns, facts, changes, send, awaited, beaten, maker, notices, admission, sink, readHeartbeat, readRecord = () => [], makerOf = () => undefined, names = { roles: [], steps: [] }, answers = new Map(), reports, memory, now = Date.now, pause = (delay) => new Promise((resolve) => { whenElapsed(delay, resolve, { hold: true }); }), timers = {} }) {
   if (typeof send !== 'function') throw new Error(`L3 was handed no spawn for its activities' forge calls, so it could not stop a write: send is ${typeof send}`);
@@ -1113,8 +1114,8 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
       const hold = attempt.maker === undefined ? {} : await limitSettled(card, item, makerOf(item), attempt.maker);
       return settledAfter(card, 'maker', hold, async () => {
         attempt.settled = true;
-        const left = { outcome: attempt.maker, dispatch: attempt.maker?.dispatch, workspace: attempt.workspace?.path };
-        // `counts` is L1's read of what the maker left unsaved, which #2056 has `maker` answer as `left`.
+        const left = { outcome: attempt.maker, dispatch: attempt.maker?.dispatch, workspace: attempt.workspace?.path, ...(continuing ? {} : { branch: attempt.workspace?.branch, start: attempt.workspace?.start }) };
+        // `counts` is L1's read of what the maker left unsaved, which `maker` answers as `left`.
         const { outcome, dispatch, tip, tipFailure, workspace, noClock, left: counts } = { ...left, ...(await maker(card, left)) };
         const l2 = guarded();
 

@@ -632,18 +632,20 @@ async function claiming(verb, limit, opened, {
     const through = send ?? throughL0;
     const topic = worktreeTopic(config);
     const readsThrough = (via) => (card, dispatch) => repositoryReads(forge, { send: via, emitter: sink.emitter({ layer: 'L0', card, dispatch }) });
-    // What the maker left beyond what the run kept: the tip L1 reads of its line once it exited 0, and
-    // whether no clock trigger is declared, as v0's loop hands L2 both at the maker's settle.
-    const maker = async (card, { outcome, dispatch, workspace: path }) => {
+    // What the maker left beyond what the run kept: the tip L1 reads of its line once it exited 0, what
+    // it left unsaved there, and whether no clock trigger is declared, as v0's loop hands L2 each at the maker's settle.
+    const maker = async (card, { outcome, dispatch, workspace: path, branch, start }) => {
       const noClock = shared !== undefined;
       if (outcome?.status !== 'fulfilled' || outcome.value?.exit !== 0) return { noClock };
+      // What a maker that started from the beginning left, which L2 names where it delivered nothing (`R-LOOP-52`).
+      const left = start === undefined ? undefined : await workspaceLeft({ card, dispatch, path, branch, start });
       try {
         const tip = await workspaceTip({ card, dispatch, path, branch: topicFor(topic, card), repository: named });
         if (typeof tip !== 'string' || tip === '') throw new Error(`L1 found no tip for card #${card}'s line of work`);
-        return { tip, noClock };
+        return { tip, noClock, left };
       } catch (failure) {
         if (failure.code === EVENT_REFUSED) throw failure;
-        return { tipFailure: failure, noClock };
+        return { tipFailure: failure, noClock, left };
       }
     };
     return {
