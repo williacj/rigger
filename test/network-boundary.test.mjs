@@ -2565,7 +2565,6 @@ const REVIEWED_SITES = [
   { file: 'src/scheduling/activities.mjs', text: '    endGroups: async ({ card }) => {', mentions: 1, reason: mentionsOnly('endGroups'), line: 1676 },
   { file: 'src/scheduling/admission.mjs', text: '  return { read, close, open, resume, rename, trial, admit, endTrial, reset, unlimited };', mentions: 1, reason: mentionsOnly('read'), line: 536 },
   { file: 'src/scheduling/loop.mjs', text: '    read: () => {', mentions: 1, reason: mentionsOnly('read'), line: 114 },
-  { file: 'src/scheduling/loop.mjs', text: '      adopted.push({ card, adopted: true, decide, order: order++, ...(merge && { next: { action: \'merge\' } }) });', mentions: 1, reason: mentionsOnly('decide'), line: 367 },
   { file: 'src/scheduling/loop.mjs', text: '      taken.push({ ...pull, card, next, decide, order: order++, scope: memory === undefined ? undefined : { memory }, queueDepth: pulls.length - taken.length - 1, inFlight: slots.size, ...(trying && { trial: true }) });', mentions: 1, reason: mentionsOnly('decide'), line: 391 },
   { file: 'src/scheduling/loop.mjs', text: '        const read = setAsides?.read();', mentions: 1, reason: countedStart('setAsides?.read'), line: 464, programs: ['gh', 'git', 'claude', 'codex', '/bin/sh', '/bin/ps', 'src/substrate/process-table.sh', '/usr/sbin/lsof', '/usr/bin/lsof', 'launchctl'] },
   { file: 'src/scheduling/loop.mjs', text: 'export const labelsUnread = ({ failed = 0, read = 0 } = {}) => failed > read;', mentions: 1, reason: mentionsOnly('read'), line: 657 },
@@ -2920,6 +2919,7 @@ const REVIEWED_SITES = [
   { file: 'src/cli/once.mjs', text: '      const left = start === undefined ? undefined : await workspaceLeft({ card, dispatch, path, branch, start });', mentions: 2, reason: mentionsOnly('dispatch', 'start'), line: 641 },
   { file: 'src/cli/once.mjs', text: '        return { tip, noClock, left };', mentions: 1, reason: mentionsOnly('tip'), line: 645 },
   { file: 'src/scheduling/activities.mjs', text: '        const left = { outcome: attempt.maker, dispatch: attempt.maker?.dispatch, workspace: attempt.workspace?.path, ...(continuing ? {} : { branch: attempt.workspace?.branch, start: attempt.workspace?.start }) };', mentions: 4, reason: mentionsOnly('dispatch', 'start'), line: 1117 },
+  { file: 'src/scheduling/loop.mjs', text: '      adopted.push({ card, adopted: true, decide, order: order++, scope: memory === undefined ? undefined : { memory }, ...(merge && { next: { action: \'merge\' } }) });', mentions: 1, reason: mentionsOnly('decide'), line: 368 },
 ];
 
 /** Table S is copied from the card; offsets and cooked names are independent refusal oracles. */
