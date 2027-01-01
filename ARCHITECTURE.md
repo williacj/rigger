@@ -1423,7 +1423,7 @@ Every state below is under `run`, unless its row says otherwise. "The table" is 
 | only `once` running | nothing fires. Each run waits for the next `rigger run`, and answers from the table by when it is picked up |
 | the event record unreadable at the start | the trigger fires as in any other state, since no firing reads the record |
 | the host sleeps between a try's look for the mark and its write, and wakes after another try of the occurrence fired | two cards can follow for one occurrence. This is outside `R-SCHED-32` (`R-SCHED-164`) |
-| a firing v0 left pending at the switch-over | it is never settled, and a card v0 opened for it stays where v0 left it (`D51` rule 6) |
+| a firing v0 left pending at the switch-over | the engine that fires by Schedules never settles it, and a card v0 opened for it stays where v0 left it. At a rollback, v0 settles it as "Settling a pending firing" gives, under either catch-up policy (`D51` rule 6) |
 
 **Declaration changes,** read at a start under `run`:
 
