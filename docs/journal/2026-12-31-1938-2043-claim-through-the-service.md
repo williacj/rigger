@@ -129,6 +129,8 @@ the merge of #2236, and the rows there come from `ARCHITECTURE.md`'s "Budgets" t
 
 Each rise is the row's excess rounded up to the next ten, within the caps: L3 +200, CLI and config
 +160, L0 +30. The attacker's fixes took L3 from 3,498 to its cap, 3,510; no fact was dropped to fit.
+At round 1's fixes (`e5d54027`) every row measures the same, L3 at 3,510 again; no fact was
+dropped to fit.
 
 ## The pre-round-1 attacker's six defects
 
@@ -210,6 +212,150 @@ Each search ran on the working tree at these fixes.
   - Only `carried` awaits a run's result, through `result`.
   - The `ended.failure` hits at `loop.mjs` 1848 and 1855 are a claim's own outcome.
   - No other instance.
+
+## Round 1's findings
+
+Both judges ruled "needs revision" at `e2a6ca8f`. Their verdicts were the architect's and the
+reviewer's round-1 files. Each fix below started from the judge's probe, added as a failing case to
+the existing test of the invariant it breaks. The searches ran on the tree of `0084891b`.
+
+1. **Live tests ran identical executions** (architect A, reviewer B1). The invariant is `D45`:
+   a host test is added only where a layer's wiring or the host requires it, and tests that reach
+   the same end share one execution.
+   - `test/hold-close-verbs.test.mjs`: the two `once` tests that reached the same hold are now one
+     test, asserting the printed closer line and the closer's run together.
+   - `test/once-host.test.mjs`: the Namespace test and the merge-claim test are now one test. Its
+     first `once` is the Namespace test's, and its second takes the merge.
+   - `test/run.test.mjs`: the same pair for `run` is now one test, the same way.
+   - The table under "Live tests" below gives each remaining live addition.
+2. **A merge the owner ended was set aside** (architect B, reviewer B2). The invariant is
+   `R-STATE-60`: a run the owner cancelled or terminated leaves its card to the board's next
+   decision. `carried`'s merge branch set aside a merge whose failure carried `ended`. It now sets
+   aside none with `ended`, as the branch for other claims already did. The clock-held recovery
+   case in `test/claims.test.mjs` now runs for cancel and for terminate, with a mergeable pull
+   request. It failed before the fix, and passes after it, the card claimed again.
+3. **A merge lane's `continue` lost its maker** (architect C). The invariant is `R-CONFLICT-1`: a
+   merge whose lane answered `continue` at its re-read leaves its maker to the next pull. The
+   claim's result carries the lane's answer as `reached.merge.action`, not as `result.action`.
+   `carried` now reads either. The R-CONFLICT-1 case in `test/claims.test.mjs` now runs for
+   `refused` and for this result shape. The `continue` case hung at its wait before the fix. Its
+   wait is now bounded at twenty polls of the run's clock, so the mutant fails in under a second.
+4. **An unsaved hold let the next card start** (architect D, reviewer B3). The invariant is
+   `R-FAIL-8` and "Failure model": a hold whose closer was not saved, or not known to be, stops the
+   invocation. On the Service path the hold's activity closed admission through the engine's
+   handle, which did not set `unsaved`. The engine now hands out a handle whose `close` sets it,
+   the same function `closing` uses. The not-saved case in `test/hold-close-verbs.test.mjs` now has
+   card 20 waiting behind card 10 at N 1, saved and not saved. Before the fix the not-saved case
+   claimed card 20. After it, neither case claims card 20.
+5. **A late run's original went unlogged** (architect E, reviewer B4). My fix for the attacker's
+   defect 3 introduced this. The invariant is `R-RECORD-9`'s rule that each original is logged
+   exactly once. `take` answered true where `told` refused another run's write, so the wrapper
+   never logged it. `take` now answers true only where the report holds that log id. The two-run
+   case in `test/activities.test.mjs` now runs the late activity through the wrapper. It asserts
+   one log entry with the original, and the new run's report unchanged.
+6. **A refused tip event bypassed the wrapper** (architect G, reviewer B5). The invariant is
+   `R-RECORD-9`: a refused record leaves as `EVENT_REFUSED`, keeping its original and log id.
+   `workerActivities` awaited the maker callback before the wrapped settle. `settleMaker` now
+   awaits it inside the wrapper, and `workerActivities` passes the callback through. A row in the
+   "leaves under the type" table of `test/activities.test.mjs` now has the maker throw
+   `EVENT_REFUSED`. Before the fix it failed, its throw escaping as an unhandled rejection. After
+   it, it leaves under `FAILURE_TYPES.unrecorded`.
+7. **A status close during a trial left old limits standing** (architect F). The invariant is
+   `R-SCHED-175`: a close of the owner's lifts every hold naming that status issue. The engine's
+   `notices.follow` always rejected. It now follows the issue as the trigger's `follow` does: it
+   reads the state, then notifies each hold naming the issue, those with a reset time last, until a
+   notice fails. Row 6g in `test/activities.test.mjs` now also runs on the engine's queue and
+   admission handle. Before the fix three closers stood; after it, only the current closer.
+8. **Ending open claims could skip the due trial** (reviewer B6). My fix for the attacker's defect
+   1 introduced this. The invariant is `R-SCHED-176`, "Admission after a usage limit" step 2: the
+   trial's card is the first eligible card in pull order. The trial's pull ranked only the unclaimed
+   cards, so a card whose open run it had just ended could not be the trial. After ending open runs,
+   the pull now ranks every offered card again. The trial case in `test/claims.test.mjs` now runs
+   with card 1 alone and with [1, 2]. It failed before the fix. After it, both start card 1.
+
+### Searches for other instances
+
+- **Class 1: two live tests whose executions reach the same end.** I read the live additions of
+  the four files in the diff against `716a1d69`, listed in the table below. The three pairs above
+  were the only ones whose fixture and verb matched, apart from the assertion.
+- **Class 2: a claim the owner ended that L3 sets aside.** The search was
+  `grep -n "setAsides?\.add(" src/scheduling/loop.mjs`. It returned 5 lines.
+  - 1821 and 1908 act on a run's result, which no ended run has.
+  - 1923 already excludes `ended`.
+  - 1931 is this fix.
+  - 1858 is v0's merge lane, which no owner ends.
+  - No other instance.
+- **Class 3: a result field read where the claim's report carries it elsewhere.** The search was
+  `grep -n "result\.action\|result?\.action\|reached?\." src/scheduling/loop.mjs`.
+  - 550 and 551 read an L2 answer, not a claim's result.
+  - 1818 and 1890 read `reached` directly.
+  - 1853 is v0's merge lane, which reads `reached.merge`.
+  - 1930 is this fix.
+  - No other instance.
+- **Class 4: a hold's close that does not set `unsaved`.** The search was
+  `grep -n "admissionRecord\.close(\|admission\.close(\|heldClose(" src/scheduling/*.mjs`.
+  - `activities.mjs` 579 is the hold's activity, which now gets `heldClose` as `admission.close`.
+  - `loop.mjs` 984 and 1040 are `heldClose` and v0's `closing`.
+  - `src/cli/once.mjs` 652 is the only place that hands out the handle, `engine.admission`.
+  - No other instance.
+- **Class 5: a wrapper's report that answers "taken" without holding the original.** The search
+  was `grep -n "take:\|report?\.take\|\.take(" src/scheduling/activities.mjs`. It returned the
+  wrapper's one call (272) and `take` itself (302). No other instance.
+- **Class 6: an activity that awaits a callback outside the wrapper.** The search was
+  `grep -n "^    [a-zA-Z]*: async\|bounded(" src/scheduling/workers.mjs src/scheduling/activities.mjs`.
+  - Every activity of `activities` and `dispatchActivities` is wrapped at 1307 and 1698.
+  - `workers.mjs` no longer defines one of its own.
+  - No other instance.
+- **Class 7: a handle the card workflow takes that always refuses.** The search was
+  `grep -n "async () => { throw new Error" src/scheduling/*.mjs src/cli/*.mjs`. It returned no
+  line. `test/workers-world.mjs` holds a refusing `follow` of its own, a test double whose tests
+  call no status notice.
+- **Class 8: a pull that chooses from a list made before it ended runs.** The search was
+  `grep -n "unclaimed\|offered" src/scheduling/loop.mjs`.
+  - Only the ranking at 319 and its re-rank at 380 choose a card.
+  - 335 and 339 weigh cards set aside, before any run ends.
+  - No other instance.
+
+### Live tests
+
+Elapsed times are measurements by `$S/timing.sh`, which is not committed. It used `date +%s` around
+`node --test` over one file at a time, under the host tier's dev server. It ran on this maker's host
+on 2027-01-01, at `716a1d69` and then at `e5d54027`. Every file passed at both.
+
+| File | Base: tests, seconds | Head: tests, seconds |
+|---|---|---|
+| `test/run.test.mjs` | 27, 180 | 33, 292 |
+| `test/once-host.test.mjs` | 9, 28 | 11, 123 |
+| `test/hold-close-verbs.test.mjs` | 44, 108 | 46, 151 |
+| `test/restart-concurrency.test.mjs` | 7, 29 | 17, 171 |
+
+The live additions at the head, with their layer, what requires a live run, and whether they share
+an execution. "Alone" means no other test reaches the same end, so none can share.
+
+| File: test | Layer | Requires a live run | Execution |
+|---|---|---|---|
+| `run`: no scratch directory left after the dispatch (`R-WORK-78`) | L1 under the verb | The file system the real dispatch leaves | Alone: it observes mid-dispatch |
+| `run`: SIGTERM exits within `EXIT_BOUND` | CLI, L1 | A real signal and a real deadline | Alone: the signal ends the run |
+| `run`: claims in its Namespace, then takes a merge claim (`R-WORK-68`) | CLI, L3 | The Service's record of the runs and queues | Shared, by this round |
+| `run`: an owner's cancel is claimed again (`R-STATE-60`) | L3 | The `temporal` CLI as a client of its own | Alone: the board then owes work |
+| `run`: an owner's cancel with `hand-work` is not (`R-STATE-60`) | L3 | As above | Alone: the board's label differs before the cancel |
+| `run`: the owner's answer reaches the maker (`R-ESCALATE-31`) | CLI, L3 | The wiring from the verb to the maker | Alone |
+| `once-host`: claims in its Namespace, then takes a merge claim (`R-WORK-68`) | CLI, L3 | As `run`'s | Shared, by this round |
+| `once-host`: the owner's answer reaches the maker (`R-ESCALATE-31`) | CLI, L3 | As `run`'s | Alone |
+| `hold-close-verbs`: `once` prints the closer and its run (`R-FAIL-8`) | CLI, L3 | The verb's events and output | Shared, by this round |
+| `hold-close-verbs`: an unsaved closer stops `run`, saved and not (`R-FAIL-8`) | CLI, L3 | The verb's exit and pulls | Two executions: the saving differs |
+| `restart-concurrency`: four cards, N 2, killed, restart at N 1 (`R-SCHED-2`, `R-STATE-10`, `R-STATE-12`) | L3, L1 | A real kill and its orphaned processes | Alone; rewritten for the Service |
+| `restart-concurrency`: two open claims, a restart at N 1 (`R-SCHED-2`) | L3 | The Service's record of each run | Alone |
+| `restart-concurrency`: `once` after the kill starts one card | CLI, L3 | As above | Alone: the verb differs |
+| `restart-concurrency`: stopped by SIGTERM or SIGKILL in each of four steps | L3 | A real signal and the Service's record | Eight executions: each stops at a different step or by a different signal |
+
+### CI's `full_host` failure
+
+CI run 53099839454 failed only `suite-slot.test.sh passes every check it holds`, in
+`test/coordinator-suite-slot.test.mjs`. It runs `tools/coordinator/suite-slot.test.sh` with stubs.
+`git diff --stat 716a1d69 e5d54027 -- tools/ test/coordinator-suite-slot.test.mjs test/coordinator-fixtures.mjs test/suite.sh`
+shows no change. So this card does not reach it. It is unrelated and pre-existing, as #2066 and
+#2214 track.
 
 ## The rebase
 
@@ -339,3 +485,40 @@ The fixes are at `f9692252`. The last commit adds this subsection and the receip
 
 - **Host tests.** The new host tests' proof reports were not run, because they need the host tier's
   dev server. The suite runs above stand for them.
+
+### At round 1's fixes
+
+The fixes are at `0084891b`, and `e5d54027` bounds the conflict case's wait. The last commit adds
+round 1's sections of this journal alone.
+
+- **Pre-commit hook.** It ran the deterministic suite at `0084891b`: 7,321 tests, 7,319 pass, 0
+  fail. At `e5d54027` it ran the 52 tests of the file it changed: 0 fail.
+- **Live test files**, at `e5d54027`, as the "Live tests" table gives: every file passed.
+- **`npm run preflight -- 2043`** at `e5d54027`, with this entry's edit uncommitted: every check
+  passed except `clean`, which that uncommitted edit failed.
+- **`npm run preflight -- 2043`** at `e5d54027` with this entry uncommitted: every check passed but
+  `clean`, which this entry's own edit failed.
+- **The other affected host files**, the 21 of the 25 above, at `e5d54027`: 560 tests, 542 pass, 0 fail, 18 skipped.
+- **`test/network-boundary.test.mjs`**: the inventory was regenerated to a fixpoint for the changed
+  lines. Its 18 tests pass.
+
+`npm run mutation:receipt` at `e5d54027`, with the mutant and the test each ran. Each mutant was
+killed, and each test passed unmutated.
+
+1. Finding 5: `take`'s answer became `card !== undefined`. Against "claim's report keeps the
+   first": killed.
+2. Finding 2: the merge branch lost `failure?.ended === undefined &&`. Against "owner cancelled is
+   claimed": killed.
+3. Finding 3: `(result.action ?? reached?.merge?.action)` became `result.action`. Against "whose
+   card needs its maker": killed.
+4. Finding 8: the trial's re-rank was deleted. Against "first eligible card in pull order":
+   killed.
+5. Finding 4: the engine's handle became `admissionRecord`. Against "closer is not saved, rigger
+   run", a host test: killed.
+6. Finding 6: `...(await maker(card, left))` became `...maker(card, left)`. Against "leaves under
+   the type of what the engine acts on": killed.
+7. Finding 7: the engine follow's loop ran over no hold. Against "rows 1a": killed.
+
+`npm run proof:diff` gives no verdict at `716a1d69` for the changed deterministic files:
+`test/activities.test.mjs` and `test/claims.test.mjs` do not load there, as above. The receipts
+stand for the new cases' discrimination.
