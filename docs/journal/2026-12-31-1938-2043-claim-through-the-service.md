@@ -357,6 +357,123 @@ CI run 53099839454 failed only `suite-slot.test.sh passes every check it holds`,
 shows no change. So this card does not reach it. It is unrelated and pre-existing, as #2066 and
 #2214 track.
 
+## Round 2's findings
+
+Both judges ruled "needs revision" at `617552c9`, agreeing on four findings. Each fix started from the
+judges' probe, added as a failing case to the existing test of the invariant it breaks. The fixes are
+at `e3f581ff`, and the searches ran on its tree.
+
+1. **A no-clock run gave a failed maker a second turn after the owner's answer** (architect A,
+   reviewer B1). The invariant is `R-LOOP-19`, with "An answer ends a skip" and "After a non-zero
+   maker exit": a maker whose settle found no work on the forge bars the card's makers for the rest
+   of a no-clock invocation, and an answer does not lift that bar. The Service path remembered only
+   the action, which the answer forgets. `carried` now reads the maker work the claim's report
+   carries (`reached.settled`). It bars the card where that work is absent or unreadable, as the
+   inline `attempt` does. Work the forge holds bars nothing, so the answer still gets the card a
+   maker there.
+   - The case is a new test beside the no-clock maker-memory test in `test/claims.test.mjs`, with
+     subtests absent, unreadable and present. The absent and unreadable subtests started the card
+     twice before the fix. After it they start it once; present starts it twice.
+   - The case stands in for the owner's answer by clearing the memory's actions, as `endSkips`
+     does. It does not drive an answer through the forge.
+   - **Edge: unreadable work is barred, not deferred.** The bar matches the inline `attempt`, which
+     bars any maker work other than `present` (`loop.mjs`, the settle in `attempt`). So a card whose
+     work the forge could not read gets no maker again in that invocation, on either path. Its
+     `halt` deferral is unchanged.
+2. **A trial after ending open runs chose from a stale board** (architect B, reviewer B2). The
+   invariant is `R-SCHED-176` and "The card workflow": a card whose run was ended is claimed again
+   only on a read made after the ending, and the trial takes the first eligible card. My round-1 fix
+   ranked again the list and L2 facts read before the ending. `claim` now calls itself once more
+   after ending the runs, marked `again`. That read takes the board, L2's facts, the open runs and
+   admission afresh, and chooses from it. The round-1 re-rank is removed.
+   - The trial case in `test/claims.test.mjs` gains [1, 2] with card 1 moved to Done while its run
+     is ended. It started card 1 before the fix and starts card 2 after it. The unchanged-board
+     cases still start card 1.
+   - **Edge: L2's facts are read twice.** A trial's pull that ended runs reads L2's facts once
+     before the ending and once after. Only the second read chooses. Each read is a real read of
+     the board, as "The card workflow" requires after an ending.
+3. **A late original after collection was lost** (architect C, reviewer B3). The invariant is
+   `R-RECORD-9`, with "The wrapper" and "What a claim reports to its verb": every original reaches
+   the verb or the log exactly once, under its id. `result` deleted the report, and a late activity
+   of the collected run then filled the empty slot, so `take` answered true and nothing logged it.
+   My round-1 fix had the same shape in `start`, which deleted the slot before starting.
+   - A new `collect(reports, card)` in `activities.mjs` takes the report. It leaves the slot naming
+     the runs collected from it, and no run holding it.
+   - `told` fills a slot no run holds only for a run not yet collected.
+   - `start` in `workers.mjs` keeps the collected runs rather than deleting the slot. So a late
+     activity in the start's window is refused too.
+   - The existing report test in `test/activities.test.mjs` now covers the judges' sequence: the
+     activity entered, then the report collected, then the throw. It asserts one log entry under
+     the id. It also asserts that the card's next run takes the slot, and the collected run still
+     adds nothing.
+   - **Edge: an adopted run that reported nothing before collection.** Its slot had no run id to
+     record, so a late write of that run is still taken and lost. This predates round 2: the
+     round-0 design accepted any write into an empty slot. It is #2251's class (a per-card map a
+     terminated run's late activity can write), and I leave it for that card.
+4. **A refused maker settle lost the Service's log id** (architect D, reviewer B4). The invariant is
+   "What a claim reports to its verb" and the reporting ruling (2043#8268019505): the verb names the
+   original once with the log id the Service's failure names. The settle's failure reached the verb
+   as the maker's failure line, which printed the message alone. That line, shared by both verbs in
+   `src/cli/once.mjs`, now adds the failure's `logId` where it has one, as the verbs' held-failure
+   line already did.
+   - The case is a new host test in `test/once-host.test.mjs`, with two subtests: the transition
+     record refused by a preload, and the read of the issue's comments failed by a `gh` wrapper.
+   - Each subtest reads the settle's failure from the run's history. It asserts the verb names the
+     failure on one line, with that id.
+   - Both failed before the fix and pass after it.
+   - No deterministic verb test drives the Service path, so the case is a host test. Its layer is
+     the CLI over L3, and it is live because it needs the Service's stored failure and its log id.
+     It shares no execution, since the two refusals differ.
+
+### Searches for other instances
+
+- **Class 1: a no-clock memory the Service path does not keep as the inline path does.** The search
+  was `grep -n "barred\.add\|makerWork" src/scheduling/loop.mjs`.
+  - 1500–1503 and 1533 are the inline `attempt`.
+  - 1936–1937 are this fix.
+  - `actions` is kept on both paths: the maker's in `carried` (1911) and each judge's in
+    `dispatchActivities` (`activities.mjs` 1679).
+  - `deferred` is written by the inline path alone (`defer`, 882). Every use is at a refused record,
+    the halt. On the Service path a refused record reaches L3 as `EVENT_REFUSED`, which halts the
+    invocation (`R-RECORD-9`), so no later pull of that invocation reads a deferral.
+  - No other instance.
+- **Class 2: a claim chosen from a read made before an ending.** The search was
+  `grep -n "await end(\|Promise.all(beyond" src/scheduling/loop.mjs`.
+  - It returned 371 alone, the ending this fix follows with a fresh read.
+  - Adopted claims are chosen before the ending and are not ended.
+  - No other instance.
+- **Class 3: a report slot emptied while a run's activity may still write.** The search was
+  `grep -n "reports\.\(delete\|set\|get\)(" src/scheduling/*.mjs`.
+  - `collect` (291–292), `told` (298–302) and the start's seeding (`workers.mjs` 122–126) are this
+    fix.
+  - No `reports.delete` is left.
+  - The adopted-run edge above is the one case left.
+- **Class 4: a failure line that drops the log id the failure carries.** The search was
+  `grep -n "failure.message\|held.message" src/cli/once.mjs`.
+  - 460 is this fix, and 472 already names the id.
+  - 430 and 432 are judge failures. The verb is given those wrapped in the judges' `AggregateError`,
+    not the original, so `claimEnded` logs the original under its id.
+  - 163, 252, 367 and 671 are failures of the verb's own setup, with no claim's run behind them.
+  - No other instance.
+
+### Budget
+
+The owner raised L3's row and the package total by 10 more, at 2043#8282171970. `ARCHITECTURE.md`'s
+L3 row is 3,520 and the package total 16,135. `npm run budget:package` at `e3f581ff`, summed per
+row, measures:
+
+| Row | Measured | Row |
+|---|---|---|
+| L0 | 4,236 | 4,240 |
+| L1 | 2,121 | 2,125 |
+| L2 | 2,422 | 2,425 |
+| The gate | 43 | 45 |
+| L3 | 3,518 | 3,520 |
+| L5 | 529 | 530 |
+| CLI and config | 3,247 | 3,250 |
+
+No fact was dropped to fit.
+
 ## The rebase
 
 The branch was rebased from `2d893297`, #2213's head, onto `716a1d69`.
@@ -522,3 +639,25 @@ killed, and each test passed unmutated.
 `npm run proof:diff` gives no verdict at `716a1d69` for the changed deterministic files:
 `test/activities.test.mjs` and `test/claims.test.mjs` do not load there, as above. The receipts
 stand for the new cases' discrimination.
+
+### At round 2's fixes
+
+The fixes are at `e3f581ff`. The last commit adds round 2's sections of this journal alone.
+
+- **Pre-commit hook.** It ran the deterministic suite at `e3f581ff`: 7,325 tests, 0 fail.
+- **Affected host files**, the 25 above, at `e3f581ff`, one at a time under the host
+  tier's dev server, in two runs: 687 tests, 662 pass, 0 fail, 18 skipped. The first run's bound ended
+  it before its last seven files, `restart-kill` to `worktrees`, and the second ran those seven.
+- **`test/network-boundary.test.mjs`**: the inventory was regenerated to a fixpoint for the changed
+  lines. Its 18 tests pass.
+
+`npm run mutation:receipt` at `e3f581ff`, with the mutant and the test each ran. Each mutant was
+killed, and each test passed unmutated.
+
+1. Finding 1: the Service path's bar was deleted. Against "no work on the forge": killed.
+2. Finding 2: the fresh read after the ending became `if (false)`. Against "first eligible card in
+   pull order as the trial": killed.
+3. Finding 3: `told`'s refusal of a collected run was deleted, leaving `holder === undefined`.
+   Against "keeps the first original": killed.
+4. Finding 4: the failure line lost its log id. Against "names the failure once with the log id", a
+   host test: killed.
