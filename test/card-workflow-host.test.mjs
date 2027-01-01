@@ -46,6 +46,9 @@ import { bounded } from '../src/scheduling/activities.mjs';
 import { world } from './loop-world.mjs';
 import { COLUMNS, cardIn } from './loop-world.mjs';
 import { LINE_MOVED } from '../src/execution/workspace.mjs';
+import { ROUTING_LINE } from '../src/workflow/escalation.mjs';
+import { manualClock } from './loop-clock.mjs';
+import { engineOver, ROUTED_JUDGE_RUN } from './card-run.mjs';
 import { rmSync } from 'node:fs';
 import { loop } from '../src/scheduling/loop.mjs';
 import { riggerWorkers } from '../src/scheduling/workers.mjs';
@@ -1795,6 +1798,90 @@ test('E1 to E8: an escalation routed to a role takes v0\'s path through the card
   });
 });
 
+/** A judge that fails each time, in a world whose `ambiguous` escalation goes to the role `pm`, which exits 0 with no note. */
+const FAILING_JUDGE = { world: escalating({ stage: 'review', repository: pushed([]) }), doubles: { reviewer: 'fail', pm: 'pass' } };
+
+/**
+ * A scene of `FAILING_JUDGE` whose engine polls `rigger`, the queue the production claims start on,
+ * with `more`; and `start(options)`, one start of an engine over its forge, record and state.
+ */
+async function failingJudge(t, more = {}) {
+  const here = await built(t, 'rigger', { ...FAILING_JUDGE, ...more });
+  // A run a failing test leaves open, started by a loop, would refuse the next test's claim.
+  t.after(async () => { if ((await latestRun(CARD))?.status.name === 'RUNNING') await client.workflow.getHandle(WORKFLOW_ID).terminate('the test ended'); });
+  const claims = cardClaims(connection, { namespace, bundle, failureConverterPath: CONVERTER });
+  return { here, claims, start: (options) => engineOver(workersWorld({ ...FAILING_JUDGE.world, at: here.at }), { claims, ...options }) };
+}
+
+/** The comments on card `CARD`'s issue that route it to a role. */
+const routingsOf = (here) => (here.forge().repository.issues.find(({ number }) => number === CARD).comments ?? []).filter(({ body }) => body.startsWith(ROUTING_LINE));
+
+// Host reason: wiring; a panel's escalation reaches a role's dispatch in the run that raised it, and the Service hands that run's result to an engine whose clock trigger keeps it up, which claims the card again.
+// Ordinary decision counterpart: test/card-run-escalation.test.mjs :: on the card workflow, for each cause one run a clock trigger keeps up dispatches the maker or judge again, the role once in all, and sends the card's next ambiguity to the owner
+// proves R-ESCALATE-37
+test('E10 and E11: a judge that failed twice has the role dispatched once through the card workflow, the card left in Review with no escalation label, and the same clock-held engine dispatches the judge again and sends the next ambiguity to the owner', SETTLES_WITHIN, async (t) => {
+  const { here, claims, start } = await failingJudge(t);
+  // Each run as its result reaches the engine, before the engine claims the card again.
+  const runs = [];
+  const result = async (card) => {
+    const value = await claims.result(card);
+    runs.push({ value, id: (await latestRun(card)).runId, column: columnOf(here), labels: labelsOf(here), roles: here.runs('pm'), judges: here.runs('reviewer') });
+    return value;
+  };
+  const controller = new AbortController();
+  const handed = [];
+  const running = start({ claims: { ...claims, result }, clock: manualClock() }).run({ stop: controller.signal, handOver: (value) => handed.push(value) });
+  t.after(() => { controller.abort(); return running.catch(() => {}); });
+  // The engine hands over its busy period once it claims nothing more, the card with the owner or set aside.
+  // Past the four runs the sequence takes, it never sent the card to the owner.
+  await until(() => handed.length > 0 || runs.length > 4, t);
+  controller.abort();
+  await running;
+  const routed = runs.find(({ roles }) => roles === 1);
+  assert.ok(routed !== undefined, `E10: the role ran: ${JSON.stringify(runs)}`);
+  const { events } = await client.workflow.getHandle(WORKFLOW_ID, routed.id).fetchHistory();
+  assert.deepEqual(scheduledOn(events).map(({ name }) => name), ROUTED_JUDGE_RUN, `E10: the run's activities:\n${traceOf(events)}`);
+  assert.equal(dispatchesOf(events, 'routed').length, 1, 'E10: the role dispatched once');
+  assert.equal(routed.column, 'review', 'E10: the card in its column');
+  assert.ok(!routed.labels.includes('rigger:escalated'), 'E10: no escalation label');
+  assert.equal(routed.value.retake, true, 'E10: the run\'s result has a clock-held engine take the card again');
+  assert.ok(here.runs('reviewer') > routed.judges, 'E11: the same engine dispatches the judge again');
+  assert.equal(here.runs('pm'), 1, 'E11: the role once in all');
+  assert.equal(columnOf(here), 'owner', 'E11: the card\'s next ambiguity sent to the owner');
+  assert.equal(here.record('review.escalate').at(-1).destination, 'owner');
+});
+
+// The engine is stopped while the role's dispatch is being prepared: its routing comment posted, the role not yet ended.
+// Host reason: a real deadline; the Service ends a routed role's dispatch by its heartbeat timeout once its engine is killed, and the next start finds that run open.
+// Ordinary decision counterpart: test/card-run-escalation.test.mjs :: on the card workflow, for each cause a stop after the routing comment leaves the next start dispatching no role, and the card's next ambiguity goes to the owner
+// proves R-ESCALATE-37
+test('E13: an engine killed with a routed role\'s dispatch open has the Service end that dispatch by its heartbeat timeout, and the next start, finding the run open, dispatches no role and sees it close failed', SETTLES_WITHIN, async (t) => {
+  const { here, start } = await failingJudge(t, { holds: ['pm'] });
+  assert.equal((await here.ran(await here.claim())).result.status, 'fulfilled', 'the premise: the first failure');
+  const handle = await here.claim();
+  // The role's preparation, unless the run closes first, as it does where the role is never dispatched.
+  const closed = here.ran(handle).then(({ events }) => { throw new assert.AssertionError({ message: `the run closed before the role was prepared:\n${traceOf(events)}` }); });
+  await Promise.race([until(() => existsSync(join(here.root, 'pm.preparing')), t), closed]);
+  closed.catch(() => {});
+  assert.equal(routingsOf(here).length, 1, 'the premise: the routing comment was posted');
+  const { child } = here.engine;
+  const exited = new Promise((resolve) => { child.once('exit', resolve); });
+  child.kill('SIGKILL');
+  await exited;
+  // Nothing holds a role from here, so one wrongly dispatched runs, and is counted.
+  here.rewrite({ holds: [] });
+  await here.restart();
+  await assert.rejects(start().run(), 'the start that found the run open sees it close failed');
+  const { result, events } = await here.ran(handle);
+  assert.equal(result.status, 'rejected');
+  assert.equal(endedWith(events, 'routed'), HEARTBEAT_TIMEOUT, 'the Service ended the role\'s dispatch by its heartbeat timeout');
+  assert.equal(dispatchesOf(events, 'routed').length, 1, 'and the run dispatched the role no second time');
+  assert.equal((await latestRun(CARD)).runId, handle.firstExecutionRunId, 'the premise: the start began no run of its own');
+  assert.equal(here.runs('pm'), 0, 'no role ran');
+  assert.equal(columnOf(here), 'review');
+  assert.equal(routingsOf(here).length, 1, 'and no second routing comment');
+});
+
 /** When the usage limit the role double reports resets: its Unix seconds, 1798236000, as `date -u -r` writes them. */
 const RESETS = '2026-12-25T22:00:00.000Z';
 
@@ -1878,8 +1965,9 @@ test('R1: the role an escalation is routed to, exiting non-zero after its provid
     const texts = statusTexts(here);
     assert.equal(texts.length, 1, `R1: notice given of the saved hold, the read failing after it:\n${traceOf(events)}`);
     assert.ok(texts[0].includes(rigger.roles.pm.provider) && texts[0].includes(RESETS), `R1: naming the provider and the reset time: ${texts[0]}`);
-    assert.equal(result.status, 'rejected', 'R1: the claim\'s run reports the read failed');
-    assert.equal(failedWith(result), 'activity-failed', `R1: as the settle's failed step: ${result.reason?.cause?.message}`);
+    assert.equal(result.status, 'fulfilled', `R1: the run returned:\n${traceOf(events)}`);
+    settled(here, events, 'R1');
+    assert.match(here.record('review.escalate').at(-1).reason, /^role pm exited 1, and its card's issue comments could not be read/, 'R1: the owner told of the exit and the failed read');
   });
   await t.test('the closer saved, its admission.close record refused', async (t) => {
     const here = await limited(t, 'r1-unrecorded', { refuses: [{ event: 'admission.close', times: 1 }] });

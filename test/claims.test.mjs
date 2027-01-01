@@ -436,6 +436,30 @@ test('a card-<n> run\'s first stop for its line of work moved or deleted is clai
   }
 });
 
+// The counterexample is a card the workflow's role handled, set aside for a label that is not coming.
+// proves R-ESCALATE-37
+test('a card-<n> run whose role handled a loop-raised ambiguity is claimed again by a clock-held run, and set aside by a run with no clock trigger', async (t) => {
+  const handled = (retake) => ({ action: 'dispatch', code: null, outcome: 'moved', to: 'coding', ...(retake ? { retake } : {}) });
+  for (const [name, clock, retake, starts] of [['held, taken again', true, true, 2], ['held, not to be taken again', true, false, 1], ['no clock trigger', false, true, 1]]) {
+    await t.test(name, async (t) => {
+      let run;
+      const double = claimsDouble({ answer: async ({ claim }) => {
+        if (claim > 1) return { action: 'ignore', code: null };
+        if (clock) await run.move(6, COLUMNS.coding);
+        return handled(retake);
+      } });
+      if (clock) {
+        run = heldRun(t, double);
+        await run.busy(1);
+        await run.stop();
+      } else {
+        await controlledWorld({ cards: [6], claims: double }).loop.run();
+      }
+      assert.equal(double.started.length, starts, JSON.stringify(double.started));
+    });
+  }
+});
+
 /**
  * What a drain's look for closed cards' directories finds of `card-<n>` runs no claim of this engine
  * holds (`ARCHITECTURE.md`, "The card workflow", the restart). `arrange` readies the world before

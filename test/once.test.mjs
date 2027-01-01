@@ -555,6 +555,129 @@ test('given once over a fake board with one ready card and a stand-in maker exit
   assert.deepEqual(out.split('\n').filter((line) => /#10\b/.test(line)), ['rigger once: card #10 escalated ambiguous by Rigger: card #10\'s maker started its work from the beginning and exited 0, and the forge holds no open pull request from its line of work rigger-10']);
 });
 
+// The cases of #1802: what `once` says of a card whose escalation was routed to the role `pm`.
+
+const NO_PULL = 'card #10\'s maker started its work from the beginning and exited 0, and the forge holds no open pull request from its line of work rigger-10';
+const TIERS = 'carries labels selecting different tiers for its escalation role `pm`: quick (standard), deep (high)';
+
+/**
+ * One `once` over card 10, sent to `pm` for `cause`: a maker that delivered nothing, a maker's own note,
+ * or a judge's second failure, whose first an earlier `once` made. `ending` is what became of the role:
+ * `settles`, `opens a pull request` and settles, writes a critical `note`, `exits 7`, `does not start`,
+ * is never sent for a labels `conflict`, or `ends unrecorded`, the sink refusing its end. `refused` is
+ * the forge write or read refused once the escalation is raised. Answers what `once` said, the board's
+ * card and the record's escalations.
+ */
+async function routedOnce({ cause, ending, refused }) {
+  const agent = plannedAgent({ 10: { engineer: { exit: 0 }, pm: { exit: ending === 'exits 7' ? 7 : 0 }, reviewer: { exit: 7 } } });
+  const settings = { ...config(), escalate: { ambiguous: 'pm' }, kinds: { change: { ...KINDS.change, judges: ['reviewer'] } } };
+  settings.roles = { ...settings.roles, pm: { ...settings.roles.pm, labels: { quick: 'standard', deep: 'high' } } };
+  const labels = ['type:change', ...(ending === 'conflict' ? ['quick', 'deep'] : [])];
+  let store, statePath, head;
+  let raised = false;
+  let ended = false;
+  const noted = async ({ input, cwd }, category, reason) => {
+    const body = ['```rigger-escalation', `category: ${category}`, 'item: 1', `reason: ${reason}`, `dispatch: ${/^dispatch: (d-[a-f0-9-]+)$/m.exec(input)[1]}`, '```'].join('\n');
+    const posted = await store.answer(['api', 'repos/acme/widgets/issues/10/comments', '-X', 'POST', '-f', `body=${body}`], { cwd, now: () => '2026-10-29T12:00:00Z' });
+    assert.equal(posted.status, 0, posted.stderr);
+  };
+  const pull = () => ({ number: 11, head: 'rigger-10', sha: head, mergeBase: head, diff: '' });
+  agent.beforeAgent = async (request) => {
+    if (!request.input.includes('handle an escalation for card #10')) {
+      if (cause === 'a maker\'s note') await noted(request, 'ambiguous', 'The maker\'s question.');
+      if (cause !== 'a judge') raised = true;
+      return;
+    }
+    if (ending === 'note') await noted(request, 'critical', 'The role\'s question.');
+    if (ending === 'opens a pull request') seedRepositoryAt(statePath, { ...JSON.parse(readFileSync(statePath, 'utf8')).repository, pullRequests: [pull()] });
+    ended = true;
+  };
+  const REFUSABLE = {
+    'the routing comment': (text) => /issues\/10\/comments .*body=(?!Rigger escalates)/.test(text),
+    'the comment': (text) => text.includes('body=Rigger escalates'),
+    'the move': (text) => text.includes('updateProjectV2ItemFieldValue'),
+    'the label': (text) => text.includes('labels[]=rigger:escalated'),
+    'the comments read': (text) => ended && /issue\(number: 10\) \{ comments/.test(text),
+    'the pull requests read': (text) => ended && text.includes('pullRequests(headRefName'),
+  };
+  agent.answering = (args) => (raised && REFUSABLE[refused]?.(args.join(' ')) ? { status: 1, stdout: '', stderr: `the forge refuses ${refused}` } : undefined);
+  if (ending === 'does not start') agent.observe = ({ host }) => {
+    const { spawn } = host;
+    host.spawn = (command, args, options) => {
+      if (command === 'claude' && options.cwd.includes('/escalations/')) throw Object.assign(new Error('spawn claude ENOENT'), { code: 'ENOENT' });
+      return spawn(command, args, { ...options, env: options.env });
+    };
+  };
+  const built = onceWithAgent(agent, { items: [card(10, cause === 'a judge' ? 'Review' : 'Ready', { labels })] }, {
+    settings, ...(ending === 'ends unrecorded' ? { refuse: refusingAppend((event) => ended && event.layer === 'L1' && event.event === 'dispatch.end', 'dispatch.end') } : {}),
+    prepare: ({ consumer, fake }) => {
+      ({ store, statePath } = fake);
+      head = gitIn(consumer, 'rev-parse', 'HEAD').trim();
+      if (cause === 'a judge') gitIn(consumer, 'push', '-q', 'origin', 'HEAD:refs/heads/rigger-10');
+      seedRepositoryAt(statePath, { issues: [{ number: 10, body: ADMITTED, labels }], ...(cause === 'a judge' ? { pullRequests: [pull()] } : {}) });
+    } });
+  const { out, err } = await built.ran;
+  let said = out + err;
+  if (cause === 'a judge') {
+    raised = true;
+    const { stdout, stderr } = await built.invoke();
+    said = stdout + stderr;
+  }
+  const [{ column, labels: held }] = await (await built.fake.model()).operations.readItems();
+  return { said, column, labelled: held.includes('rigger:escalated'), escalations: eventsOf(built).filter(({ event }) => event === 'review.escalate') };
+}
+
+// The break: the line gives the category of the role's escalation with the reason or the acceptance item of the one it was sent for, or says a role handled a card that is on its way to the owner, in a column it has left.
+// proves R-ESCALATE-21
+test('once says of a card routed to a role one escalation, its category beside its own reason, and says the role handled it only where it did, in the column the board shows', { timeout: 240_000 }, async (t) => {
+  const wentOn = (category, reason) => `role \`pm\` did not settle its escalation, so Rigger escalates it ${category} to the owner: ${reason}`;
+  const NOTHING = 'a maker that delivered nothing';
+  const NOTE = 'a maker\'s note';
+  const EXITED = 'role pm exited 7';
+  const QUESTION = 'The role\'s question.';
+  const UNSTARTED = 'role pm did not start twice: ';
+  const ROWS = [];
+  for (const cause of [NOTHING, NOTE]) {
+    // What the loop hands on where a write is refused before it has a role's end to report.
+    const raisedFirst = `claimed #10 from board ${PROJECT}; ${cause === NOTHING ? `Rigger escalated it as ambiguous: ${NO_PULL}` : 'its maker raised ambiguous for acceptance item 1'}`;
+    ROWS.push(
+      [cause, 'settles', undefined, 'Coding', 'card #10 role `pm` handled its escalation; card is in Coding'],
+      [cause, 'opens a pull request', undefined, 'Review', 'card #10 role `pm` handled its escalation; card is in Review'],
+      [cause, 'note', undefined, 'Owner', `card #10 escalated critical by Rigger: ${QUESTION}`],
+      [cause, 'exits 7', undefined, 'Owner', `card #10 escalated ambiguous by Rigger: ${EXITED}`],
+      [cause, 'does not start', undefined, 'Owner', `card #10 escalated ambiguous by Rigger: ${UNSTARTED}`],
+      [cause, 'conflict', undefined, 'Owner', `card #10 escalated ambiguous by Rigger: ${TIERS}`],
+      [cause, 'settles', 'the comments read', 'Owner', 'card #10 escalated ambiguous by Rigger: role pm exited 0, and its card\'s issue comments could not be read'],
+      [cause, 'ends unrecorded', undefined, 'Coding', 'card #10 role `pm` ended, and Rigger could not settle its escalation'],
+    );
+    for (const [refused, column] of [['the comment', 'Coding'], ['the move', 'Coding'], ['the label', 'Owner']]) ROWS.push(
+      [cause, 'note', refused, column, `card #10 ${wentOn('critical', QUESTION)}`],
+      [cause, 'exits 7', refused, column, `card #10 ${wentOn('ambiguous', EXITED)}`],
+      [cause, 'does not start', refused, column, `card #10 ${wentOn('ambiguous', UNSTARTED)}`],
+      [cause, 'conflict', refused, column, raisedFirst],
+    );
+    ROWS.push(
+      [cause, 'settles', 'the routing comment', 'Coding', raisedFirst],
+      [cause, 'settles', 'the pull requests read', 'Coding', raisedFirst],
+      [cause, 'opens a pull request', 'the move', 'Coding', raisedFirst],
+    );
+  }
+  for (const [ending, refused, column] of [['settles', undefined, 'Review'], ['note', undefined, 'Owner'], ['exits 7', undefined, 'Owner'], ['note', 'the comment', 'Review'], ['note', 'the move', 'Review'], ['note', 'the label', 'Owner']]) {
+    ROWS.push(['a judge', ending, refused, column, `claimed #10 from board ${PROJECT} for its judges alone`]);
+  }
+  for (const [cause, ending, refused, column, line] of ROWS) await t.test(`${cause}; the role: ${ending}; refused: ${refused ?? 'nothing'}`, async () => {
+    const { said, column: shown, labelled, escalations } = await routedOnce({ cause, ending, refused });
+    assert.equal(shown, column, said);
+    assert.equal(labelled, column === 'Owner' && refused !== 'the label', said);
+    assert.ok(said.startsWith(`rigger once: ${line}`), said);
+    if (refused !== undefined && refused !== 'the comments read') assert.match(said, new RegExp(`the forge refuses ${refused}`), 'and the refusal');
+    if (ending === 'ends unrecorded') assert.match(said, /dispatch\.end/, 'and what went unrecorded');
+    const [{ reason: first }] = escalations;
+    if (escalations.length > 1) assert.ok(!said.includes(first), `no reason of the escalation the role was sent for: ${said}`);
+    if (cause === 'a judge') assert.doesNotMatch(said, /handled|card is in/, 'nothing said of the role, as before this verb routed one');
+  });
+});
+
 // proves R-WORK-6
 test('given once where the stand-in maker exits 0 and opens a pull request on the fake forge, the card ends in Review, once prints that it is in review naming the pull request, and exits 0', async (t) => {
   // The kind's only judge is the owner, so no later card's judges reach this card.

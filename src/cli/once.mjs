@@ -41,7 +41,7 @@ function standardOutput(text) {
 const failuresIn = (failure) => (failure instanceof AggregateError ? failure.errors.flatMap(failuresIn) : [failure]);
 
 /**
- * The reason of a loop-raised escalation L2 answered at a maker's settle, `answer`, on one line:
+ * The reason of a loop-raised escalation L2 answered at a maker's or a role's settle, `answer`, on one line:
  * Rigger raised it, so it names no acceptance item (`R-LOOP-20`, `R-LOOP-21`).
  */
 const loopReason = (answer) => answer.reason.replaceAll('\n', ' ');
@@ -278,7 +278,7 @@ async function claiming(verb, limit, opened, {
   /** L2's next action, recording refusals and judge wording while forwarding each attempt's outcomes. */
   const decide = (card, outcomes, { attempt, firstFailure, workspace: unmade, maker, forge: settledFacts, judged, directories, continuing, judgeSettled, judgeDispatch } = {}) => {
     const next = nextAction(card, config.kinds, config.epicLabel, {
-      roles: config.roles, topic: worktreeTopic(config), provisioning: config.provisioning ?? {}, outcomes, sink, attempt, firstFailure, workspace: unmade, maker, forge: settledFacts, judged, directories, continuing, judgeSettled, judgeDispatch,
+      roles: config.roles, topic: worktreeTopic(config), provisioning: config.provisioning ?? {}, outcomes, sink, attempt, firstFailure, workspace: unmade, maker, forge: settledFacts, judged, directories, continuing, judgeSettled, judgeDispatch, escalate: config.escalate,
     });
     if (next.action === 'refuse') refusals.push(next);
     if (next.action === 'judge') judging(card.number, next, judged ?? {}, directories ?? {});
@@ -373,16 +373,19 @@ async function claiming(verb, limit, opened, {
     if (each.action === 'handled') {
       const role = each.escalationRole;
       const review = role.settled?.facts?.open.length === 1;
-      const failure = role.outcome.status === 'rejected' ? role.outcome.reason : undefined;
-      return { ...each, said: `role \`${role.role}\` handled its escalation; card is in ${review ? 'Review' : 'Coding'}`,
-        review, failure, judgesPassed: true, judgeLines: [] };
+      // Handled only where L2's settle says so: a settle the owner's writes stopped, or none, claims no column.
+      const did = role.settled === undefined ? 'ended, and Rigger could not settle its escalation'
+        : role.settled.action === 'escalate' ? `did not settle its escalation, so Rigger escalates it ${role.settled.category} to the owner: ${loopReason(role.settled)}`
+          : `handled its escalation; card is in ${review ? 'Review' : 'Coding'}`;
+      return { ...each, said: `role \`${role.role}\` ${did}`, review, failure: role.outcome.reason, judgesPassed: true, judgeLines: [] };
     }
     if (each.action !== undefined && each.action !== 'continue') {
       const words = {
         move: `moved to ${each.to}`,
         return: `returned acceptance on pull request #${each.pull}`,
-        escalate: each.settled?.status === 'fulfilled' && each.settled.value?.action === 'escalate' && each.settled.value.raiser === 'loop'
-          ? `escalated ${each.category} by Rigger: ${loopReason(each.settled.value)}`
+        // The answer's own reason: a role's end can raise another than the maker's settle did.
+        escalate: each.settled?.value?.action === 'escalate' && each.raiser === 'loop'
+          ? `escalated ${each.category} by Rigger: ${loopReason(each)}`
           : `escalated ${each.category}${each.item === undefined ? '' : ` for acceptance item ${each.item}`}`,
         refuse: `refused: ${each.reason}`,
       };

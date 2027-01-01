@@ -53,16 +53,9 @@ const exitCutoffs = new Set();
 /** The pid a fixture in `directory` wrote to `<name>.pid`, or nothing before it has. */
 const pidIn = (directory, name) => (existsSync(join(directory, `${name}.pid`)) ? Number(read(directory, `${name}.pid`)) : undefined);
 
-/**
- * A command that writes its pid, its group's id, to `$here/group.pid`, leaves two `tail`s in its
- * group, `one` and `two`, and marks `$here/up`. Normally it waits for release or a kill.
- * Only the two-tail census exit awaits a kill unconditionally. Open both ends after
- * starting the tails so the shell alone owns the unlinked FIFO.
- */
-const holdingTwo = (directory, { park = false } = {}) => fixture(directory, 'command', [
-  'echo $$ > "$here/group.pid"',
-  leave(TAIL, 'one'),
-  leave(TAIL, 'two'),
+// A census leader that waits only for a kill blocks on a private FIFO.
+// Open it after the members start so the shell alone owns the descriptor.
+const holdLeader = (park) => [
   ...(park ? [
     '/usr/bin/mkfifo "$here/park" || exit 1',
     'exec 8<> "$here/park" || exit 1',
@@ -70,6 +63,14 @@ const holdingTwo = (directory, { park = false } = {}) => fixture(directory, 'com
   ] : []),
   ': > "$here/up"',
   park ? 'IFS= read -r unused <&8' : 'while [ ! -f "$here/release" ]; do :; done',
+];
+
+/** Leave two tails in the command's group and report readiness before waiting for release or a kill. */
+const holdingTwo = (directory, { park = false } = {}) => fixture(directory, 'command', [
+  'echo $$ > "$here/group.pid"',
+  leave(TAIL, 'one'),
+  leave(TAIL, 'two'),
+  ...holdLeader(park),
 ].join('\n'));
 
 /**
@@ -628,7 +629,7 @@ function reapingCommand(directory, hold) {
     leave(TAIL, 'one'),
     '/usr/bin/perl "' + joiner + '" "$here" $$ >/dev/null 2>&1 &',
     'while [ ! -f "$here/two.pid" ]; do :; done',
-    ...(hold ? [': > "$here/up"', 'while [ ! -f "$here/release" ]; do :; done'] : []),
+    ...(hold ? holdLeader(true) : []),
   ].join('\n'));
 }
 
@@ -682,7 +683,7 @@ async function censusExit(t, cell, afterKill = 'omit', prepare = holding) {
     });
   }
   if (cell === 'X') reapingCommand(directory, true);
-  else if (afterKill === 'zombie') joinedLate(directory);
+  else if (afterKill === 'zombie') joinedLate(directory, { park: true });
   else holdingTwo(directory, { park: true });
   sightingPs(directory, { cell, afterKill, prepared });
   const forcing = exitForcings.get(t);
@@ -2407,9 +2408,14 @@ const joining = (directory) => [
 /**
  * A command that writes its pid, its group's id, to `$here/group.pid`, leaves a `tail` in its group,
  * `one`, starts `zombieJoiner`'s program for its group, whose child joins it as `two`, marks
- * `$here/up`, and runs until the test writes `release`, or until killed.
+ * `$here/up`, and waits for a kill alone in censusExit or for release or a kill elsewhere.
  */
-const joinedLate = (directory) => fixture(directory, 'command', ['echo $$ > "$here/group.pid"', leave(TAIL, 'one'), joining(directory), ': > "$here/up"', 'while [ ! -f "$here/release" ]; do :; done'].join('\n'));
+const joinedLate = (directory, { park = false } = {}) => fixture(directory, 'command', [
+  'echo $$ > "$here/group.pid"',
+  leave(TAIL, 'one'),
+  joining(directory),
+  ...holdLeader(park),
+].join('\n'));
 
 /** A child double follows ChildProcess's error/close and nullable exit status contracts. */
 function controlledNestedChild() {

@@ -353,8 +353,9 @@ outcomes are yours to decide is also configuration. The categories are a fixed s
 you add none to it: a change to a recorded decision, a critical finding, and an ambiguity no role
 could resolve. For each category you name a destination, you or one of your roles, and a category
 you give none goes to you. A critical finding and a change to a recorded decision go only to you,
-and only an ambiguity a maker raises goes to a role. Scheduled work is declared the same way: a clock trigger
-creates a card on your board, and that card goes through the loop like any other.
+and only an ambiguity goes to a role. A maker raises it, or Rigger does because a maker delivered
+nothing or a judge twice left no verdict it could read. Scheduled work is declared the same way: a
+clock trigger creates a card on your board, and that card goes through the loop like any other.
 [`ARCHITECTURE.md`](ARCHITECTURE.md) lists every extension point; there are no others.
 
 Rigger does not run the hooks in your repository's hook directory, `core.hooksPath` or `.git/hooks`,

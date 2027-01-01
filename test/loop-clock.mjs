@@ -2,6 +2,9 @@
 
 export const START = Date.parse('2026-10-29T12:00:00.000Z');
 
+/** A clock trigger that never comes due within a test, which holds a run up: its interval is an hour of `clock`. */
+export const holdingRun = (clock) => ({ poll: 100, triggers: { later: { interval: 3_600_000, anchor: new Date(clock.now()).toISOString(), catchUp: 'skip', job: 'report' } } });
+
 export function manualClock(start = START, { onPause } = {}) {
   let now = start;
   let nextId = 0;

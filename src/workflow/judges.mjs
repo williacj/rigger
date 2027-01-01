@@ -13,7 +13,7 @@ import { GATE_CONTEXT, gateAnswer } from './gate.mjs';
 import { acceptanceDigest, evidenceDigest, markerCheck, markerInstruction, readMarkers, WRITERS } from './marker.mjs';
 import { coded, failed, failedAttempt, kindOf, LINE_HELD, panelOf, recoded, recordingHalt, selectedSteps, stepAnswer, tierOf, waiting } from './next-action.mjs';
 import { dispatched } from './marker.mjs';
-import { holdsDispatch, reasonNaming, ruledAfterAnswer, ruledAfterExit, standingEscalation, unreadNotes } from './escalation.mjs';
+import { holdsDispatch, LOOP_CAUSES, reasonNaming, ruledAfterAnswer, ruledAfterExit, standingEscalation, unreadNotes } from './escalation.mjs';
 import { ADAPTERS } from '../substrate/providers/adapters.mjs';
 
 /** Why judges of `roles` are dispatched, all but those of `withheld`. */
@@ -152,7 +152,7 @@ export function settledJudge(card, { judge, outcome, comments, record: history }
     const held = ids.map((id) => comments.value.some(({ body }) => holdsDispatch(body, id)));
     const unread = ids.map((id) => unreadNotes(comments.value, id, holdsDispatch));
     const unnamed = comments.value.length > 0 ? ids.flatMap((id, at) => (unread[at].length > 0 ? [] : [`No comment${held[at] ? ' by an account with write access' : ''} names dispatch ${id}.`])) : [];
-    if (failures.length > 0) return coded('judge-failed-twice', { action: 'escalate', category: 'ambiguous', raiser: 'loop', pull, head,
+    if (failures.length > 0) return coded('judge-failed-twice', { action: 'escalate', category: 'ambiguous', raiser: 'loop', loopCause: LOOP_CAUSES.judge, pull, head,
       reason: reasonNaming(`Judge ${role} failed twice at head ${head}, acceptance ${digest}: dispatches ${ids.join(' and ')}.`, [...new Set(unread.flat())], `judge ${role}'s verdict`, unnamed) });
   }
   return coded('judge-ended', { action: 'ignore', ...(readable ? { finished: true } : {}) }, `judge ${role}'s dispatch finished at head ${head}, ${readable ? 'its marker read' : 'owing its marker still'}`);
@@ -210,7 +210,9 @@ export function judgeAnswer(card, kinds, epicLabel, { roles = {}, provisioning =
   const decisions = panelDecisions(outcomes);
   if (decisions !== undefined) {
     const escalations = decisions.filter((answer) => answer.action === 'escalate');
-    if (escalations.length > 0) return coded(escalations[0].code, { ...escalations[0], reason: escalations.map((answer) => answer.reason).join('\n') });
+    // Several judges' escalations joined carry no cause, so they go to the owner (`R-ESCALATE-37`).
+    const { loopCause, ...joined } = escalations[0] ?? {};
+    if (escalations.length > 0) return coded(escalations[0].code, { ...joined, ...(escalations.length === 1 && loopCause !== undefined ? { loopCause } : {}), reason: escalations.map((answer) => answer.reason).join('\n') });
     const ended = decisions.find((answer) => answer.action === 'hold') ?? decisions.find((answer) => answer.action === 'stop');
     if (ended !== undefined) return ended;
     const withheld = [...new Set(decisions.flatMap((answer) => answer.withheld ?? []))];

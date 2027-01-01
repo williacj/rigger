@@ -4,6 +4,7 @@
 // read from a card's issue timeline with the facts L2 orders rulings and makers by.
 
 import { CATEGORIES, FIXED_LABELS, OWNER, judgeRole, sameLabel } from '../config/validate.mjs';
+import { withoutHome } from '../substrate/home-path.mjs';
 
 import { acceptanceItems } from './form-check.mjs';
 import { evidenceDigest, FENCE, secondBlock, WRITERS } from './marker.mjs';
@@ -118,42 +119,59 @@ export function makerEscalation(note, { line, open }) {
 export const ROUTING_LINE = 'Rigger sends this card\'s ambiguous escalation to a role.';
 
 /** Whether a comment in `comments`, the card's issue comments, opens with the routing comment's line. */
-const routed = (comments) => comments.some((comment) => String(comment.body).split(/\r?\n/)[0] === ROUTING_LINE);
+export const routedBefore = (comments) => comments.some((comment) => String(comment.body).split(/\r?\n/)[0] === ROUTING_LINE);
+
+/** The causes `R-ESCALATE-37` sends to a role, as the escalate answer of a loop-raised ambiguity carries one in `loopCause`. */
+export const LOOP_CAUSES = Object.freeze({ nothing: 'delivered-nothing', judge: 'judge-failed-twice' });
 
 /**
  * The one destination of an escalation (`ARCHITECTURE.md`, "Escalation"): the owner, or the role
- * `escalate`, the configuration's destinations, names for its category. Only a maker's ambiguity
- * goes to a role (`R-ESCALATE-15`), and a category given none goes to the owner (`R-ESCALATE-22`).
+ * `escalate`, the configuration's destinations, names for its category. Only an ambiguity goes to a
+ * role, raised by a maker or, with a `loopCause` of `LOOP_CAUSES`, by the loop (`R-ESCALATE-15`,
+ * `R-ESCALATE-37`), and a category given none goes to the owner (`R-ESCALATE-22`).
  * It goes to the owner where `maker`, the card's kind's maker, or one of `judges`, its kind's
  * judges, is that role (`R-ESCALATE-17`), and where `comments`, the card's issue comments, carry
- * the routing comment (`R-ESCALATE-16`). A loop-raised escalation reads no comment.
+ * the routing comment (`R-ESCALATE-16`).
  */
-export function escalationDestination({ category, raiser, escalate, maker, judges = [], comments = [] }) {
-  if (raiser !== 'maker' || category !== 'ambiguous') return OWNER;
+export function escalationDestination({ category, raiser, loopCause, escalate, maker, judges = [], comments = [] }) {
+  if (category !== 'ambiguous' || (raiser !== 'maker' && !Object.values(LOOP_CAUSES).includes(loopCause))) return OWNER;
   const configured = escalate !== undefined && Object.hasOwn(escalate, category) ? escalate[category] : OWNER;
   if (configured === OWNER || configured === maker || judges.map(judgeRole).includes(configured)) return OWNER;
-  return routed(comments) ? OWNER : configured;
+  return routedBefore(comments) ? OWNER : configured;
 }
 
-/** The routing post's data, below its fixed first line. */
-export function routingComment({ destination, category, item, reason, pull, head }) {
-  return [ROUTING_LINE, '', `Role: ${destination}`, `Category: ${category}`, `Acceptance item: ${item}`, reason,
+/** The lines naming an escalation's work, as Rigger's comments and a role's instruction list them. */
+export const workLines = ({ pull, head, line, workspace, tip, tipUnread }) => [
+  ...(pull === undefined ? [] : [`Pull request: #${pull}`]),
+  ...(head === undefined ? [] : [`Head: ${head}`]),
+  ...(line === undefined ? [] : [`Line of work: ${line}`]),
+  ...(workspace === undefined ? [] : [`Workspace: ${workspace}, ${tipUnread === undefined ? `its line of work at ${tip}` : `its tip not read: ${tipUnread}`}`]),
+];
+
+/** The routing post's data, below its fixed first line. One the loop raised names no home directory (`R-SAFE-13`). */
+export function routingComment(next) {
+  const { destination, category, item, reason, pull, head, loopCause } = next;
+  const opening = [ROUTING_LINE, '', `Role: ${destination}`, `Category: ${category}`];
+  if (loopCause !== undefined) return withoutHome([...opening, 'Rigger gave this reason:', reason, ...workLines(next), ''].join('\n'));
+  return [...opening, `Acceptance item: ${item}`, reason,
     ...(pull === undefined ? [] : [`Pull request: #${pull}`, `Head: ${head}`]), ''].join('\n');
 }
 
-/** The role receives the acceptance and maker's reason, with no judge evidence. */
+/** The role receives the acceptance and the reason, a maker's note or Rigger's own, with no judge evidence. */
 export function escalationRoleInstruction(card, next) {
   const acceptance = acceptanceItems(card.body ?? '');
-  const facts = { card: card.number, title: card.title, acceptance, category: next.category, item: next.item, reason: next.reason,
-    ...(next.pull === undefined ? {} : { pull: next.pull, head: next.head }) };
+  const own = next.loopCause !== undefined;
+  const named = own ? Object.fromEntries(['pull', 'head', 'line', 'workspace', 'tip', 'tipUnread'].filter((key) => next[key] !== undefined).map((key) => [key, next[key]]))
+    : { item: next.item, ...(next.pull === undefined ? {} : { pull: next.pull, head: next.head }) };
+  const facts = { card: card.number, title: card.title, acceptance, category: next.category, reason: next.reason, ...named };
   const instruction = [
     `Rigger dispatched this session to handle an escalation for card #${card.number}.`,
     "Only the card's author changes an acceptance.",
     escalationInstruction(card), '',
     `Card #${card.number}: ${card.title}`,
     'Acceptance:', ...acceptance.map((item) => `- ${item}`), '',
-    `Maker's ${next.category} note, acceptance item ${next.item}:`, next.reason,
-    ...(next.pull === undefined ? [] : [`Pull request: #${next.pull}`, `Head: ${next.head}`]), '',
+    own ? `Rigger raised this ${next.category} escalation itself, and gives this reason:` : `Maker's ${next.category} note, acceptance item ${next.item}:`, next.reason,
+    ...(own ? workLines(next) : next.pull === undefined ? [] : [`Pull request: #${next.pull}`, `Head: ${next.head}`]), '',
   ].join('\n');
   const evidence = '';
   return { instruction, evidence, digest: evidenceDigest(evidence), facts };
@@ -273,7 +291,7 @@ function judgeFailure(escalation, before) {
 const forLineHeld = ({ raiser, class: kind, line, reason }) => raiser === 'loop' && kind === 'card-local' && line !== undefined && String(reason).startsWith('the forge holds ');
 
 /** The fields of a recorded escalation a retry of it carries, beside its destination, the owner. */
-const REPEATED = ['category', 'reason', 'raiser', 'class', 'item', 'pull', 'head', 'line', 'workspace', 'tip', 'tipUnread', 'reads', 'elapsedMs', 'dispatch'];
+const REPEATED = ['category', 'reason', 'raiser', 'class', 'item', 'pull', 'head', 'line', 'workspace', 'tip', 'tipUnread', 'route', 'reads', 'elapsedMs', 'dispatch'];
 
 /**
  * What `events`, a card's events in the record, show of its newest escalation, the card carrying no
@@ -281,7 +299,8 @@ const REPEATED = ['category', 'reason', 'raiser', 'class', 'item', 'pull', 'head
  * escalation"): `{ retry }`, the answer that escalates it again, where it is unfinished; `{ retry,
  * labelUnread: true }` where only its label is in doubt, which the issue's timeline decides;
  * `judgeFailure` beside `retry` where a Review card's is a judge-failure one; and nothing where
- * it is finished, gone past, or answered afresh.
+ * it is finished, gone past, or answered afresh, or is a Review card's that is no judge-failure one
+ * and whose `route` names no role.
  */
 export function pendingEscalation(events, stage) {
   const at = events.findLastIndex((event) => event.layer === 'L2' && event.event === 'review.escalate');
@@ -294,7 +313,8 @@ export function pendingEscalation(events, stage) {
     return since.some((event) => event.layer === 'L2' && event.event === 'escalation.route-refused') ? { retry } : undefined;
   }
   if (since.some((event) => event.layer === 'L2' && event.event === 'transition' && event.cause === 'escalated')) return { retry, labelUnread: true };
-  if (stage === 'review') return judgeFailure(escalation, events.slice(0, at)) ? { retry, judgeFailure: true } : undefined;
+  if (stage === 'review' && judgeFailure(escalation, events.slice(0, at))) return { retry, judgeFailure: true };
+  if (stage === 'review') return retry.route === undefined ? undefined : { retry };
   return stage === 'coding' && forLineHeld(escalation) ? undefined : { retry };
 }
 

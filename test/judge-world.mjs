@@ -111,8 +111,9 @@ export function judgeWorld({
           // A maker's dispatch is the role dispatch that carries an attempt number, and a judge's the
           // one that carries neither an attempt nor a step.
           if (context.layer === 'L3' && event === 'dispatch' && fields.role !== undefined && fields.step === undefined) {
-            if (fields.attempt === undefined) judging.set(context.dispatch, fields.role);
-            else makers.add(context.dispatch);
+            // A role L2 routed an escalation to is no judge of the card, so it posts no verdict.
+            if (fields.attempt !== undefined) makers.add(context.dispatch);
+            else if (Object.values(kinds).some((kind) => kind.judges?.includes(fields.role))) judging.set(context.dispatch, fields.role);
           }
           if (context.layer === 'L1' && event === 'dispatch.end' && fields.exit === 0) {
             if (makers.has(context.dispatch)) repository.open(pullFor(context.card));
@@ -124,7 +125,7 @@ export function judgeWorld({
   };
   const l2 = columnChanges({ config: settings, sink, items: fake.operations, reads, repositoryWrites: refusingWrites() });
   const decide = (card, outcomes, options = {}) => {
-    const answer = nextAction(card, kinds, undefined, { columns: COLUMNS, roles, provisioning, outcomes, sink, ...options });
+    const answer = nextAction(card, kinds, undefined, { columns: COLUMNS, roles, provisioning, outcomes, sink, escalate: handed.config.escalate, ...options });
     decisions.push({ card: card.number, answer });
     return answer;
   };

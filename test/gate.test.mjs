@@ -4,10 +4,10 @@ import './gh-guard.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { parse } from 'acorn';
 
 import { composeMarker, parseMarker } from '../src/workflow/marker.mjs';
 import { gateAnswer, GATE_CONTEXT } from '../src/workflow/gate.mjs';
+import { clockReads, gateDependency, moduleLoads } from './source-structure.mjs';
 import config from '../rigger.config.mjs';
 import { OWNER as GATE_OWNER } from '../src/workflow/gate.mjs';
 import { OWNER } from '../src/config/validate.mjs';
@@ -274,23 +274,8 @@ test('an owner sound marker does not offset an agent revision marker', () => {
 test('the gate context is fixed and the rule imports only the marker reader and reads no clock', () => {
   assert.equal(GATE_CONTEXT, 'rigger/gate');
   const source = readFileSync(new URL('../src/workflow/gate.mjs', import.meta.url), 'utf8');
-  const loads = [];
-  function visit(node) {
-    if (!node || typeof node !== 'object') return;
-    if (node.type === 'ImportDeclaration') loads.push(['import', node.source.value]);
-    if (node.type === 'ImportExpression') loads.push(['dynamic import']);
-    if ((node.type === 'ExportNamedDeclaration' || node.type === 'ExportAllDeclaration') && node.source) loads.push(['re-export', node.source.value]);
-    if (node.type === 'CallExpression' && (
-      node.callee.name === 'require' || node.callee.name === 'createRequire' ||
-      (node.callee.type === 'MemberExpression' && (node.callee.property.name === 'require' || node.callee.property.value === 'require'))
-    )) loads.push(['require']);
-    for (const child of Object.values(node)) {
-      for (const held of Array.isArray(child) ? child : [child]) visit(held);
-    }
-  }
-  visit(parse(source, { ecmaVersion: 'latest', sourceType: 'module' }));
-  assert.deepEqual(loads, [['import', './marker.mjs']]);
-  assert.doesNotMatch(source, /\b(?:Date|performance)\b/);
+  assert.deepEqual(moduleLoads(source), [['import', './marker.mjs']]);
+  assert.ok(!clockReads(source), 'the gate rule names a clock');
 });
 
 // proves R-GATE-3
@@ -391,7 +376,6 @@ test('the owner\'s name the gate rule spells equals OWNER as the config validato
 // proves R-GATE-3
 test('the gate rule reads no config: it imports only the marker reader and names no process, file or config module', () => {
   const source = readFileSync(new URL('../src/workflow/gate.mjs', import.meta.url), 'utf8');
-  const imports = [...source.matchAll(/^import .* from '([^']+)';$/gm)].map(([, from]) => from);
-  assert.deepEqual(imports, ['./marker.mjs']);
+  assert.ok(gateDependency(source), 'the gate rule loads something other than readMarkers');
   assert.doesNotMatch(source, /\bprocess\b|readFileSync|rigger\.config|validate\.mjs/);
 });
