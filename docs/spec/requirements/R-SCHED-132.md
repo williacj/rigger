@@ -1,0 +1,5 @@
+ABOUTME: Requirement R-SCHED-132 of Rigger's requirement register, with any rows that continue it.
+
+| id | requirement | made true by | checked by | from |
+|---|---|---|---|---|
+| R-SCHED-132 | While `rigger run` cannot reach the Temporal Service its configuration names, at its start or later, it stays up. Meanwhile it claims no card, merges none and reads nothing from the board. An outage runs from a try that fails to reach the Service to the next try that reaches it. Rigger records each outage once, naming the Service's address. It tries the Service again at each of the run's intervals, as `R-SCHED-137` defines them, and pulls again from the first try that reaches it. Where a sign under `R-STATE-57` stands, `R-STATE-59` and `R-STATE-37` govern the run instead, outage or not. A claim Rigger already holds when an outage begins, and a configuration Rigger refuses, are outside this row. `rigger once` that cannot reach the Service claims no card, and exits non-zero naming the address. Withdraws R-SCHED-39. | the engine | the test suite | D41 |

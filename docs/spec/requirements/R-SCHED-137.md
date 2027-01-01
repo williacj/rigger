@@ -1,10 +1,10 @@
-ABOUTME: Requirement R-SCHED-62 of Rigger's requirement register, with any rows that continue it.
+ABOUTME: Requirement R-SCHED-137 of Rigger's requirement register, with any rows that continue it.
 
 | id | requirement | made true by | checked by | from |
 |---|---|---|---|---|
-| R-SCHED-62 | Where the checks of a card waiting on them all pass while `rigger run` is up, Rigger merges the card no later than the bound after they passed. The bound is the run's interval plus one pull's reads of the board. A run's interval is the poll interval the consumer declares, or 60 seconds where it declares none. Its states are in `### R-SCHED-62 — How soon a card whose checks pass merges`. | the engine | the test suite | |
+| R-SCHED-137 | Where the checks of a card waiting on them all pass while `rigger run` is up, Rigger merges the card no later than the bound after they passed. The bound is the run's interval plus one pull's reads of the board. A run's interval is the poll interval in force, or 60 seconds where the configuration declares none. Where the run's interval changes after the checks pass and before the bound has passed, the bound takes the larger of the two intervals. Its states are in `### R-SCHED-137 — How soon a card whose checks pass merges`. Withdraws R-SCHED-62. | the engine | the test suite | D40, D41 |
 
-### R-SCHED-62 — How soon a card whose checks pass merges
+### R-SCHED-137 — How soon a card whose checks pass merges
 
 The bound runs from the moment the card's checks have all passed, except where a row below moves its start.
 
@@ -13,6 +13,7 @@ The bound runs from the moment the card's checks have all passed, except where a
 | the run holds no claim, and no row below applies | the checks passing | in |
 | the run holds a claim | the end of the first of its claims to end after the checks pass | in |
 | a read of the board fails | the next read of the board that succeeds | in |
+| the run cannot reach the Temporal Service, then or later before the merge | as `R-SCHED-139` gives | in |
 | the card carries the escalation label | the owner's removal of the label (`R-ESCALATE-11`) | in |
 | the forge reads the pull request's mergeability as unknown | — | out: `R-SCHED-26` governs it |
 | the forge reads the pull request as conflicting | — | out: `R-CONFLICT-1` governs it |

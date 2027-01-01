@@ -31,6 +31,7 @@ import { columnsOf, movesOf, eventsOf, consumerHolding } from './claim-world.mjs
 import { consumerRepository as freshConsumer } from './once-consumer.mjs';
 import { historyOf, runsOf, serviceTemporalNow } from './service-consumer.mjs';
 import { temporalCli } from './temporal-dev-server.mjs';
+import { temporalRelay } from './temporal-relay.mjs';
 import { closeSync, openSync } from 'node:fs';
 import { openSink } from '../src/observation/sink.mjs';
 import { UNDRAINED_BOUND } from '../src/substrate/standard-error.mjs';
@@ -940,4 +941,161 @@ test('rigger run, claiming a card whose escalation the owner answered, gives its
   const ran = spawnRun(consumer, { ...process.env, CLAUDE_CONFIG_DIR: temporaryDirectory('rigger-claude-home-'), PATH: [agent.dir, dir, process.env.PATH].join(delimiter) });
   assert.equal(ran.code, 0, ran.out + ran.err);
   givenTheAnswer(agent, ran.out + ran.err);
+});
+
+/** The interval of each run below whose Service is cut, in milliseconds. */
+const OUTAGE_POLL = 500;
+
+/** A clock that keeps `run` up, its one trigger never due within a test, polling at `OUTAGE_POLL`. */
+const keptUp = () => ({ poll: OUTAGE_POLL, triggers: { later: { interval: 3_600_000, anchor: new Date().toISOString(), catchUp: 'skip', job: 'report' } } });
+
+/**
+ * A consumer over card 10 in `column`, its configuration naming a relay to the run's dev server in
+ * place of the server, so a test takes the Service away with `relay.refuse()` and gives it back with
+ * `relay.pass()`. `start(verb)` spawns the real bin in it, `events()` are what it has recorded,
+ * `column()` moves card 10 on the fake board, `server` is the Service itself, which the test reads.
+ */
+async function relayed(t, { column = 'Ready', clock = keptUp(), hold = false, refusing = false } = {}) {
+  const base = reviewedOnce();
+  const server = base.temporal;
+  const relay = await temporalRelay(server.address);
+  t.after(() => relay.close());
+  if (refusing) relay.refuse();
+  const settings = { ...base, clock, temporal: { ...server, address: relay.address } };
+  const { consumer, origin } = consumerHolding(settings);
+  const dir = temporaryDirectory('rigger-run-relay-gh-');
+  const fake = installFakeGh(dir, { repo: REPO, project: PROJECT, board: { columns: COLUMNS, fields: FIELDS, items: [card(10, column)] }, origin });
+  const agent = standInAgent({ 10: { engineer: { hold, pr: true }, reviewer: { findings: true } } });
+  const env = { ...process.env, CLAUDE_CONFIG_DIR: temporaryDirectory('rigger-claude-home-'), PATH: [agent.dir, dir, process.env.PATH].join(delimiter) };
+  const state = join(consumer, '.rigger');
+  const here = {
+    relay, server, fake, agent, state, said: '',
+    events: () => (existsSync(join(state, 'events.jsonl')) ? readEvents(state) : []),
+    column: (to) => {
+      const path = join(dir, 'board.json');
+      const board = JSON.parse(readFileSync(path, 'utf8'));
+      board.model.items.find(({ number }) => number === 10).column = to;
+      writeFileSync(path, JSON.stringify(board));
+    },
+    start: (verb = 'run') => {
+      here.child = spawn(process.execPath, [bin, verb], { cwd: consumer, env });
+      here.child.stdout.on('data', (chunk) => { here.said += chunk; });
+      here.child.stderr.on('data', (chunk) => { here.said += chunk; });
+      here.exited = new Promise((resolve) => here.child.on('exit', (code, signal) => { here.ended = true; resolve({ code, signal }); }));
+      t.after(() => { if (!here.ended) here.child.kill('SIGKILL'); });
+    },
+  };
+  return here;
+}
+
+/** Settles once `here`'s run has recorded an event `matches`, and fails where it exited first. */
+const recordedBy = (here, t, matches) => until(() => {
+  assert.ok(!here.ended, `run exited early: ${here.said}`);
+  return here.events().some(matches);
+}, t);
+
+const serviceEvent = (name) => (event) => event.event === `service.${name}`;
+
+/** The outage records of `events`, each as its event and the address it names. */
+const outagesIn = (events) => events.filter(({ event }) => event.startsWith('service.')).map(({ event, address }) => ({ event, address }));
+
+// Host reason: wiring; a relay cuts the real bin's connections to the dev server.
+// Ordinary decision counterpart: test/outage.test.mjs :: a card that enters Ready during an outage of a clock-held run is not claimed or read before a try reaches the Service, and is claimed at the first that does
+// proves R-SCHED-132
+test('rigger run, its Service stopped while it runs with no sign standing, stays up claiming nothing, records the outage once naming the address, reads no board and makes no merge until a try reaches the Service, and claims at the first poll after it returns', SETTLES_WITHIN, async (t) => {
+  const here = await relayed(t, { column: 'Backlog' });
+  here.start();
+  await recordedBy(here, t, (event) => event.event === 'trigger' && event.trigger === 'drain');
+  here.relay.refuse();
+  await recordedBy(here, t, serviceEvent('unreachable'));
+  here.column('Ready');
+  // Several polls' worth of tries refused, so a poll has had time to claim the card and did not.
+  const refused = here.relay.state.refused;
+  await until(() => here.relay.state.refused >= refused + 4, t);
+  assert.equal(here.ended, undefined, `run stays up: ${here.said}`);
+  assert.deepEqual(await runsOf(here.server, 'card-10'), [], 'no card-10 run while the Service is cut');
+  here.relay.pass();
+  await recordedBy(here, t, (event) => event.event === 'pull' && event.card === 10);
+  const events = here.events();
+  assert.deepEqual(outagesIn(events), [{ event: 'service.unreachable', address: here.relay.address }, { event: 'service.reached', address: here.relay.address }]);
+  const between = events.slice(events.findIndex(serviceEvent('unreachable')) + 1, events.findIndex(serviceEvent('reached')));
+  assert.deepEqual(between.filter((event) => event.layer !== 'L3'), [], 'no board read and no merge call between the failed try and the one that reached');
+  assert.ok(events.slice(events.findIndex(serviceEvent('reached'))).some((event) => event.event === 'call.end'), 'the premise: a board read is a recorded call');
+  here.child.kill('SIGTERM');
+  await here.exited;
+});
+
+// Host reason: wiring; a relay refuses the real bin's first connection to the dev server.
+// Ordinary decision counterpart: test/outage.test.mjs :: a run with no clock trigger declared, a card waiting on its checks, stays up through an outage, tries the Service at each minute and reads the board at the first try that reaches it
+// proves R-SCHED-132
+test('rigger run started with its Service unreachable stays up claiming nothing, records the outage once naming the address, and claims at the first try that reaches the Service', SETTLES_WITHIN, async (t) => {
+  const here = await relayed(t, { refusing: true, clock: { poll: OUTAGE_POLL } });
+  here.start();
+  await recordedBy(here, t, serviceEvent('unreachable'));
+  const refused = here.relay.state.refused;
+  await until(() => here.relay.state.refused >= refused + 4, t);
+  assert.equal(here.ended, undefined, `run stays up: ${here.said}`);
+  assert.deepEqual(await runsOf(here.server, 'card-10'), []);
+  here.relay.pass();
+  const ran = await here.exited;
+  assert.equal(ran.code, 0, here.said);
+  assert.equal((await runsOf(here.server, 'card-10')).length, 1, here.said);
+  assert.deepEqual(outagesIn(here.events()), [{ event: 'service.unreachable', address: here.relay.address }, { event: 'service.reached', address: here.relay.address }]);
+});
+
+// Host reason: wiring; a relay cuts the real bin off while its claim's run is open on the dev server.
+// Ordinary decision counterpart: test/outage.test.mjs :: a claim held when an outage begins is awaited again once the Service answers, and no second run is started for its card
+// proves R-SCHED-132
+test('rigger run, its Service stopped while a card-<n> run is open and then returned, starts no second run of the card and acts on that run\'s result when it closes', SETTLES_WITHIN, async (t) => {
+  const here = await relayed(t, { hold: true });
+  here.start();
+  await until(() => here.agent.held(10), t);
+  here.relay.refuse();
+  await recordedBy(here, t, serviceEvent('unreachable'));
+  assert.ok(!here.events().some((event) => event.event === 'slot.release'), 'the claim is not closed at the outage');
+  here.relay.pass();
+  await recordedBy(here, t, serviceEvent('reached'));
+  here.agent.release(10);
+  await recordedBy(here, t, (event) => event.event === 'slot.release' && event.card === 10);
+  assert.equal((await runsOf(here.server, 'card-10')).length, 1, here.said);
+  assert.doesNotMatch(here.said, /failed/, here.said);
+  here.child.kill('SIGTERM');
+  await here.exited;
+});
+
+// Host reason: a real process the run's record names as a sign, and a relay cutting the real bin off.
+// Rigger decision: none; the process table shows the sign and the event stream what run did.
+// proves R-SCHED-132
+test('rigger run, its Service stopped while a sign stands, claims nothing and ends once no dispatch it started still runs, naming the sign', SETTLES_WITHIN, async (t) => {
+  const here = await relayed(t, { hold: true });
+  here.start();
+  await until(() => here.agent.held(10), t);
+  const sleeper = spawn('/bin/sleep', ['300']);
+  t.after(() => sleeper.kill('SIGKILL'));
+  here.relay.refuse();
+  await recordedBy(here, t, serviceEvent('unreachable'));
+  const record = join(here.state, 'groups.json');
+  const sign = { group: sleeper.pid, started: 1, settled: true, unended: [{ pid: sleeper.pid, name: 'sleep', cmd: '/bin/sleep 300' }] };
+  writeFileSync(record, JSON.stringify([...readGroups(here.state), sign]));
+  const refused = here.relay.state.refused;
+  await until(() => here.relay.state.refused >= refused + 4, t);
+  assert.equal(here.ended, undefined, `run waits for the dispatch it started: ${here.said}`);
+  here.agent.release(10);
+  const ran = await here.exited;
+  assert.notEqual(ran.code, 0, here.said);
+  assert.match(here.said, new RegExp(`\\b${sleeper.pid}\\b`), here.said);
+  assert.equal(here.events().filter((event) => event.event === 'pull').length, 1, 'nothing claimed while the sign stands');
+});
+
+// Host reason: wiring; a relay refuses the real bin's connection to the dev server.
+// Ordinary decision counterpart: test/outage.test.mjs :: a pull with the Service unreachable claims no card, reads no board and fails naming the address
+// proves R-SCHED-132
+test('rigger once with its Service unreachable claims no card and exits non-zero naming the address', SETTLES_WITHIN, async (t) => {
+  const here = await relayed(t, { refusing: true, clock: { poll: OUTAGE_POLL } });
+  here.start('once');
+  const ran = await here.exited;
+  assert.notEqual(ran.code, 0, here.said);
+  assert.ok(here.said.includes(here.relay.address), here.said);
+  assert.ok(!here.events().some((event) => event.event === 'pull'), 'no card claimed');
+  assert.deepEqual(await runsOf(here.server, 'card-10'), []);
 });
