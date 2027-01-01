@@ -329,6 +329,11 @@ on 2027-01-01, at `716a1d69` and then at `e5d54027`. Every file passed at both.
 | `test/hold-close-verbs.test.mjs` | 44, 108 | 46, 151 |
 | `test/restart-concurrency.test.mjs` | 7, 29 | 17, 171 |
 
+`test/once-host.test.mjs` gained round 2's settle-failure case at `e3f581ff`, after these timings.
+`$S/timing-d.sh` timed it alone, as above, on this maker's host on 2027-01-01, at `d3516501` on a
+clean tree: 14 tests, 14 pass, 0 fail, in 135 seconds. The commit after `d3516501` adds this journal
+alone.
+
 The live additions at the head, with their layer, what requires a live run, and whether they share
 an execution. "Alone" means no other test reaches the same end, so none can share.
 
@@ -539,6 +544,102 @@ Checks at the merge:
     pass, 0 fail.
 - **`npm run preflight -- 2043`** on the clean tree at `24f801f2`: every check passed.
 
+## Round 3's findings
+
+Both judges ruled "needs revision" at `0516441e`. The owner ruled a fourth round for four findings
+alone, at 2043#8288048636. Each behaviour fix started from the judges' probe, added as a failing case
+beside the existing test of the invariant it breaks. The searches ran on `d3516501`'s tree.
+
+1. **An adopted claim gave a failed maker a second turn** (finding A, both judges). The invariant is
+   round 2's first: `R-LOOP-19`, with "An answer ends a skip". A maker whose settle found its work
+   absent or unreadable bars the card's makers for the rest of a no-clock invocation. Round 2's bar
+   in `carried` reads the claim's `scope`, and only a claim the run takes fresh carried one. A claim
+   open at the run's start, which the run takes up ("adopted"), carried none. So its maker's settle
+   never reached the bar, and the owner's answer let a second maker start. Adopted claims now carry
+   the invocation's memory as fresh claims do (`deb276d0`).
+   - The E17 claims test in `test/claims.test.mjs` now runs each of absent, unreadable and present
+     twice: with the claim taken fresh, and with it open at the start through the double's `open`.
+     It counts the starts of the maker's own run and the starts after the answer apart.
+   - **Red before the fix**, `node --test` over that test with A's fix not yet made:
+
+     ```
+     ℹ pass 4
+     ℹ fail 3
+     ✖ absent, its claim open at the start
+       AssertionError [ERR_ASSERTION]: the maker's run alone: [{"card":6}]
+     ✖ unreadable, its claim open at the start
+       AssertionError [ERR_ASSERTION]: after the answer: [{"card":6}]
+     ```
+
+     With absent work the same invocation started card 6 again before any answer. The double leaves
+     the card unlabelled, so only the bar keeps it from a second claim; an adopted claim carries no
+     `next`, so `carried` remembers no maker action for it, before or after the fix. Both failures are
+     the missing bar. After the fix all seven pass.
+2. **An answer given before the run first read an adopted card again was never acted on** (finding
+   B, reviewer). The invariants are `R-SCHED-65` and `R-SCHED-69` to `R-SCHED-71`: a no-clock run
+   acts on the owner's answer at its first pull that began after the answer, with admission open and
+   a slot free. The adoption told the run's set-aside memory of the claim, but dropped the answer
+   ordinal L2 read at that pull, which a fresh claim passes. So the run knew no ordinal for the card.
+   Its first read then took the answer as the first ordinal, which ends nothing. The adoption now
+   passes the ordinal L2 read (`65b6ad8b`). Where L2 read none, the wait "Cards this run set aside"
+   documents for the next invocation stands, as that paragraph's "the read at its claim failed or L2
+   made none there" now covers adoption too.
+   - The case is a new test beside E17 in `test/claims.test.mjs`, from the reviewer's probe. A claim
+     of card 6 is open at the start; its maker escalates through real L2 while card 7 holds the only
+     slot. The owner answers either before or after the run first reads card 6 again. A maker that
+     exited 0 is started again either way; one that exited 1 with no work is not.
+   - **Red before the fix**, at `deb276d0` (A's fix made):
+
+     ```
+     ℹ pass 3
+     ℹ fail 2
+     ✖ exit 0, answered before the first read again
+       AssertionError [ERR_ASSERTION]: [{"card":7}]
+     ```
+
+     After the fix all four pass.
+3. **The dated CLI and config measurement was one line short** (finding C). The paragraph said
+   3,247; `npm run budget:package` measured 3,248 since the merge's `24f801f2`. It now says 3,248
+   (`0a781790`). A and B each changed an existing line, so no row moved.
+4. **`test/once-host.test.mjs` had no elapsed time at a revision holding round 2's settle-failure
+   case** (finding D, `D45` rule 3.5). The file is timed at `d3516501` under "Live tests".
+
+The test matrix and the boundary inventory were regenerated for these changes (`d3516501`).
+
+### Searches for other instances
+
+- **Class A: a claim entry that lacks what the engine reads of a claim it took fresh.** The search
+  was `git grep -n "order: order++" -- src`, the two places a pull makes a claim, and
+  `git grep -nE "claim\.scope|scope:" -- src`, every reader of the scope.
+  - 368 (adopted) and 394 (fresh) both carry `scope` now.
+  - 1912–1913 (the remembered maker action) and 1939 (the bar) are the readers. The bar now sees
+    both. The remembered action also needs the claim's `next`, which an adopted claim does not carry,
+    since the run that opened it decided it; that is unchanged.
+  - Round 2's class-1 search looked for paths that do not keep the memory, and missed the adopted
+    entry because the bar's line was the Service path's.
+  - No other instance.
+- **Class B: a set-aside claim that drops the ordinal L2 read.** The search was
+  `git grep -nE "setAsides\??\.claimed\(" -- src`.
+  - 367 (adopted) and 393 (fresh) both pass `decide.ordinals?.get(card.number)` now.
+  - No other caller.
+
+### Budget
+
+`npm run budget:package` at `d3516501`, summed per row:
+
+| Row | Measured | Row |
+|---|---|---|
+| L0 | 4,256 | 4,260 |
+| L1 | 2,145 | 2,160 |
+| L2 | 2,445 | 2,445 |
+| The gate | 43 | 45 |
+| L3 | 3,519 | 3,520 |
+| L5 | 529 | 530 |
+| CLI and config | 3,248 | 3,250 |
+| Package | 16,185 | 16,210 |
+
+No fact was dropped to fit.
+
 ## The rebase
 
 The branch was rebased from `2d893297`, #2213's head, onto `716a1d69`.
@@ -726,3 +827,31 @@ killed, and each test passed unmutated.
    Against "keeps the first original": killed.
 4. Finding 4: the failure line lost its log id. Against "names the failure once with the log id", a
    host test: killed.
+
+### At round 3's fixes
+
+The fixes are at `deb276d0`, `65b6ad8b` and `0a781790`, and the regenerated files at `d3516501`. The
+last commit adds round 3's sections of this journal alone.
+
+- **Pre-commit hooks.** `65b6ad8b`'s ran the deterministic suite: 7,344 tests, 7,342 pass, 0 fail.
+  `d3516501`'s ran 18 tests, 0 fail. `0a781790`'s ran no test, as it touches no test file.
+  `deb276d0`'s passed; its output was cut before the count.
+- **`test/claims.test.mjs`** at `65b6ad8b`: 64 tests, 0 fail.
+- **`npm run matrix:check`** and **`npm run lint:spec-style`** pass at `d3516501`.
+- **`test/network-boundary.test.mjs`**: the inventory was regenerated to a fixpoint for the changed
+  line 368, dropping its old entry. Its 18 tests pass.
+- **The 25 affected host files**, at `d3516501` on a clean committed tree, one at a time under the
+  host tier's dev server, in two runs.
+  - The first held 18 files: 510 tests, 492 pass, 0 fail, 18 skipped.
+  - The second held the last seven, `restart-kill` to `worktrees`: 160 tests, 160 pass, 0 fail.
+- **`npm run preflight -- 2043`** at `d3516501` on the clean tree: every check passed.
+
+`npm run mutation:receipt` at `d3516501`, with the mutant and the test each ran. Each mutant was
+killed, and each test passed unmutated.
+
+1. Finding A: the adopted claim's `scope` was deleted. Against "no work on the forge": killed.
+2. Finding B: the adoption's ordinal was deleted from `setAsides.claimed`. Against "took up
+   card-<n>": killed.
+
+`npm run proof:diff -- test/claims.test.mjs` at `d3516501` against `c541fd5a` gives no verdict at the
+base, where the file does not load, as above. The receipts stand for the new cases' discrimination.
