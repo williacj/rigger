@@ -5,6 +5,7 @@
 import { DISPATCH_LIMITS, LIMITS, tookMove } from './activities.mjs';
 import { whenElapsed } from '../substrate/process.mjs';
 import { DESCRIBE_TIMEOUT, runActivities, runEnded, runOpen, runReleased, runResult, runStarted, temporalClient } from '../substrate/temporal.mjs';
+import { serviceReached, unanswered } from '../substrate/temporal.mjs';
 
 /** Every activity's limits, by name, as the card workflow is handed them. */
 const ALL_LIMITS = Object.freeze({ ...LIMITS, ...DISPATCH_LIMITS });
@@ -27,6 +28,11 @@ function lastPlaced(completed) {
   return to;
 }
 
+/** Rejects with `failure`, marked `unreached` where the Service never answered the call that failed. */
+const marked = (failure) => {
+  throw unanswered(failure) ? Object.assign(failure, { unreached: true }) : failure;
+};
+
 /**
  * The claims dependency `loop()` takes, over `connection`, the client's, in `namespace`: its client
  * carries the identity of `bundle`, the card workflow's bundle the `rigger` worker loads, and loads
@@ -45,7 +51,10 @@ function lastPlaced(completed) {
  *   failing activity's included where the board took its move before it failed, and as `ended`
  *   `cancelled` or `terminated` where a cancel or a terminate on the Service closed it;
  * - `end(card, open)` terminates the run `describe` answered as `open`, by id, with the reason
- *   `release <version>: beyond-concurrency` (`ARCHITECTURE.md`, "The card workflow").
+ *   `release <version>: beyond-concurrency` (`ARCHITECTURE.md`, "The card workflow");
+ * - `reach()` answers whether a try reaches the Service.
+ *
+ * A call the Service never answered rejects marked `unreached`, a describe past its time included.
  */
 export function cardClaims(connection, { namespace, bundle, failureConverterPath, after = whenElapsed }) {
   const client = temporalClient(connection, { namespace, bundle, failureConverterPath });
@@ -55,14 +64,17 @@ export function cardClaims(connection, { namespace, bundle, failureConverterPath
   };
   return {
     describe: (card) => new Promise((resolve, reject) => {
-      const cancel = after(DESCRIBE_TIMEOUT, () => reject(new Error(`the Temporal Service did not describe card-${card} within ${DESCRIBE_TIMEOUT} ms`)));
-      described(card).then(resolve, reject).finally(cancel);
+      const cancel = after(DESCRIBE_TIMEOUT, () => reject(Object.assign(new Error(`the Temporal Service did not describe card-${card} within ${DESCRIBE_TIMEOUT} ms`), { unreached: true })));
+      described(card).catch(marked).then(resolve, reject).finally(cancel);
     }),
+    reach: () => serviceReached(connection, { limit: DESCRIBE_TIMEOUT }),
     start: (card, target = {}) => runStarted(client, { workflowId: workflowOf(card), workflowType: 'card', taskQueue: 'rigger', input: { card, limits: ALL_LIMITS, ...target } }),
     result: async (card) => {
       try {
         return await runResult(client, workflowOf(card));
       } catch (failure) {
+        // A result the Service never answered says nothing of how the run closed.
+        if (unanswered(failure)) marked(failure);
         // The activity the run failed with is its last, and its failure names a move the board took before it failed.
         const to = tookMove(failure?.cause?.message) ?? lastPlaced(await runActivities(client, workflowOf(card)).catch(() => []));
         const ended = runEnded(failure);

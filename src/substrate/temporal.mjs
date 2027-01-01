@@ -80,6 +80,13 @@ export function connectionOptions(temporal, credentials) {
 /** The client's connection to the Service. `connect` stands in for the SDK's own where a test hands one. */
 export const clientConnection = (temporal, credentials, { connect = (options) => Connection.connect(options) } = {}) => connect(connectionOptions(temporal, credentials));
 
+/**
+ * A client's connection that connects at its first call, so a start with the Service unreachable
+ * does not fail, and that tries a lost Service again within a second rather than after gRPC's
+ * default backoff of up to two minutes. Taken as `clientConnection`'s `connect`.
+ */
+export const lazyConnect = (options) => Connection.lazy({ ...options, channelArgs: { 'grpc.max_reconnect_backoff_ms': 1_000 } });
+
 let runtime;
 
 /**
@@ -319,6 +326,22 @@ async function pendingOf(connection, { namespace, workflowId, runId, activityId,
     if (UNANSWERED.includes(failure.code)) return undefined;
     if (failure.code === NOT_FOUND) return false;
     throw failure;
+  }
+}
+
+/** Whether the Service never answered the call `failure` rejected, by its status or its cause's. */
+export const unanswered = (failure) => UNANSWERED.includes(failure?.code ?? failure?.cause?.code);
+
+/**
+ * Whether a call through `connection`, the client's, reaches the Service within `limit`
+ * milliseconds: any answer reaches it, a refusal included ("The outage boundary").
+ */
+export async function serviceReached(connection, { limit, now = Date.now }) {
+  try {
+    await connection.withDeadline(now() + limit, () => connection.workflowService.getSystemInfo({}));
+    return true;
+  } catch (failure) {
+    return !unanswered(failure);
   }
 }
 
