@@ -997,7 +997,8 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
       return settledAfter(card, 'maker', hold, async () => {
         attempt.settled = true;
         const left = { outcome: attempt.maker, dispatch: attempt.maker?.dispatch, workspace: attempt.workspace?.path };
-        const { outcome, dispatch, tip, tipFailure, workspace, noClock } = { ...left, ...maker(card, left) };
+        // `counts` is L1's read of what the maker left unsaved, which #2056 has `maker` answer as `left`.
+        const { outcome, dispatch, tip, tipFailure, workspace, noClock, left: counts } = { ...left, ...maker(card, left) };
         const l2 = guarded();
 
         const exitedZero = outcome.status === 'fulfilled' && outcome.value.exit === 0;
@@ -1006,7 +1007,7 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
         try {
           for (let reads = 1; ; reads += 1) {
             const elapsedMs = now() - started;
-            settled = await l2.settled(item, outcome, { dispatch, continuing, ...(!exitedZero ? { noClock } : !continuing ? { noClock, tip, tipUnread: tipFailure, workspace } : {
+            settled = await l2.settled(item, outcome, { dispatch, continuing, ...(!exitedZero ? { noClock } : !continuing ? { noClock, tip, tipUnread: tipFailure, workspace, left: counts } : {
               startHead, startBody, rulings, expectedHead: tip, tipFailure, lastForgeHead: settled?.forgeHead, setAsidePosted: settled?.setAsidePosted, last: elapsedMs >= 60_000, reads, elapsedMs }) });
             if (!settled?.waiting) break;
             await pause(5_000);

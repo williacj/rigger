@@ -144,7 +144,7 @@ export async function makeWorkspace({ host, root, topic, card, head, repository,
   if (removed !== undefined) recorded(events, card, 'workspace.removed', { path: removed });
   await step(() => adapter.makeAt(path, branch, start));
   recorded(events, card, 'workspace.made', { path: realpathSync.native(path), branch });
-  return { path, branch, scratch: scratchBase(root, topic, card), repository, kept };
+  return { path, branch, scratch: scratchBase(root, topic, card), repository, kept, start };
 }
 
 /** Reads the line tip the maker left in its linked workspace, through L0's queued git adapter. */
@@ -155,6 +155,33 @@ async function readWorkspaceTip({ host, card, dispatch, path, branch, repository
     if (cause.code === EVENT_REFUSED) throw cause;
     throw new Error(`card #${card}'s line of work has no readable tip in workspace ${path}: ${cause.message}`, { cause });
   }
+}
+
+/**
+ * What the maker left unsaved in its workspace `path` (`R-LOOP-52`): `files`, how many it holds
+ * uncommitted, and `commits`, how many on `branch` were never pushed and `start`, the commit the
+ * workspace started from, does not hold. Where a count cannot be made it is instead why, in L1's own
+ * words and none of git's. A refused record rejects.
+ */
+async function readWorkspaceLeft({ host, card, dispatch, path, branch, start, repository, sink }) {
+  const adapter = workspaces({ host, repository, emitter: sink.emitter({ layer: 'L0', card, dispatch }), rejectWarnings: true });
+  const counted = async (count) => {
+    try {
+      return await count();
+    } catch (cause) {
+      if (cause.code === EVENT_REFUSED) throw cause;
+      return 'git did not answer';
+    }
+  };
+  const files = await counted(async () => {
+    // Git asked in a directory that is no worktree of the repository would answer for another.
+    if (!(await adapter.isWorktree(path))) throw new Error(`${path} is not a linked worktree of this repository`);
+    // Found before git is asked for more, since git's status goes into a submodule.
+    if ((await adapter.submodules(path)).length > 0) return 'the workspace holds a submodule';
+    const { changed, untracked } = await adapter.workspaceContents(path);
+    return new Set([...changed, ...untracked.filter((file) => !riggerWrote(file))]).size;
+  });
+  return { files, commits: await counted(async () => (await adapter.unpushed(branch, start)).count) };
 }
 
 /**
@@ -1794,6 +1821,7 @@ export async function workspaceHandle({ host, root, topic, repository, sink, kee
   if (!accepted) throw new Error(`the worktree topic \`${topic}\` derives ${name} for card #1, which git refuses as a branch name: ${why}`);
   const handle = (card, head) => makeWorkspace({ host, root, topic, card, head, repository, sink, keeping });
   handle.tip = ({ card, dispatch, path, branch }) => readWorkspaceTip({ host, card, dispatch, path, branch, repository, sink });
+  handle.left = ({ card, dispatch, path, branch, start }) => readWorkspaceLeft({ host, card, dispatch, path, branch, start, repository, sink });
   return handle;
 }
 
@@ -1966,6 +1994,12 @@ function cardDirectories(root, name) {
 /** The file a maker's instruction has it write its escalation note to, in the directory its session starts in. */
 const ESCALATION_NOTE = '.rigger-escalation.md';
 
+/** Each directory, in the one a session starts in, an agent CLI is set to write its temporary files in. */
+const temporaryNames = () => Object.values(ADAPTERS).map((adapted) => adapted.TMPDIR_NAME).filter(Boolean);
+
+/** Whether `file`, untracked in a workspace, is the maker's escalation note or a file in an agent CLI's temporary directory, so no work of the card's. */
+const riggerWrote = (file) => file === ESCALATION_NOTE || temporaryNames().some((each) => file.startsWith(`${each}/`));
+
 /**
  * Why L1 keeps every directory of card `card`, a closed one, or nothing where it may remove them
  * (`ARCHITECTURE.md`, "A closed card's directories"). It asks in that section's order, changes
@@ -1991,12 +2025,12 @@ async function keptWhole({ host, state, root, name, card, repository, sink, reco
   if (!(Math.floor(lstatSync(join(real, '.git'), { throwIfNoEntry: false })?.mtimeMs ?? 0) <= Date.parse(made.ts))) return `the .git file of ${workspace} is younger than Rigger's record of making it, so another may have made what is there`;
   const adapter = workspaces({ host, repository, emitter: sink.emitter({ layer: 'L0', card }), timeout, rejectFailedChecks: true, rejectWarnings: true, spared: (at) => hiddenLeftover(at, join(root, 'scratch')) });
   if (!(await adapter.isWorktree(real))) return `${workspace} is not a worktree of the repository, so L1 cannot read what it holds`;
-  const temporary = Object.values(ADAPTERS).map((adapted) => adapted.TMPDIR_NAME).filter(Boolean);
+  const temporary = temporaryNames();
   // Found before git is asked for more, since git's status goes into a submodule.
   const other = (await adapter.submodules(real))[0] ?? await nestedGit(real, { files: promises, stop: {}, passed: temporary });
   if (other !== undefined) return `${workspace} holds a submodule, or a \`.git\` L1 cannot vouch for, at ${other}`;
   const { changed, untracked } = await adapter.workspaceContents(real, (await adapter.registration(real))?.branch);
-  const work = [...changed.filter((file) => present(join(real, file))), ...untracked.filter((file) => file !== ESCALATION_NOTE && !temporary.some((each) => file.startsWith(`${each}/`)))];
+  const work = [...changed.filter((file) => present(join(real, file))), ...untracked.filter((file) => !riggerWrote(file))];
   return work.length === 0 ? undefined : `${workspace} holds uncommitted or untracked files ${[...new Set(work)].slice(0, 3).join(', ')}`;
 }
 

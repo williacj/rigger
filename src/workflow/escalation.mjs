@@ -140,12 +140,40 @@ export function escalationDestination({ category, raiser, loopCause, escalate, m
   return routedBefore(comments) ? OWNER : configured;
 }
 
+const times = (count) => (count === 1 ? 'once' : `${count} times`);
+const counted = (count, one, many, none) => (typeof count === 'string' ? undefined : count === 0 ? none : `${count} ${count === 1 ? one : many}`);
+
+/** What a maker left unsaved, as its escalation's line says it, from L1's counts (`R-LOOP-52`). */
+export const leftWords = ({ files, commits }) => [
+  counted(files, 'file uncommitted', 'files uncommitted', 'no file uncommitted') ?? `uncommitted files not counted, as ${files}`,
+  counted(commits, 'commit never pushed', 'commits never pushed', 'no commit unpushed') ?? `unpushed commits not counted, as ${commits}`,
+].join('; ');
+
+/**
+ * What a maker's `provider` refused it, as its escalation's line says it, from its adapter's answer
+ * `refused`, or none where Rigger does not read that provider's refusals (`R-LOOP-53`).
+ */
+export function refusedWords(provider, refused) {
+  if (refused === undefined) return `Rigger does not read what ${provider} refused`;
+  if (refused.unread) return `Rigger could not read what ${provider} refused`;
+  const { commands, tools, otherCommands, otherTools } = refused;
+  const said = [
+    ...commands.map(([word, count]) => `commands starting \`${word}\`, ${times(count)}`),
+    ...tools.map(([name, count]) => `\`${name}\`, ${times(count)}`),
+    ...(otherCommands === 0 ? [] : [`commands whose first word Rigger does not repeat, ${times(otherCommands)}`]),
+    ...(otherTools === 0 ? [] : [`calls of tools Rigger does not name, ${times(otherTools)}`]),
+  ];
+  return said.length === 0 ? `${provider} reported refusing nothing` : `by ${provider}: ${said.join('; ')}`;
+}
+
 /** The lines naming an escalation's work, as Rigger's comments and a role's instruction list them. */
-export const workLines = ({ pull, head, line, workspace, tip, tipUnread }) => [
+export const workLines = ({ pull, head, line, workspace, tip, tipUnread, left, refused }) => [
   ...(pull === undefined ? [] : [`Pull request: #${pull}`]),
   ...(head === undefined ? [] : [`Head: ${head}`]),
   ...(line === undefined ? [] : [`Line of work: ${line}`]),
   ...(workspace === undefined ? [] : [`Workspace: ${workspace}, ${tipUnread === undefined ? `its line of work at ${tip}` : `its tip not read: ${tipUnread}`}`]),
+  ...(left === undefined ? [] : [`Left in the workspace: ${left}`]),
+  ...(refused === undefined ? [] : [`Refused: ${refused}`]),
 ];
 
 /** The routing post's data, below its fixed first line. One the loop raised names no home directory (`R-SAFE-13`). */
@@ -161,7 +189,7 @@ export function routingComment(next) {
 export function escalationRoleInstruction(card, next) {
   const acceptance = acceptanceItems(card.body ?? '');
   const own = next.loopCause !== undefined;
-  const named = own ? Object.fromEntries(['pull', 'head', 'line', 'workspace', 'tip', 'tipUnread'].filter((key) => next[key] !== undefined).map((key) => [key, next[key]]))
+  const named = own ? Object.fromEntries(['pull', 'head', 'line', 'workspace', 'tip', 'tipUnread', 'left', 'refused'].filter((key) => next[key] !== undefined).map((key) => [key, next[key]]))
     : { item: next.item, ...(next.pull === undefined ? {} : { pull: next.pull, head: next.head }) };
   const facts = { card: card.number, title: card.title, acceptance, category: next.category, reason: next.reason, ...named };
   const instruction = [
@@ -181,7 +209,7 @@ export function escalationRoleInstruction(card, next) {
 const ESCALATION_OPENING = /^Rigger escalates card #\d+ to the owner \(([a-z-]+)\)\.$/;
 
 /** The lines Rigger's escalation comment holds below the reason, naming the work. */
-const WORK_LINE = /^(?:Acceptance item|Pull request|Head|Line of work|Workspace): /;
+const WORK_LINE = /^(?:Acceptance item|Pull request|Head|Line of work|Workspace|Left in the workspace|Refused): /;
 
 /** The category and reason of Rigger's escalation comment `body`, as `escalationComment` writes it, and as `naming` each line below them naming the work, or null where it is none. */
 function escalationParts(body) {
@@ -291,7 +319,7 @@ function judgeFailure(escalation, before) {
 const forLineHeld = ({ raiser, class: kind, line, reason }) => raiser === 'loop' && kind === 'card-local' && line !== undefined && String(reason).startsWith('the forge holds ');
 
 /** The fields of a recorded escalation a retry of it carries, beside its destination, the owner. */
-const REPEATED = ['category', 'reason', 'raiser', 'class', 'item', 'pull', 'head', 'line', 'workspace', 'tip', 'tipUnread', 'route', 'reads', 'elapsedMs', 'dispatch'];
+const REPEATED = ['category', 'reason', 'raiser', 'class', 'item', 'pull', 'head', 'line', 'workspace', 'tip', 'tipUnread', 'left', 'refused', 'route', 'reads', 'elapsedMs', 'dispatch'];
 
 /**
  * What `events`, a card's events in the record, show of its newest escalation, the card carrying no

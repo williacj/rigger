@@ -4,21 +4,24 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import fs, { writeFileSync } from 'node:fs';
+import fs, { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { MockActivityEnvironment } from '@temporalio/testing';
 
 import { createFakeBoard } from './fake-board.mjs';
-import { optionalRun, optionalWorld } from './optional-config-world.mjs';
+import { activitiesWorld, CARD as WORKFLOW_CARD, NOW } from './activities-world.mjs';
+import { optionalRun, optionalWorld, prepareConsumer } from './optional-config-world.mjs';
 import { minimalConfig } from './optional-config.mjs';
 import { START } from './clock-report-world.mjs';
 import { postedNote } from './escalation-world.mjs';
 import { REASON } from './escalation-world.mjs';
 import { markerComment } from './fake-repository.mjs';
-import { gitIn } from './git-repository.mjs';
+import { gitIn, repositoryAt } from './git-repository.mjs';
 import { fromHome } from './home-path-cases.mjs';
 import { ADMITTED, card } from './verb-consumer.mjs';
+import { ADAPTERS } from '../src/substrate/providers/adapters.mjs';
 import { streamPath } from '../src/observation/sink.mjs';
 import { parseEscalationComment } from '../src/workflow/escalation.mjs';
 
@@ -92,10 +95,16 @@ async function cardOf(world) {
   return { column: item.column, labels: issue.labels, comments: (issue.comments ?? []).map(({ body }) => body) };
 }
 
-/** The escalation comment an R-LOOP-21 escalation of card 10 owes: `held` after its reason's opening, and `workspace` as its last line. */
-const deliveredNothing = (held, workspace) => `Rigger escalates card #${CARD} to the owner (ambiguous).\n\n`
+/** The line naming what a maker left, where it left no file uncommitted and `commits` says what of its commits. */
+const leftCommits = (commits) => `Left in the workspace: no file uncommitted; ${commits}`;
+
+/** What Claude Code's stand-in maker, which prints nothing, has its escalation say it was refused. */
+const NOTHING_READ = 'Refused: Rigger could not read what claude refused';
+
+/** The escalation comment an R-LOOP-21 escalation of card 10 owes: `held` after its reason's opening, then `workspace`, what the maker left and what it was refused. */
+const deliveredNothing = (held, workspace, left = leftCommits('1 commit never pushed')) => `Rigger escalates card #${CARD} to the owner (ambiguous).\n\n`
   + `card #${CARD}'s maker started its work from the beginning and exited 0, and ${held}\n\n`
-  + `Line of work: ${LINE}\n${workspace}\n`;
+  + `Line of work: ${LINE}\n${workspace}\n${left}\n${NOTHING_READ}\n`;
 
 /** What the forge holds where no open pull request is from card 10's line of work. */
 const NO_OPEN = `the forge holds no open pull request from its line of work ${LINE}`;
@@ -135,13 +144,13 @@ test('N2: a fresh maker that commits and pushes its branch, opens no pull reques
 
   const left = gitIn(world.origin, 'rev-parse', `refs/heads/${LINE}`).trim();
   assert.equal(tipIn(workspaceOf(world)), left, 'the forge holds the branch the maker pushed');
-  await escalatedWith(world, deliveredNothing(NO_OPEN, `Workspace: ${shownWorkspace(world)}, its line of work at ${left}`));
+  await escalatedWith(world, deliveredNothing(NO_OPEN, `Workspace: ${shownWorkspace(world)}, its line of work at ${left}`, leftCommits('no commit unpushed')));
 
   await world.start();
 
   assert.equal(makersRan(world), 1, 'no later invocation dispatched a maker');
   assert.equal(tipIn(workspaceOf(world)), left, 'the workspace still holds the commit the maker left');
-  await escalatedWith(world, deliveredNothing(NO_OPEN, `Workspace: ${shownWorkspace(world)}, its line of work at ${left}`));
+  await escalatedWith(world, deliveredNothing(NO_OPEN, `Workspace: ${shownWorkspace(world)}, its line of work at ${left}`, leftCommits('no commit unpushed')));
 });
 
 // proves R-LOOP-21
@@ -211,9 +220,9 @@ test('N6: where L1 cannot read the workspace\'s tip and L2 reads no open pull re
   const { comments } = await cardOf(world);
   assert.equal(comments.length, 1, 'the card\'s issue holds one escalation comment');
   const [body] = comments;
-  const last = body.trimEnd().split('\n').at(-1);
+  const last = body.trimEnd().split('\n').at(-3);
   assert.match(last, new RegExp(`^Workspace: ${shownWorkspace(world)}, its tip not read: card #${CARD}'s line of work has no readable tip in workspace ${shownWorkspace(world)}: `));
-  await escalatedWith(world, deliveredNothing(NO_OPEN, last));
+  await escalatedWith(world, deliveredNothing(NO_OPEN, last, 'Left in the workspace: 5 files uncommitted; no commit unpushed'));
 });
 
 // proves R-LOOP-21
@@ -237,7 +246,7 @@ test('N7: where L2\'s read of the card\'s pull requests fails after the exit, th
   const reason = body.split('\n\n')[1];
   assert.match(reason, new RegExp(`^card #${CARD}'s maker started its work from the beginning and exited 0, and the forge's open pull requests from its line of work ${LINE} could not be read: .*HTTP 502: the forge is unavailable`));
   assert.doesNotMatch(reason, /holds no open pull request/);
-  assert.equal(body, `Rigger escalates card #${CARD} to the owner (ambiguous).\n\n${reason}\n\nLine of work: ${LINE}\nWorkspace: ${shownWorkspace(world)}, its line of work at ${left}\n`);
+  assert.equal(body, `Rigger escalates card #${CARD} to the owner (ambiguous).\n\n${reason}\n\nLine of work: ${LINE}\nWorkspace: ${shownWorkspace(world)}, its line of work at ${left}\n${leftCommits('1 commit never pushed')}\n${NOTHING_READ}\n`);
   await escalatedWith(world, body);
 });
 
@@ -499,7 +508,7 @@ async function exitedWith(t, maker, comments) {
 function workLines(maker, { world, left }, item) {
   const pull = maker === 'fresh' ? [] : ['Pull request: #77', `Head: ${left}`];
   if (item !== undefined) return [`Acceptance item: ${item}`, ...pull, `Line of work: ${LINE}`];
-  return maker === 'fresh' ? [`Line of work: ${LINE}`, `Workspace: ${shownWorkspace(world)}, its line of work at ${left}`] : pull;
+  return maker === 'fresh' ? [`Line of work: ${LINE}`, `Workspace: ${shownWorkspace(world)}, its line of work at ${left}`, leftCommits('1 commit never pushed'), NOTHING_READ] : pull;
 }
 
 /** The loop's whole escalation comment where no comment names the maker's dispatch, as at card #1657's merge base. */
@@ -749,4 +758,237 @@ test('a comment whose first line opens a fence that quotes a note block is not r
   const { world } = await exitedWith(t, 'fresh', (id) => [noteComment(1, `\`\`\`\`markdown\n${readableNote(id, 'critical')}\n\`\`\`\``)]);
   const escalations = world.events().filter(({ layer, event }) => layer === 'L2' && event === 'review.escalate');
   assert.deepEqual(escalations.map(({ raiser }) => raiser), ['loop']);
+});
+
+/** Card 10's one escalation comment, as the forge holds it, and its lines that start with `opening`. */
+async function linesOf(world, opening) {
+  const { comments } = await cardOf(world);
+  assert.equal(comments.length, 1, `the card's issue holds one escalation comment: ${comments.join('\n---\n')}`);
+  return comments[0].split('\n').filter((line) => line.startsWith(opening));
+}
+
+/** A file at `path` in `cwd`, holding `text`, its directory made. */
+function put(cwd, path, text = 'text\n') {
+  mkdirSync(dirname(join(cwd, path)), { recursive: true });
+  writeFileSync(join(cwd, path), text);
+}
+
+/** The maker's push of its line of work, so the forge holds every commit on it. */
+const pushLine = (cwd) => gitIn(cwd, 'push', '-q', 'origin', LINE);
+
+/** Where git keeps `name` for the workspace at `cwd`. */
+const gitPath = (cwd, name) => gitIn(cwd, 'rev-parse', '--path-format=absolute', '--git-path', name).trim();
+
+/** Each row of `R-LOOP-52`'s table but the last: what the maker leaves, and what the escalation says of it. */
+const LEFT_ROWS = [
+  ['tracked files changed, added and deleted, and an untracked file no .gitignore matches, each counted once', (cwd) => {
+    put(cwd, 'build/.keep', 'changed\n');
+    put(cwd, 'added.txt');
+    gitIn(cwd, 'add', 'added.txt');
+    put(cwd, 'added.txt', 'changed again\n');
+    rmSync(join(cwd, '.claude/agents/reviewer.md'));
+    put(cwd, 'untracked.txt');
+  }, '4 files uncommitted; no commit unpushed'],
+  ['only ignored files, the escalation note and the agent CLI\'s temporary files', (cwd) => {
+    put(cwd, '.rigger/ignored');
+    put(cwd, '.rigger-escalation.md');
+    put(cwd, '.claude-tmp/tasks/output');
+  }, 'no file uncommitted; no commit unpushed'],
+  ['a renamed file', (cwd) => gitIn(cwd, 'mv', 'build/.keep', 'build/kept'), '2 files uncommitted; no commit unpushed'],
+  ['another git checkout inside the workspace', (cwd) => {
+    repositoryAt(join(cwd, 'inner'));
+    put(cwd, 'inner/one.txt');
+    put(cwd, 'inner/two.txt');
+  }, '1 file uncommitted; no commit unpushed'],
+  ['commits on the card\'s branch never pushed, with another branch checked out', (cwd) => {
+    commitIn(cwd, 'one');
+    commitIn(cwd, 'two');
+    gitIn(cwd, 'switch', '-qc', 'elsewhere', 'HEAD~2');
+  }, 'no file uncommitted; 2 commits never pushed'],
+  ['no commit on the card\'s branch', () => {}, 'no file uncommitted; no commit unpushed'],
+  ['every commit pushed', (cwd) => { commitIn(cwd, 'pushed'); pushLine(cwd); }, 'no file uncommitted; no commit unpushed'],
+  ['a submodule', (cwd) => {
+    gitIn(cwd, 'update-index', '--add', '--cacheinfo', `160000,${gitIn(cwd, 'rev-parse', 'HEAD').trim()},sub`);
+    put(cwd, 'untracked.txt');
+    commitIn(cwd, 'with a submodule staged');
+  }, 'uncommitted files not counted, as the workspace holds a submodule; no commit unpushed'],
+  ['git not answering for the uncommitted files', (cwd) => {
+    commitIn(cwd, 'unindexed');
+    writeFileSync(gitPath(cwd, 'index'), 'not an index\n');
+  }, 'uncommitted files not counted, as git did not answer; 1 commit never pushed'],
+  ['git not answering for the commits', (cwd) => {
+    commitIn(cwd, 'lost');
+    const lost = tipIn(cwd);
+    commitIn(cwd, 'kept');
+    rmSync(join(gitPath(cwd, 'objects'), lost.slice(0, 2), lost.slice(2)));
+  }, 'no file uncommitted; unpushed commits not counted, as git did not answer'],
+];
+
+// proves R-LOOP-52
+test('the escalation for a maker that delivered nothing says how many files its workspace holds uncommitted and how many commits were never pushed', async (t) => {
+  for (const [name, leave, said] of LEFT_ROWS) await t.test(name, async (t) => {
+    // A commit of this maker's own stages its submodule, so that row's count of commits is pushed away.
+    const world = makerWorld(t, { beforeMaker: ({ cwd }) => { leave(cwd); if (name === 'a submodule') pushLine(cwd); } });
+
+    await world.start();
+
+    assert.deepEqual(await linesOf(world, 'Left in the workspace: '), [`Left in the workspace: ${said}`]);
+  });
+});
+
+/** One `result` line of Claude Code's `stream-json` output listing `denials`, as card #2238 records it. */
+const resultLine = (denials) => `${JSON.stringify({ type: 'result', subtype: 'success', permission_denials: denials })}\n`;
+
+/** A refused call of `tool_name` under `tool_use_id`, none where that is undefined. */
+const refusedCall = (tool_name, tool_use_id, tool_input = {}) => ({ tool_name, ...(tool_use_id === undefined ? {} : { tool_use_id }), tool_input });
+
+/** One refused shell call for each of `commands`, each under its own id. */
+const shellCalls = (...commands) => commands.map((command, n) => refusedCall('Bash', `toolu_${n}`, { command }));
+
+/** The `permission_denials` list card #2238 quotes from Claude Code 2.1.358, its ids and path shortened there. */
+const QUOTED = [
+  { tool_name: 'Bash', tool_use_id: 'toolu_A', tool_input: { command: 'FOO=bar node --version', description: 'Print Node.js version with FOO env var set' } },
+  { tool_name: 'Write', tool_use_id: 'toolu_B', tool_input: { file_path: '/work/a.txt', content: 'hi' } },
+];
+
+const WITHHELD = 'commands whose first word Rigger does not repeat';
+const UNREAD = 'Rigger could not read what claude refused';
+
+/** Each row of `R-LOOP-53`'s table that Claude Code reaches: its output, and what the escalation says of it. */
+const REFUSED_ROWS = [
+  ['a refused call of a tool that is not the shell, its name plain', resultLine([refusedCall('Edit', 'a'), refusedCall('Edit', 'b'), refusedCall('WebFetch', 'c')]), 'by claude: `Edit`, 2 times; `WebFetch`, once'],
+  ['a refused call of any other tool', resultLine([refusedCall('mcp__server__read', 'a'), refusedCall('A'.repeat(33), 'b')]), 'by claude: calls of tools Rigger does not name, 2 times'],
+  ['a refused shell command whose first word is plain', resultLine(shellCalls('node one', 'node two', 'npm test', 'node three', `${'a'.repeat(20)} x`)), `by claude: commands starting \`node\`, 3 times; commands starting \`npm\`, once; commands starting \`${'a'.repeat(20)}\`, once`],
+  ['a first word that is not plain', resultLine(shellCalls('/usr/bin/node x', 'FOO=bar node', '"node" x', 'Node x', `${'a'.repeat(21)} x`, ' node', undefined)), `by claude: ${WITHHELD}, 7 times`],
+  ['several commands joined, and a first word ended by a tab or a line break', resultLine(shellCalls('cd x && npm test', 'node\ttest', 'git\nlog')), 'by claude: commands starting `cd`, once; commands starting `node`, once; commands starting `git`, once'],
+  ['one refusal reported twice under one id', resultLine(shellCalls('node x')) + resultLine(shellCalls('node x')), 'by claude: commands starting `node`, once'],
+  ['a refusal reported with no id', resultLine([refusedCall('Edit'), refusedCall('Edit')]), 'by claude: `Edit`, 2 times'],
+  ['no refusal', resultLine([]), 'claude reported refusing nothing'],
+  ['no report', `${JSON.stringify({ type: 'system', subtype: 'init' })}\n`, UNREAD],
+  ['a broken report', resultLine(shellCalls('node x')) + resultLine(shellCalls('npm x')).slice(0, -20), UNREAD],
+  ['a report that is no list', resultLine({ tool_name: 'Edit' }), UNREAD],
+  ['a listed refusal with no tool name', resultLine([{ tool_use_id: 'a' }]), UNREAD],
+  ['the list card #2238 quotes', resultLine(QUOTED), `by claude: \`Write\`, once; ${WITHHELD}, once`],
+];
+
+// proves R-LOOP-53
+test('the escalation for a maker that delivered nothing says what Claude Code reports refusing it, and how many times', async (t) => {
+  for (const [name, print, said] of REFUSED_ROWS) await t.test(name, async (t) => {
+    const world = makerWorld(t, { engineer: { print } });
+
+    await world.start();
+
+    assert.deepEqual(await linesOf(world, 'Refused: '), [`Refused: ${said}`]);
+  });
+});
+
+/** What L3 hands L2's settle of a maker on the card workflow, which #2056 has production code answer. */
+const handed = (value, left) => () => ({ outcome: { status: 'fulfilled', value: { exit: 0, ...value } }, dispatch: 'd-00000000-1111-2222-3333-444444444444', tip: 'a'.repeat(40), workspace: '/work/rigger-12', left });
+
+/** The card workflow's settle and escalation of a maker that delivered nothing, and the comments it posted. */
+async function workflowEscalation(value, left) {
+  const here = activitiesWorld({ maker: handed(value, left) });
+  const env = new MockActivityEnvironment({ startToCloseTimeoutMs: 900_000, currentAttemptScheduledTimestampMs: NOW });
+  for (const name of ['decide', 'changeColumn', 'settleMaker', 'escalate']) await env.run(here.acts[name], { card: WORKFLOW_CARD });
+  return here.held().repository.issues[0].comments.map(({ body }) => body);
+}
+
+// proves R-LOOP-52, R-LOOP-53
+test('the card workflow\'s escalation holds the two lines, and its reason read back holds neither', async () => {
+  const refused = { commands: [['node', 3]], tools: [['Edit', 1]], otherCommands: 0, otherTools: 0 };
+  const [body, ...others] = await workflowEscalation({ provider: 'claude', refused }, { files: 3, commits: 1 });
+
+  assert.deepEqual(others, []);
+  assert.ok(body.endsWith('\nLeft in the workspace: 3 files uncommitted; 1 commit never pushed\nRefused: by claude: commands starting `node`, 3 times; `Edit`, once\n'), body);
+  assert.deepEqual(parseEscalationComment(body), { category: 'ambiguous', reason: 'card #12\'s maker started its work from the beginning and exited 0, and the forge holds no open pull request from its line of work rigger-12' });
+});
+
+// proves R-LOOP-53
+test('where Rigger does not read a provider\'s refusals, the escalation says so, naming the provider', async () => {
+  // L1 reads a provider's refusals through its adapter's own reader, and the Codex adapter has none.
+  assert.equal(ADAPTERS.codex.refusals, undefined);
+
+  const [body] = await workflowEscalation({ provider: 'codex' }, { files: 0, commits: 0 });
+
+  assert.ok(body.endsWith('\nRefused: Rigger does not read what codex refused\n'), body);
+});
+
+// proves R-LOOP-52, R-LOOP-53
+test('the verb\'s escalation comment read back gives its reason with neither line in it', async (t) => {
+  const world = makerWorld(t);
+
+  await world.start();
+
+  const { comments: [body] } = await cardOf(world);
+  assert.deepEqual(parseEscalationComment(body), { category: 'ambiguous', reason: `card #${CARD}'s maker started its work from the beginning and exited 0, and ${NO_OPEN}` });
+  assert.equal((await linesOf(world, 'Left in the workspace: ')).length, 1);
+  assert.equal((await linesOf(world, 'Refused: ')).length, 1);
+});
+
+// proves R-LOOP-52, R-LOOP-53
+test('an escalation whose comment the forge refused holds the two lines when the next start posts it', async (t) => {
+  const world = makerWorld(t, { engineer: { print: resultLine(shellCalls('node x')) }, beforeMaker: ({ cwd }) => put(cwd, 'untracked.txt') });
+  let refusals = 0;
+  // BAD_GATEWAY's answer, once, to the post of the escalation's comment.
+  answering(world, async (args, forge) => (args.includes(`repos/acme/widgets/issues/${CARD}/comments`) && args.includes('POST') && refusals++ === 0 ? BAD_GATEWAY : forge()));
+
+  await world.start();
+  assert.deepEqual((await cardOf(world)).comments, [], 'the premise: the comment was refused');
+  await world.start();
+
+  assert.equal(makersRan(world), 1);
+  assert.deepEqual(await linesOf(world, 'Left in the workspace: '), ['Left in the workspace: 1 file uncommitted; no commit unpushed']);
+  assert.deepEqual(await linesOf(world, 'Refused: '), ['Refused: by claude: commands starting `node`, once']);
+});
+
+/** A Claude output holding `MARK` in each place private text can stand in it: none of them may reach an escalation. */
+const MARKED = `${JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'a', is_error: true, content: 'Permission to run `node MARKreason` was denied: MARKreason' }] } })}\n${resultLine([
+  refusedCall('Bash', 'a', { command: 'node MARKargument', description: 'MARKdescription' }),
+  refusedCall('Bash', 'b', { command: '/MARKpath/node x' }),
+  refusedCall('Bash', 'c', { command: 'MARKvariable=1 node x' }),
+  refusedCall('mcp__MARKserver__MARKtool', 'd', { query: 'MARKquery' }),
+  refusedCall('Write', 'e', { file_path: '/work/MARKfile', content: 'MARKcontents' }),
+])}`;
+
+// proves R-LOOP-52, R-LOOP-53
+test('a role the escalation goes to is handed the two lines, as are the comments, with none of a refused call\'s private text', async (t) => {
+  const settings = minimalConfig();
+  settings.roles.pm = { agent: '.claude/agents/pm.md', provider: 'claude', tier: 'high' };
+  settings.escalate = { 'recorded-decision': 'owner', critical: 'owner', ambiguous: 'pm' };
+  let world;
+  let instruction;
+  world = optionalWorld(t, 'minimal', {
+    settings, items: [card(CARD, 'Ready')], plan: { [CARD]: { engineer: { print: MARKED } } },
+    prepare: (path, files) => prepareConsumer(path, { ...files, '.claude/agents/pm.md': '# PM\n' }),
+    // The role leaves an escalation note under its own dispatch, as it is instructed it may.
+    beforeAgent: async (request) => {
+      if (!request.input.includes('to handle an escalation')) return;
+      instruction = request.input;
+      const { dispatch } = world.events().findLast(({ layer, event, role }) => layer === 'L3' && event === 'dispatch' && role === 'pm');
+      const state = world.state();
+      state.repository.permissions = ROLES;
+      const issue = state.repository.issues.find(({ number }) => number === CARD);
+      issue.comments = [...issue.comments, noteComment(1, readableNote(dispatch))];
+      writeFileSync(world.statePath, JSON.stringify(state));
+    },
+  });
+
+  await world.start();
+
+  const { comments } = await cardOf(world);
+  assert.equal(comments.length, 3, comments.join('\n---\n'));
+  const [routing, , owner] = comments;
+  const lines = '\nLeft in the workspace: no file uncommitted; no commit unpushed\n'
+    + `Refused: by claude: commands starting \`node\`, once; \`Write\`, once; ${WITHHELD}, 2 times; calls of tools Rigger does not name, once\n`;
+  for (const [where, text] of [['the routing comment', routing], ['the role\'s instruction', instruction], ['the owner\'s comment', owner]]) {
+    assert.ok(text.includes(lines), `${where} holds the two lines: ${text}`);
+    assert.ok(!text.includes('MARK'), `${where} holds no private text: ${text}`);
+  }
+  const escalations = world.events().filter(({ layer, event }) => layer === 'L2' && event === 'review.escalate');
+  assert.equal(escalations.length, 2, 'one to the role, and one to the owner after it');
+  for (const escalation of escalations) {
+    assert.equal(escalation.left, 'no file uncommitted; no commit unpushed');
+    assert.ok(escalation.refused.startsWith('by claude: '), escalation.refused);
+    assert.ok(!JSON.stringify(escalation).includes('MARK'), JSON.stringify(escalation));
+  }
 });

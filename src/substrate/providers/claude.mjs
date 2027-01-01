@@ -110,6 +110,39 @@ export function usageLimit(stdout) {
   return resets === undefined || Number.isNaN(resets.getTime()) ? {} : { resetsAt: resets.toISOString() };
 }
 
+/** What `R-LOOP-53` calls a plain word and a plain tool name, the only names that leave this adapter. */
+const GIVEN = { commands: /^[a-z][a-z0-9._-]{0,19}$/, tools: /^[A-Za-z]{1,32}$/ };
+
+/**
+ * The calls `stdout`, a session's `stream-json` output, reports it refused. Where it holds no report
+ * this can read, it answers undefined or throws. Each `result` line lists them as
+ * `permission_denials`, each `{ tool_name, tool_use_id, tool_input }` (card #2238, Claude Code
+ * 2.1.358). A session with a background task writes two such lines, so a refusal counts once for each
+ * id. Only such a line is read: what an agent or a provider's reason wrote is a string inside a line
+ * of another type.
+ *
+ * It answers a count for each plain tool name other than the shell's, as `tools`, and for each plain
+ * first word of a shell command, as `commands`, each `[name, count]` in the order first refused, with
+ * one count for each kind's other names as `otherTools` and `otherCommands`. Nothing else of a
+ * refused call leaves this function (`R-LOOP-53`).
+ */
+export function refusals(stdout) {
+  const lines = stdout.toString('utf8').split('\n').filter((line) => line.includes('"permission_denials"') || line.startsWith('{"type":"result"'));
+  const lists = lines.map((line) => JSON.parse(line)).filter((event) => event?.type === 'result').map((event) => event.permission_denials);
+  if (lists.length === 0 || !lists.every(Array.isArray)) return undefined;
+  const answer = { commands: new Map(), tools: new Map(), otherCommands: 0, otherTools: 0 };
+  const calls = new Map(lists.flat().map((call) => [call.tool_use_id || call, call]));
+  for (const { tool_name: called, tool_input: input } of calls.values()) {
+    if (typeof called !== 'string') return undefined;
+    const bash = called === 'Bash';
+    const kind = bash ? 'commands' : 'tools';
+    const name = !bash ? called : typeof input?.command === 'string' ? input.command.split(/[ \t\r\n]/, 1)[0] : '';
+    if (GIVEN[kind].test(name)) answer[kind].set(name, (answer[kind].get(name) ?? 0) + 1);
+    else answer[bash ? 'otherCommands' : 'otherTools'] += 1;
+  }
+  return { ...answer, commands: [...answer.commands], tools: [...answer.tools] };
+}
+
 /** The directory, under a consumer's repository, Claude Code reads its assets from. */
 export const assets = '.claude';
 
