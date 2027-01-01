@@ -14,6 +14,12 @@ import { COLUMNS, KINDS, PASSING, boardOf, cardIn, controlledWorld, handleOn, on
 const POLL = 100;
 
 /**
+ * Settles once `condition` holds, and fails the test on `what` where it does not: a wait an engine
+ * without the behaviour would never end. The host's clock bounds it and is never what it waits on.
+ */
+const holds = (condition, what) => waitFor(condition, 2_000, () => performance.now()).catch(() => assert.fail(what));
+
+/**
  * A world holding `cards` with the claims double `double` bound, counting in `reads` each read of
  * the board its engine makes, and running with `poll` as its clock's interval where one is given.
  * `busy(count)` settles once the run has handed over `count` reports of a busy period, `turn(ms)`
@@ -33,12 +39,12 @@ function outageRun(t, double, cards, { poll = POLL, ...given } = {}) {
     run.running.catch(() => {}).finally(() => { run.ended = true; });
   };
   t.after(() => { controller.abort(); return run.running?.catch(() => {}); });
-  run.busy = (count) => waitFor(() => handed.filter((each) => each.outage === undefined).length >= count);
+  run.busy = (count) => holds(() => handed.filter((each) => each.outage === undefined).length >= count, 'the run hands over its busy period');
   run.turn = async (milliseconds = POLL) => {
     const tries = double.service.tries;
-    await waitFor(() => clock.pending() > 0);
+    await holds(() => clock.pending() > 0 || run.ended, 'the run waits on its clock');
     await clock.advance(clock.now() + milliseconds);
-    await waitFor(() => double.service.tries > tries);
+    await holds(() => double.service.tries > tries, 'the run tries the Service at its interval');
   };
   /** Moves the clock on an interval at a time until `done` holds, for up to `most` intervals. */
   run.intervals = async (done, most = 50) => {
@@ -46,7 +52,7 @@ function outageRun(t, double, cards, { poll = POLL, ...given } = {}) {
       for (let turns = 0; turns < 20; turns += 1) await oneTurn();
       await clock.advance(clock.now() + POLL);
     }
-    await waitFor(done, 1_000, () => performance.now());
+    await holds(done, `${done} holds within ${most} intervals`);
   };
   run.move = async (card, column) => {
     const item = (await fake.operations.readItems()).find((each) => each.number === card);
@@ -76,7 +82,7 @@ test('a card that enters Ready during an outage of a clock-held run is not claim
   assert.equal(run.ended, false, 'the run stays up');
   double.service.down = false;
   await run.turn();
-  await waitFor(() => double.started.length > 0);
+  await holds(() => double.started.length > 0, 'the card is claimed at the first try that reaches the Service');
   assert.deepEqual(double.started, [{ card: 6 }]);
   assert.deepEqual(run.outages(), ONE_OUTAGE, 'one outage, recorded once, naming the address');
 });
@@ -110,7 +116,7 @@ test('a card whose checks all pass during an outage is not merged during it, and
   assert.deepEqual(double.started, [], 'no merge while the Service cannot be reached');
   double.service.down = false;
   await run.turn();
-  await waitFor(() => double.started.length > 0);
+  await holds(() => double.started.length > 0, 'the card is merged at the first try that reaches the Service');
   assert.deepEqual(double.started, [{ card: 6, pull: 61, head: '6'.repeat(40) }], 'the merge claim of the pull request at its head');
 });
 
@@ -121,7 +127,7 @@ test('a run with no clock trigger declared, a card waiting on its checks, stays 
   const run = outageRun(t, double, cards, { ...given, poll: null });
   double.service.down = true;
   run.start();
-  await waitFor(() => double.service.tries === 1);
+  await holds(() => double.service.tries === 1, 'the run tries the Service at its start');
   for (const tries of [2, 3]) {
     await run.turn(60_000);
     assert.equal(double.service.tries, tries, 'one try at each interval');
@@ -130,7 +136,7 @@ test('a run with no clock trigger declared, a card waiting on its checks, stays 
   assert.equal(run.ended, false, 'the run stays up');
   double.service.down = false;
   await run.turn(60_000);
-  await waitFor(() => run.counted.reads > 0);
+  await holds(() => run.counted.reads > 0, 'the board is read at the first try that reaches the Service');
 });
 
 // proves R-SCHED-140, R-SCHED-139
@@ -150,7 +156,7 @@ test('the owner\'s removal of the escalation label during an outage is acted on 
   assert.deepEqual(double.started, [], 'nothing is done about the card while the Service cannot be reached');
   double.service.down = false;
   await run.turn();
-  await waitFor(() => double.started.length > 0);
+  await holds(() => double.started.length > 0, 'the answer is acted on at the first try that reaches the Service');
   assert.deepEqual(double.started, [{ card: 6 }]);
 });
 
@@ -160,7 +166,7 @@ test('a claim held when an outage begins is awaited again once the Service answe
   const double = outageClaims({ answer: ({ claim }) => (claim === 1 ? new Promise((resolve) => { close = resolve; }) : { action: 'ignore', code: null }) });
   const run = outageRun(t, double, [cardIn(6, COLUMNS.ready)]);
   run.start();
-  await waitFor(() => close !== undefined);
+  await holds(() => close !== undefined, 'the card is claimed');
   double.service.down = true;
   close({ action: 'ignore', code: null });
   await run.intervals(() => double.service.tries > 3);
