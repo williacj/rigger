@@ -791,29 +791,6 @@ const completedSteps = (events) => {
 /** Card 10 alone in Ready, whose `change` kind has `reviewer` as its one judge, so `run` claims it, judges it, and drains. */
 const reviewedOnce = (concurrency = 1) => ({ ...config(concurrency), kinds: { change: { ...KINDS.change, judges: ['reviewer'] } } });
 
-// Host reason: wiring.
-// Rigger decision: none; the dev server records what `run` started.
-// proves R-WORK-68
-test('rigger run claims a card by its card-<n> run in the Namespace its config names, whose history holds the card\'s steps and whose start names the identity rigger-<version>-<code hash>, and starts none in another Namespace on the same Service', () => {
-  const settings = reviewedOnce();
-  const other = config(1).temporal;
-  const agent = standInAgent({ 10: { engineer: { pr: true }, reviewer: { findings: true } } });
-  const ran = runWithAgent(agent, { items: [card(10, 'Ready')] }, { settings });
-  assert.equal(ran.code, 0, ran.out + ran.err);
-  return (async () => {
-    const [run] = await runsOf(settings.temporal, 'card-10');
-    assert.ok(run, `no card-10 run in ${settings.temporal.namespace}: ${ran.out}${ran.err}`);
-    const events = await historyOf(settings.temporal, 'card-10', run.runId);
-    const steps = completedSteps(events).map((each) => each.split('@')[0]);
-    for (const step of ['decide', 'prepareWorkspace', 'dispatchRole', 'settleMaker', 'settleJudge']) assert.ok(steps.includes(step), `the run's history holds no ${step}: ${steps}`);
-    const { identity } = events[0].workflowExecutionStartedEventAttributes;
-    const { version } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
-    assert.match(identity, new RegExp(`^rigger-${version.replaceAll('.', '\\.')}-[0-9a-f]{64}$`), identity);
-    assert.ok(!identity.includes(hostname()), `the identity names the host: ${identity}`);
-    assert.deepEqual(await runsOf(other, 'card-10'), [], `a card-10 run in ${other.namespace}`);
-  })();
-});
-
 /**
  * `rigger run` spawned over card 10 alone in Ready, its maker holding until released, with what it
  * printed and how it exited once it does, the fake forge, and the Service it claims through.
@@ -874,10 +851,13 @@ test('rigger run sent SIGTERM during a dispatch exits within EXIT_BOUND, leaving
   assert.ok(took <= EXIT_BOUND, `run and its dispatch's groups ended ${Math.round(took)} ms after SIGTERM, past EXIT_BOUND, ${EXIT_BOUND} ms`);
 });
 
-// Host reason: wiring.
-// Rigger decision: none; the dev server records which task queue ran each activity.
-test('rigger run takes a merge claim in one process: its history shows the merge completed on rigger-merge and its settle on rigger, and the card is then in Done', async () => {
+// Host reason: wiring. One execution holds both observations: the first run judges card 10 in its
+// own Namespace, and the second, once the pull request is mergeable, takes the merge claim.
+// Rigger decision: none; the dev server records what `run` started and which task queue ran each activity.
+// proves R-WORK-68
+test('rigger run claims a card by its card-<n> run in the Namespace its config names, whose history holds the card\'s steps and whose start names the identity rigger-<version>-<code hash>, and starts none in another Namespace on the same Service; then takes a merge claim in one process, its history showing the merge completed on rigger-merge and its settle on rigger, and the card is then in Done', async () => {
   const settings = reviewedOnce();
+  const other = config(1).temporal;
   const { consumer, origin } = consumerHolding(settings);
   const dir = temporaryDirectory('rigger-run-merge-gh-');
   const fake = installFakeGh(dir, { repo: REPO, project: PROJECT, board: { columns: COLUMNS, fields: FIELDS, items: [card(10, 'Ready')] }, origin });
@@ -885,6 +865,17 @@ test('rigger run takes a merge claim in one process: its history shows the merge
   const agent = standInAgent({ 10: { engineer: { pr: true }, reviewer: { findings: true } } });
   const env = { ...process.env, CLAUDE_CONFIG_DIR: temporaryDirectory('rigger-claude-home-'), PATH: [agent.dir, dir, process.env.PATH].join(delimiter) };
   const judged = spawnRun(consumer, env);
+  assert.equal(judged.code, 0, judged.out + judged.err);
+  const [run] = await runsOf(settings.temporal, 'card-10');
+  assert.ok(run, `no card-10 run in ${settings.temporal.namespace}: ${judged.out}${judged.err}`);
+  const first = await historyOf(settings.temporal, 'card-10', run.runId);
+  const steps = completedSteps(first).map((each) => each.split('@')[0]);
+  for (const step of ['decide', 'prepareWorkspace', 'dispatchRole', 'settleMaker', 'settleJudge']) assert.ok(steps.includes(step), `the run's history holds no ${step}: ${steps}`);
+  const { identity } = first[0].workflowExecutionStartedEventAttributes;
+  const { version } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
+  assert.match(identity, new RegExp(`^rigger-${version.replaceAll('.', '\\.')}-[0-9a-f]{64}$`), identity);
+  assert.ok(!identity.includes(hostname()), `the identity names the host: ${identity}`);
+  assert.deepEqual(await runsOf(other, 'card-10'), [], `a card-10 run in ${other.namespace}`);
   const state = JSON.parse(readFileSync(join(dir, 'board.json'), 'utf8'));
   state.repository.mergeable = Object.fromEntries((state.repository.pullRequests ?? []).map(({ number }) => [number, 'MERGEABLE']));
   writeFileSync(join(dir, 'board.json'), JSON.stringify(state));
@@ -950,4 +941,3 @@ test('rigger run, claiming a card whose escalation the owner answered, gives its
   assert.equal(ran.code, 0, ran.out + ran.err);
   givenTheAnswer(agent, ran.out + ran.err);
 });
-

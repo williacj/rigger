@@ -22,22 +22,12 @@ const CONVERTER = fileURLToPath(new URL('./failures.mjs', import.meta.url));
  * `judgeDirectory`, `escalationDirectory`, `removeDirectories` and `emptyDirectory`, recording through the `sink` it
  * is handed, so each event the sink refuses during them reaches the worker's log on the host
  * (`R-RECORD-9`). `maker(card, left)` may answer a promise, such as one holding L1's read of the tip
- * of the maker's line of work, and the maker's settle reads what it settles to.
+ * of the maker's line of work, which the maker's settle awaits.
  */
 export async function workerActivities({ directories, maker = () => ({}), ...given }) {
   const answers = new Map();
   const handles = await directories(reporting(given.sink));
-  const left = new Map();
-  const acts = activities({ ...given, answers, maker: (card) => left.get(card) ?? {} });
-  return {
-    ...acts,
-    ...dispatchActivities({ ...given, answers, ...handles }),
-    settleMaker: async (input) => {
-      const ran = answers.get(input.card)?.attempt?.maker;
-      if (ran !== undefined) left.set(input.card, await maker(input.card, { outcome: ran, dispatch: ran.dispatch, workspace: answers.get(input.card).attempt.workspace?.path }));
-      return acts.settleMaker(input);
-    },
-  };
+  return { ...activities({ ...given, answers, maker }), ...dispatchActivities({ ...given, answers, ...handles }) };
 }
 
 /**

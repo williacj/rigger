@@ -311,12 +311,13 @@ function claiming({ config, board, facts, l2, sink, kill, readAdmission, follow,
     const unclaimed = offered.filter((item) => available(item) && !running.has(item.number));
     // Each card's answer is kept as L2 gave it at the pull, so L3 asks nothing again to begin.
     const answers = new Map();
-    const ordered = pullOrder({ items: unclaimed, columns, declared }, (card) => {
+    const rank = (ranked) => pullOrder({ items: ranked, columns, declared }, (card) => {
       const next = eligible(card, decide(card), memory);
       answers.set(card.number, next);
       return next;
     });
-    const { pulls } = ordered;
+    const ordered = rank(unclaimed);
+    let { pulls } = ordered;
     if (halted()) return { claims: [], failures, notices };
     const admissionState = readAdmission();
     if (admissionState.state === 'unreadable') {
@@ -375,6 +376,8 @@ function claiming({ config, board, facts, l2, sink, kill, readAdmission, follow,
       }
       throw failure;
     }
+    // A trial's card is the first eligible in pull order, a card whose open run it ended among them (`R-SCHED-176`).
+    if (trying && beyond.length > 0) ({ pulls } = rank(offered.filter(available)));
     const taken = [];
     for (const pull of pulls) {
       if ((limit !== undefined && taken.length + adopted.length >= limit) || (trying && taken.length > 0)) break;
@@ -386,7 +389,7 @@ function claiming({ config, board, facts, l2, sink, kill, readAdmission, follow,
       if (trying) admitting().admit(pull.card, trying.providers);
       claims.add(pull.card);
       if (!merge) slots.add(pull.card);
-      const card = unclaimed.find((item) => item.number === pull.card);
+      const card = offered.find((item) => item.number === pull.card);
       setAsides?.claimed(card.number, card.column, read, decide.ordinals?.get(card.number));
       taken.push({ ...pull, card, next, decide, order: order++, scope: memory === undefined ? undefined : { memory }, queueDepth: pulls.length - taken.length - 1, inFlight: slots.size, ...(trying && { trial: true }) });
     }
@@ -977,6 +980,11 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
    * a card ("Failure model", "Where a hold's closer could not be saved").
    */
   let unsaved;
+  /** Closes admission for a hold through the one handle, keeping a close whose closer was not saved, or not known to be, as `unsaved`, whoever asked. */
+  const heldClose = (closer) => admissionRecord.close(closer).catch((thrown) => {
+    if (!admissions(thrown) || thrown.closed === undefined) unsaved ??= thrown;
+    throw thrown;
+  });
 
   /**
    * Closes admission for L2's `hold` answer `answer`, linking the hold's closer through this loop's
@@ -1029,12 +1037,9 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
     let closer;
     const refused = [];
     try {
-      closer = await admissionRecord.close({ kind: 'hold', reason, limit, card });
+      closer = await heldClose({ kind: 'hold', reason, limit, card });
     } catch (thrown) {
-      if (!admissions(thrown) || thrown.closed === undefined) {
-        unsaved ??= thrown;
-        return { failure: thrown };
-      }
+      if (!admissions(thrown) || thrown.closed === undefined) return { failure: thrown };
       closer = thrown.closed;
       refused.push(thrown);
     }
@@ -1216,6 +1221,7 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
    * and `unread` where an issue's state could not be read, or L2 answered that it could not read the
    * issue or its timeline, so the trigger admits no trial.
    */
+  const resetLast = (one, other) => Number(one.limit?.resetsAt !== undefined) - Number(other.limit?.resetsAt !== undefined);
   const follow = async () => {
     let listed = admissionRecord.read();
     if (listed.state !== 'closed') return { notices: [], unrecorded: [] };
@@ -1229,7 +1235,7 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
     let unread = false;
     // A limit's closer with a reset time is followed last, so a close of the owner's has lifted the
     // holds it followed before a notice says when a trial card comes (`R-SCHED-177`).
-    for (const { kind, id, issue } of [...listed.closers].sort((one, other) => Number(one.limit?.resetsAt !== undefined) - Number(other.limit?.resetsAt !== undefined))) {
+    for (const { kind, id, issue } of [...listed.closers].sort(resetLast)) {
       if (kind !== 'hold' || (issue === undefined && !due.includes(id))) continue;
       const { ok, read, failure } = issue === undefined ? { ok: true } : await (states.get(issue) ?? states.set(issue, stateOf(Number(issue))).get(issue));
       if (!ok) {
@@ -1918,10 +1924,11 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
     }
     if (merge) {
       // A merge that ended with no failure and left its card needing its maker, moved to Coding for a
-      // conflict or answered `continue` at the lane's re-read, is not set aside in a run with no clock
-      // trigger, so the next pull claims its maker, as `merged` has it (`R-CONFLICT-1`).
-      const conflicted = failure === null && ((result?.outcome === 'refused' && result.to === 'coding') || (result?.outcome === 'not merged' && result.action === 'continue'));
-      if (!conflicted || setAsides?.clockHeld) setAsides?.add(card.number);
+      // conflict or answered `continue` at the lane's re-read, as the claim's report carries it, is not
+      // set aside in a run with no clock trigger, so the next pull claims its maker, as `merged` has it
+      // (`R-CONFLICT-1`); nor is one the owner cancelled or terminated (`R-STATE-60`).
+      const conflicted = failure === null && ((result?.outcome === 'refused' && result.to === 'coding') || (result?.outcome === 'not merged' && (result.action ?? reached?.merge?.action) === 'continue'));
+      if (failure?.ended === undefined && (!conflicted || setAsides?.clockHeld)) setAsides?.add(card.number);
       claims.delete(card.number);
       return { reached, failure };
     }
@@ -2011,13 +2018,21 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
   /**
    * The engine's queue of L2's notice calls, which the card workflow's activities take as `notices`
    * and which run one at a time with L3's own ("Failure model"): `hold` makes the notice of a hold's
-   * closer, driving the `notice` it is handed as `noticed` drives L2's, and `close` closes the status
-   * issues `issues` through the `notice` it is handed. The card workflow follows no status issue, so
-   * `follow` refuses.
+   * closer, driving the `notice` it is handed as `noticed` drives L2's; `follow` follows status issue
+   * `issue` as `follow` does at a trigger, its state read, then each hold naming it, one with a reset
+   * time last, until a notice fails (`R-SCHED-175`); and `close` closes the status issues `issues`
+   * through the `notice` it is handed.
    */
   const notices = {
     hold: ({ answer, closer, notice }) => notify(closer.id, answer, undefined, notice),
-    follow: async () => { throw new Error('the card workflow follows no status issue, so no status notice is made through its activities'); },
+    follow: async ({ issue, notice }) => {
+      const { ok, read, failure, thrown } = await stateOf(Number(issue));
+      if (!ok) throw thrown ?? new Error(failure);
+      const naming = (admissionRecord.read().closers ?? []).filter((each) => each.kind === 'hold' && each.issue === String(issue)).sort(resetLast);
+      let ended;
+      for (const { id } of naming) if ((ended = await notify(id, undefined, { issue: String(issue), state: read }, notice))?.failed !== undefined) break;
+      return ended;
+    },
     close: ({ issues, notice }) => {
       const ran = noticing.then(() => notice(issues));
       noticing = ran.catch(() => {});
@@ -2026,8 +2041,8 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
   };
 
   return {
-    /** The engine's one admission handle, which the card workflow's activities take as `admission` (`R-FAIL-8`). */
-    admission: admissionRecord,
+    /** The engine's one admission handle, which the card workflow's activities take as `admission`, its hold's close stopping the invocation as the loop's own does (`R-FAIL-8`). */
+    admission: { ...admissionRecord, close: heldClose },
     notices,
     /**
      * Fires the pull trigger once, as `trigger` says, claiming no more than `limit` cards where one

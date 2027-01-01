@@ -34,7 +34,7 @@ import { recordEvent } from './fake-repository.mjs';
 import { moduleOver, seed, stateOf } from './admission-world.mjs';
 import { HEARTBEAT } from './activities-world.mjs';
 import { markerComment } from './fake-repository.mjs';
-import { PASSING } from './loop-world.mjs';
+import { PASSING, boardOf, controlledWorld, handleOn } from './loop-world.mjs';
 import { manualClock } from './clock-report-world.mjs';
 import { trackerWorld, turn } from './process-fixtures.mjs';
 import { createHash } from 'node:crypto';
@@ -505,6 +505,8 @@ test('a failure leaves under the type of what the engine acts on: a write the Se
     ['an escalation, its record refused', 'escalate', branched, { refused: 'review.escalate' }, failed],
     ['a failed maker\'s settle, its branch unreadable', 'settleMaker', makerLeaving(1), { before: failing('refs/heads') }, unread, ['changeColumn']],
     ['a failed maker\'s settle, its branch unreadable and its pull request open', 'settleMaker', makerLeaving(1), { before: failing('refs/heads') }, failed, ['changeColumn', push]],
+    // What the maker left is read as the settle runs, as the workers hand L1's read of its tip.
+    ['a maker\'s settle, the event of L1\'s read of its tip refused', 'settleMaker', { maker: async () => { throw unrecorded(); } }, {}, refusedEvent, ['changeColumn']],
   ]) {
     let now = {};
     const here = activitiesWorld({ ...world, before: async (call) => now.before?.(call), refuses: (event) => event === now.refused, awaited: async () => now.standing ?? true });
@@ -1277,13 +1279,14 @@ test('a routed role\'s settle of a trial\'s dispatch that met the limit again co
  * the handle, the refusal's closer, the comments on the issue naming a hold, the engine's follow of
  * the issue, a means to close it as the owner does, and `again(at, later)`: once the closers reset by
  * `at` are gone, the next trial, a later routed run's on the same issue and handle, its dispatch
- * refused with the reset time `later`.
+ * refused with the reset time `later`. Where `engine` is set, the queue and the handle are the
+ * engine's own, `loop()`'s `notices` and `admission`, over a board whose issue #30 reads open.
  */
-async function routedShared({ resetsAt, first, trials = 0, linked = false, reopened = false, refused }) {
+async function routedShared({ resetsAt, first, trials = 0, linked = false, reopened = false, refused, engine = false }) {
   let time;
   let limit = { provider: 'claude', ...(resetsAt && { resetsAt }) };
-  const state = stateOf();
-  const admission = moduleOver(state, { now: () => time });
+  const loop = engine ? controlledWorld({ cards: [], clock: { ...manualClock(NOW), now: () => time }, board: { ...handleOn(boardOf([])), readIssueState: async () => ({ state: 'open' }) } }).loop : undefined;
+  const admission = loop?.admission ?? moduleOver(stateOf(), { now: () => time });
   const ids = [];
   for (let at = 0; at <= trials; at += 1) {
     time = NOW - (first - at) * 3_600_000;
@@ -1303,7 +1306,7 @@ async function routedShared({ resetsAt, first, trials = 0, linked = false, reope
   // A routed run of the card over `issues`, its role's dispatch settled, on the engine's one handle.
   const routing = async (issues) => {
     const world = activitiesWorld({
-      escalate: { ambiguous: 'pm' }, ...makerLeaving(0), notices: sharedQueue(() => admission), admission, before, repository: { issues },
+      escalate: { ambiguous: 'pm' }, ...makerLeaving(0), notices: loop?.notices ?? sharedQueue(() => admission), admission, before, repository: { issues },
       dispatching: onL1({ routed: async () => exited(1, { provider: 'claude', usageLimit: limit }) }),
     });
     const { env } = context();
@@ -1372,9 +1375,10 @@ test('rows 1a, 6, 6b, 6f, 6g, 8, 9 and 9c: a routed role\'s settle of a trial\'s
     await scene.follow();
     assert.match(scene.told(id)[0]?.body ?? '', trialSaid('2026-12-25T22:00:00.000Z'));
   });
-  for (const failing of [false, true]) await t.test(`row 6g: after the owner closed and reopened the issue, a refusal with a reset time says cards are admitted again at it${failing ? ', its comment refused and made at the engine\'s follow' : ''}`, async () => {
+  // The last case runs over the engine's own queue and handle, whose follow the refusal's notice makes first (`R-SCHED-175`).
+  for (const [failing, engine] of [[false, false], [true, false], [false, true]]) await t.test(`row 6g: after the owner closed and reopened the issue, a refusal with a reset time says cards are admitted again at it${failing ? ', its comment refused and made at the engine\'s follow' : ''}${engine ? ', over the engine\'s queue and handle' : ''}`, async () => {
     const refused = failing ? {} : undefined;
-    const scene = await routedShared({ resetsAt: '2026-12-25T22:00:00.000Z', first: 3, trials: 1, linked: true, reopened: true, refused });
+    const scene = await routedShared({ resetsAt: '2026-12-25T22:00:00.000Z', first: 3, trials: 1, linked: true, reopened: true, refused, engine });
     const { id } = scene.refusal();
     if (failing) {
       assert.equal(scene.told(id).length, 0, 'the premise: the comment was refused');
@@ -1464,8 +1468,11 @@ test('a claim\'s report keeps the first original its run\'s activities threw, th
     const later = new Map(seeded ? [[7, { run: 'r-2' }]] : []);
     const into = claimReporter(later);
     if (!seeded) await context({ workflowExecution: { workflowId: 'card-7', runId: 'r-2' } }).env.run(async () => into.reached(7, { action: 'move' }));
-    await context({ workflowExecution: { workflowId: 'card-7', runId: 'r-1' } }).env.run(async () => { into.reached(7, { action: 'hold' }); into.take({ card: 7 }, new Error('LATE'), 'log-late'); });
+    // The late activity throws through the wrapper, which logs the original the report did not take, once.
+    const late = context({ workflowExecution: { workflowId: 'card-7', runId: 'r-1' } });
+    const { thrown } = await left(late.env, bounded('decide', async () => { into.reached(7, { action: 'hold' }); throw new Error('LATE'); }, undefined, into), { card: 7 });
     assert.deepEqual(later.get(7), seeded ? { run: 'r-2' } : { run: 'r-2', reached: { action: 'move' } }, `${seeded ? 'a report its start made' : 'a report its first activity made'} keeps nothing of the terminated run`);
+    assert.equal(late.logged.filter(({ message }) => message.includes(logIdOf(thrown)) && message.includes('LATE')).length, 1, 'the late original is logged once, under its failure\'s log id');
   }
 });
 

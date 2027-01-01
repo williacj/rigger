@@ -302,10 +302,11 @@ async function serviceWorld({ issue } = {}) {
 const scheduled = (events) => events.filter((each) => each.activityTaskScheduledEventAttributes)
   .map(({ activityTaskScheduledEventAttributes: { activityType, taskQueue } }) => ({ name: activityType.name, queue: taskQueue.name }));
 
-// Host reason: wiring.
-// Rigger decision: none; the dev server records what `once` started.
+// Host reason: wiring. One execution holds both observations: the first `once` judges card 10 in
+// its own Namespace, and the second, once the pull request is mergeable, takes the merge claim.
+// Rigger decision: none; the dev server records what `once` started and which task queue ran each activity.
 // proves R-WORK-68
-test('rigger once claims a card by its card-<n> run in the Namespace its config names, whose history holds the card\'s steps, and starts no card-<n> run in another Namespace on the same Service', SETTLES_WITHIN, async () => {
+test('rigger once claims a card by its card-<n> run in the Namespace its config names, whose history holds the card\'s steps, and starts no card-<n> run in another Namespace on the same Service; then takes a merge claim in one process, its history showing the merge completed on rigger-merge and its settle on rigger, and the card is then in Done', SETTLES_WITHIN, async () => {
   const world = await serviceWorld();
   const other = await serviceTemporal(import.meta.url);
   const ran = world.once();
@@ -315,20 +316,12 @@ test('rigger once claims a card by its card-<n> run in the Namespace its config 
   const steps = scheduled(await historyOf(world.temporal, 'card-10', run.runId)).map(({ name }) => name);
   for (const step of ['decide', 'prepareWorkspace', 'dispatchRole', 'settleMaker', 'settleJudge']) assert.ok(steps.includes(step), `the run's history holds no ${step}: ${steps}`);
   assert.deepEqual(await runsOf(other, 'card-10'), [], `a card-10 run in ${other.namespace}`);
-});
-
-// Host reason: wiring.
-// Rigger decision: none; the dev server records which task queue ran each activity.
-test('rigger once takes a merge claim in one process: its history shows the merge completed on rigger-merge and its settle on rigger, and the card is then in Done', SETTLES_WITHIN, async () => {
-  const world = await serviceWorld();
-  const judged = world.once();
-  assert.equal(judged.status, 0, judged.stdout + judged.stderr);
   world.mergeable();
   const merged = world.once();
   assert.equal(merged.status, 0, merged.stdout + merged.stderr);
-  const [, run] = await runsOf(world.temporal, 'card-10');
-  assert.ok(run, `no second card-10 run: ${merged.stdout}${merged.stderr}`);
-  const events = await historyOf(world.temporal, 'card-10', run.runId);
+  const [, mergeRun] = await runsOf(world.temporal, 'card-10');
+  assert.ok(mergeRun, `no second card-10 run: ${merged.stdout}${merged.stderr}`);
+  const events = await historyOf(world.temporal, 'card-10', mergeRun.runId);
   const completed = new Set(events.filter((each) => each.activityTaskCompletedEventAttributes).map((each) => String(each.activityTaskCompletedEventAttributes.scheduledEventId)));
   const done = events.filter((each) => each.activityTaskScheduledEventAttributes && completed.has(String(each.eventId))).map(({ activityTaskScheduledEventAttributes: { activityType, taskQueue } }) => `${activityType.name}@${taskQueue.name}`);
   assert.ok(done.includes('merge@rigger-merge'), `no merge completed on rigger-merge: ${done}`);
@@ -345,4 +338,3 @@ test('rigger once, claiming a card whose escalation the owner answered, gives it
   assert.equal(ran.status, 0, ran.stdout + ran.stderr);
   givenTheAnswer(world.agent, ran.stdout + ran.stderr);
 });
-

@@ -538,17 +538,21 @@ test('a run started with concurrency 1 and two card-<n> runs open takes up the f
 });
 
 // proves R-SCHED-2, R-SCHED-179
-test('a first pull that admits a usage limit\'s trial card ends each open card-<n> run before it starts the trial\'s', async () => {
-  const double = claimsDouble();
-  double.open(1);
-  const built = controlledWorld({ cards: [1, 2], concurrency: 1, clock: manualClock(CLOCK_START), claims: double });
-  seed(built.directory, 'hold-a.json', JSON.stringify({ reason: 'a usage limit', time: CLOCK_START - 3_600_000, run: 'r-earlier', limit: { provider: 'claude' } }));
-  // The world's board makes no status issue, so the trial's notice fails; only that may fail.
-  const failure = await built.loop.pull().then(() => undefined, (thrown) => thrown);
-  for (const each of failure?.errors ?? []) assert.match(each.message, /the notice for hold a failed/);
-  assert.ok(double.started.length > 0, 'the premise: the trial card\'s claim started');
-  assert.deepEqual(double.ended, [1], 'card 1\'s open run, which no worker may carry beside the trial card, is ended');
-  assert.deepEqual(double.awaited.filter((card) => card === 1), [], 'card 1\'s run is not carried');
+test('a first pull that admits a usage limit\'s trial card ends each open card-<n> run, then starts the first eligible card in pull order as the trial', async () => {
+  // Card 1's run is open: alone on the board, and ahead of card 2 in pull order. Its run ended, card 1
+  // is the first eligible card, so it is the trial's (`R-SCHED-176`; "Admission after a usage limit", step 2).
+  for (const cards of [[1], [1, 2]]) {
+    const double = claimsDouble();
+    double.open(1);
+    const built = controlledWorld({ cards, concurrency: 1, clock: manualClock(CLOCK_START), claims: double });
+    seed(built.directory, 'hold-a.json', JSON.stringify({ reason: 'a usage limit', time: CLOCK_START - 3_600_000, run: 'r-earlier', limit: { provider: 'claude' } }));
+    // The world's board makes no status issue, so the trial's notice fails; only that may fail.
+    const failure = await built.loop.pull().then(() => undefined, (thrown) => thrown);
+    for (const each of failure?.errors ?? []) assert.match(each.message, /the notice for hold a failed/);
+    assert.deepEqual(double.ended, [1], `[${cards}]: card 1's open run, which no worker may carry beside the trial card, is ended`);
+    assert.deepEqual(double.awaited.filter((card) => card === 1).length, double.started.filter(({ card }) => card === 1).length, `[${cards}]: card 1's open run is not carried`);
+    assert.deepEqual(double.started, [{ card: 1 }], `[${cards}]: card 1, first in pull order, is the trial's card`);
+  }
 });
 
 test('a merge claim open at a start holds no slot, so it is taken up beside the dispatching claim N admits', async () => {
@@ -589,34 +593,51 @@ test('in a run a clock trigger keeps up, a card whose claim\'s run the owner can
   await busy(1);
   assert.deepEqual(double.started, [{ card: 6 }, { card: 6 }], 'the freed slot\'s pull claimed card 6 again');
   await stop();
+  // A merge claim the owner cancelled or terminated, its card still mergeable, is left to the board's next decision too.
+  for (const ended of ['cancelled', 'terminated']) {
+    const merging = claimsDouble({ answer: ({ claim }) => {
+      if (claim === 1) throw Object.assign(new Error(`card-8 was ${ended}`), { ended });
+      return { outcome: 'not merged' };
+    } });
+    const held = heldRun(t, merging, [cardIn(8, COLUMNS.review)], { kinds: REVIEWED, forge: { pullRequests: [MERGEABLE] } });
+    await held.busy(1);
+    for (let poll = 0; poll < 3 && merging.started.length < 2; poll += 1) await held.poll();
+    assert.deepEqual(merging.started.map(({ pull }) => pull), [81, 81], `a merge the owner ${ended} is claimed again at a later pull`);
+    await held.stop();
+  }
 });
 
 // proves R-CONFLICT-1
-test('a merge claim through the claims dependency whose card needs its maker, in a run with no clock trigger, has its maker started while another card still runs', async () => {
-  let built;
-  let release;
-  const other = new Promise((resolve) => { release = () => resolve({ action: 'ignore', code: null }); });
-  let merged = false;
-  const double = claimsDouble({ answer: async ({ card, target }) => {
-    if (card === 9) return other;
-    if (target.pull === undefined) return { action: 'ignore', code: null };
-    // The forge refused the merge for a conflict, and the merge's settle moved the card to Coding, as `settleMerge` answers it.
-    built.repository.update(81, { mergeable: 'conflicting' });
-    const item = (await built.fake.operations.readItems()).find((each) => each.number === 8);
-    await built.fake.operations.moveItem(item.id, COLUMNS.coding);
-    merged = true;
-    return { outcome: 'refused', to: 'coding' };
-  } });
-  const clock = manualClock();
-  // A run at two slots declaring a poll and no clock trigger, which polls while it holds a claim and a slot is free (#2008).
-  built = reportWorld(clock, { triggers: {}, cards: [cardIn(8, COLUMNS.review), 9], concurrency: 2, kinds: REVIEWED, forge: { pullRequests: [MERGEABLE] }, claims: double });
-  const running = built.loop.run();
-  await waitFor(() => merged && double.awaited.includes(9));
-  await waitFor(() => { clock.advance(clock.now() + 1000); return double.started.some(({ card, pull }) => card === 8 && pull === undefined); });
-  assert.deepEqual(double.started.filter(({ card }) => card === 8), [{ card: 8, pull: 81, head: '8'.repeat(40) }, { card: 8 }], 'the merge claim, then the claim for its maker');
-  assert.equal(double.started.filter(({ card }) => card === 9).length, 1, 'card 9 was claimed once');
-  release();
-  await running;
+test('a merge claim through the claims dependency whose card needs its maker, in a run with no clock trigger, has its maker started while another card still runs', async (t) => {
+  // A conflict the forge refused, the merge's settle moving the card to Coding, as `settleMerge`
+  // answers it; and one the lane's re-read found, L2 answering `continue`, which the claim's report
+  // carries as the merge's end, as `merge` and `mergingNext` hand it on.
+  for (const conflict of ['refused', 'continue']) await t.test(conflict, async () => {
+    let built;
+    let release;
+    const other = new Promise((resolve) => { release = () => resolve({ action: 'ignore', code: null }); });
+    let merged = false;
+    const double = claimsDouble({ answer: async ({ card, target }) => {
+      if (card === 9) return other;
+      if (target.pull === undefined) return { action: 'ignore', code: null };
+      built.repository.update(81, { mergeable: 'conflicting' });
+      merged = true;
+      if (conflict === 'continue') return { outcome: 'not merged', reached: { action: 'merge', pull: 81, head: '8'.repeat(40), merge: { outcome: 'not merged', action: 'continue', reason: 'L2 answered continue' } } };
+      const item = (await built.fake.operations.readItems()).find((each) => each.number === 8);
+      await built.fake.operations.moveItem(item.id, COLUMNS.coding);
+      return { outcome: 'refused', to: 'coding' };
+    } });
+    const clock = manualClock();
+    // A run at two slots declaring a poll and no clock trigger, which polls while it holds a claim and a slot is free (#2008).
+    built = reportWorld(clock, { triggers: {}, cards: [cardIn(8, COLUMNS.review), 9], concurrency: 2, kinds: REVIEWED, forge: { pullRequests: [MERGEABLE] }, claims: double });
+    const running = built.loop.run();
+    await waitFor(() => merged && double.awaited.includes(9));
+    await waitFor(() => { clock.advance(clock.now() + 1000); return double.started.some(({ card, pull }) => card === 8 && pull === undefined); });
+    assert.deepEqual(double.started.filter(({ card }) => card === 8), [{ card: 8, pull: 81, head: '8'.repeat(40) }, { card: 8 }], 'the merge claim, then the claim for its maker');
+    assert.equal(double.started.filter(({ card }) => card === 9).length, 1, 'card 9 was claimed once');
+    release();
+    await running;
+  });
 });
 
 /**

@@ -300,11 +300,11 @@ export const claimReporter = (reports) => {
     of, told, reached, judged,
     signed: (card, ran) => told(card, { signs: [...(of(card)?.signs ?? []), ...(ran?.value?.signs ?? ran?.reason?.signs ?? [])] }),
     take: ({ card, judge } = {}, original, id) => {
-      const first = card !== undefined && of(card)?.failure === undefined;
-      if (first) told(card, { failure: original, logId: id });
+      if (card !== undefined && of(card)?.failure === undefined) told(card, { failure: original, logId: id });
       // A judge whose dispatch L1 ran with a record refused has L1's outcome, as v0's path gives it.
       if (card !== undefined && judge !== undefined) judged(card, judge, original?.outcome, original?.outcome === undefined ? new Error(`card #${card}'s judge \`${judge}\` handed back no outcome: ${said(original)}`, { cause: original }) : undefined);
-      return first;
+      // The report took it only where its run's report now holds it; the wrapper logs any other.
+      return card !== undefined && of(card)?.logId === id;
     },
   };
 };
@@ -497,7 +497,8 @@ async function concluding(held, role, judge, outcome) {
  *   which `decide` passes a judge panel through `eligible`, or none for any other run.
  *
  * `maker(card, left)` is handed what this run kept of the card's maker, `left`: its `outcome`,
- * `dispatch` id and `workspace` path, which what it answers overrides.
+ * `dispatch` id and `workspace` path, which what it answers, or the promise it answers settles to,
+ * overrides; it is read inside the settle, so what it throws leaves as the settle's failure.
  */
 export function activities({ board, columns, facts, changes, send, awaited, beaten, maker, notices, admission, sink, readHeartbeat, readRecord = () => [], makerOf = () => undefined, names = { roles: [], steps: [] }, answers = new Map(), reports, memory, now = Date.now, pause = (delay) => new Promise((resolve) => { whenElapsed(delay, resolve, { hold: true }); }), timers = {} }) {
   if (typeof send !== 'function') throw new Error(`L3 was handed no spawn for its activities' forge calls, so it could not stop a write: send is ${typeof send}`);
@@ -1101,7 +1102,7 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
       return settledAfter(card, 'maker', hold, async () => {
         attempt.settled = true;
         const left = { outcome: attempt.maker, dispatch: attempt.maker?.dispatch, workspace: attempt.workspace?.path };
-        const { outcome, dispatch, tip, tipFailure, workspace, noClock } = { ...left, ...maker(card, left) };
+        const { outcome, dispatch, tip, tipFailure, workspace, noClock } = { ...left, ...(await maker(card, left)) };
         const l2 = guarded();
 
         const exitedZero = outcome.status === 'fulfilled' && outcome.value.exit === 0;
