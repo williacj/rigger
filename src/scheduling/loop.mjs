@@ -365,7 +365,7 @@ function claiming({ config, board, facts, l2, sink, kill, readAdmission, follow,
       claims.add(card.number);
       if (!merge) slots.add(card.number);
       setAsides?.claimed(card.number, card.column, read);
-      adopted.push({ card, adopted: true, decide, order: order++, ...(merge && { next: { action: 'merge' } }) });
+      adopted.push({ card, adopted: true, decide, order: order++, scope: memory === undefined ? undefined : { memory }, ...(merge && { next: { action: 'merge' } }) });
     }
     try {
       await Promise.all(beyond.map((card) => end(card.number, running.get(card.number))));

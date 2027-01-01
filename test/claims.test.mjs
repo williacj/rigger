@@ -359,25 +359,36 @@ test('a no-clock run leaves out of later pulls the maker action a card-<n> run s
 // its work absent or unreadable bars the card's makers for the rest of the invocation, through the
 // owner's answer, which forgets the card's actions as `endSkips` does. Work the forge holds bars nothing.
 // proves R-LOOP-19
-test('a no-clock run whose card-<n> run settled a maker with no work on the forge gives the card no second maker once the owner answers, and one whose work the forge holds gets one', async (t) => {
-  for (const [work, settled, starts] of [
-    ['absent', { status: 'fulfilled', value: { action: 'escalate', category: 'ambiguous', makerWork: 'absent' } }, 1],
-    ['unreadable', { status: 'rejected', reason: Object.assign(new Error('the forge did not answer'), { makerWork: 'unreadable' }) }, 1],
-    ['present', { status: 'fulfilled', value: { action: 'escalate', category: 'ambiguous', makerWork: 'present' } }, 2],
+test('a no-clock run whose card-<n> run settled a maker with no work on the forge gives the card no second maker once the owner answers, and one whose work the forge holds gets one, whether the run claimed it or took up a claim open at its start', async (t) => {
+  for (const [work, settled, again] of [
+    ['absent', { status: 'fulfilled', value: { action: 'escalate', category: 'ambiguous', makerWork: 'absent' } }, 0],
+    ['unreadable', { status: 'rejected', reason: Object.assign(new Error('the forge did not answer'), { makerWork: 'unreadable' }) }, 0],
+    ['present', { status: 'fulfilled', value: { action: 'escalate', category: 'ambiguous', makerWork: 'present' } }, 1],
   ]) {
-    await t.test(work, async () => {
-      const memory = noClockMemory();
-      const double = claimsDouble({ answer: ({ claim }) => {
-        if (claim > 1) return { action: 'ignore', code: null };
-        if (settled.status === 'rejected') throw Object.assign(new Error('card-6\'s maker settle failed'), { reached: { settled } });
-        return { action: 'dispatch', code: 'work-owed', outcome: 'escalate', reached: { settled } };
-      } });
-      await controlledWorld({ cards: [6], claims: double, memory }).loop.run().catch(() => {});
-      // The owner's answer: L3 forgets every action it remembers the run having begun for the card.
-      memory.actions.clear();
-      await controlledWorld({ cards: [6], claims: double, memory }).loop.run().catch(() => {});
-      assert.equal(double.started.length, starts, JSON.stringify(double.started));
-    });
+    for (const adopt of [false, true]) {
+      await t.test(`${work}${adopt ? ', its claim open at the start' : ''}`, async () => {
+        const memory = noClockMemory();
+        const ended = () => {
+          if (settled.status === 'rejected') throw Object.assign(new Error('card-6\'s maker settle failed'), { reached: { settled } });
+          return { action: 'dispatch', code: 'work-owed', outcome: 'escalate', reached: { settled } };
+        };
+        const double = claimsDouble({ answer: ({ claim }) => (claim > 1 || adopt ? { action: 'ignore', code: null } : ended()) });
+        // A claim open at the start is taken up, and its run ends as a claimed one's does.
+        const open = adopt ? double.open(6) : undefined;
+        const first = controlledWorld({ cards: [6], claims: double, memory }).loop.run().catch(() => {});
+        if (adopt) {
+          await waitFor(() => double.awaited.includes(6));
+          try { open.close(ended()); } catch (failure) { open.fail(failure); }
+        }
+        await first;
+        const before = double.started.length;
+        if (again === 0) assert.equal(before, Number(!adopt), `the maker's run alone: ${JSON.stringify(double.started)}`);
+        // The owner's answer: L3 forgets every action it remembers the run having begun for the card.
+        memory.actions.clear();
+        await controlledWorld({ cards: [6], claims: double, memory }).loop.run().catch(() => {});
+        assert.equal(double.started.length - before, again, `after the answer: ${JSON.stringify(double.started)}`);
+      });
+    }
   }
 });
 
