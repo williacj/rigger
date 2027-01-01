@@ -981,8 +981,8 @@ test('a role the escalation goes to is handed the two lines, as are the comments
   const lines = ['Left in the workspace: no file uncommitted; no commit unpushed',
     `Refused: by claude: commands starting \`node\`, once; \`Write\`, once; ${WITHHELD}, 2 times; calls of tools Rigger does not name, once`];
   for (const [where, text] of [['the routing comment', routing], ['the role\'s instruction', instruction], ['the owner\'s comment', owner]]) {
-    for (const line of lines) assert.ok(text.includes(`\n${line}\n`), `${where} holds each of the two lines: ${text}`);
     assert.ok(!text.includes('MARK'), `${where} holds no private text: ${text}`);
+    for (const line of lines) assert.ok(text.includes(`\n${line}\n`), `${where} holds each of the two lines: ${text}`);
   }
   const escalations = world.events().filter(({ layer, event }) => layer === 'L2' && event === 'review.escalate');
   assert.equal(escalations.length, 2, 'one to the role, and one to the owner after it');
