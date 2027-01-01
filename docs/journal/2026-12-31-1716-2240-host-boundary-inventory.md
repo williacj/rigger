@@ -86,3 +86,7 @@ inventory names; hits in comments are left out.
     `attempt.id`, `attempt.unmade`, `panel[role].decision`, the workspace path, `stdout`,
     `environment`, `columns`' names, `answers`, `removeScratch`'s path, `cwd`, and the envelope's
     `dispatch`.
+- **Checks after that change:** `npm run check:references` and `npm run check:headers` exited 0.
+  `npm test` reported 11950 tests, 0 failures, 1 skipped, 2 todo. `npm run preflight -- 2240` at
+  `9703533b` failed `clean` alone, on three untracked files under `.claude-tmp/`: the session
+  shell's output file, and two scratch files this session wrote and was refused approval to remove.
