@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import rigger from '../rigger.config.mjs';
 import { openSink, readEvents, streamPath } from '../src/observation/sink.mjs';
 import { activities, configNames, dispatchActivities } from '../src/scheduling/activities.mjs';
-import { admission as admissionOver } from '../src/scheduling/admission.mjs';
+import { admission as admissionOver, trialAt } from '../src/scheduling/admission.mjs';
 import { repositoryReads } from '../src/substrate/forge/read.mjs';
 import { readSide } from '../src/substrate/forge/read.mjs';
 import { factsCall } from '../src/workflow/facts.mjs';
@@ -124,3 +124,41 @@ export const noticeQueue = (admission = '/state/admission') => ({
   },
   close: ({ issues, notice }) => notice(issues),
 });
+
+/**
+ * The engine's queue of L2's notice calls over the admission handle `handle()` answers, as `notify`
+ * and `follow` in `src/scheduling/loop.mjs` drive them: each rename a call asks for is made through
+ * that handle, and its outcome handed back. A hold's call is handed its closer. A follow of issue
+ * `issue` makes one call for each closer naming it, as the closers were listed as it started, a
+ * limit's with a reset time last: each is handed the state `open` and `trialAt`, from the closers
+ * as the call starts, and its closer
+ * is removed where L2 answers the notice closed for it. The follow answers the last call's answer,
+ * or the first that failed.
+ */
+export const sharedQueue = (handle, admission = '/state/admission') => {
+  const driven = async (closer, steps) => {
+    let { name } = closer;
+    let step = await steps.next();
+    while (!step.done) {
+      const [outcome] = await Promise.allSettled([(async () => handle().rename(name, step.value))()]);
+      if (outcome.status === 'fulfilled') ({ name } = outcome.value);
+      step = await steps.next(outcome);
+    }
+    if (step.value?.closed) await handle().open(name, { issue: step.value.issue });
+    return step.value;
+  };
+  return {
+    hold: ({ answer, closer, notice }) => driven(closer, notice({ closer, others: [], hold: answer, admission })),
+    follow: async ({ issue, notice }) => {
+      const listed = handle().read().closers ?? [];
+      let answer;
+      const dated = ({ limit }) => Number(limit?.resetsAt !== undefined);
+      for (const closer of listed.filter((each) => each.issue === String(issue)).sort((one, other) => dated(one) - dated(other))) {
+        answer = await driven(closer, notice({ closer, others: [], state: 'open', trialAt: trialAt(closer, handle().read().closers ?? []) }));
+        if (answer?.failed !== undefined) return answer;
+      }
+      return answer;
+    },
+    close: ({ issues, notice }) => notice(issues),
+  };
+};

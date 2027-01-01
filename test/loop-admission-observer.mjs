@@ -15,7 +15,7 @@ export async function withObservedAdmission(use) {
   observedLoopURL.search = `?admission-observer=${token}`;
   const actualURL = new URL('../src/scheduling/admission.mjs', import.meta.url).href;
   const source = `import { admissionForObservation } from ${JSON.stringify(import.meta.url)};
-export { admissionPath, admissions, heldAs, limitsAt, refusedAgain } from ${JSON.stringify(actualURL)};
+export { admissionPath, admissions, heldAs, limitsAt, refusedAgain, trialAt } from ${JSON.stringify(actualURL)};
 export const admission = (options) => admissionForObservation(${token}, options);
 `;
   const observerModuleURL = `data:text/javascript,${encodeURIComponent(source)}`;
