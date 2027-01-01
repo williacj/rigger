@@ -14,9 +14,11 @@ import { markerComment } from './fake-repository.mjs';
 import { COLUMNS, KINDS, PASSING, cardIn, controlledWorld, waitFor } from './loop-world.mjs';
 import { boardOf, handleOn } from './loop-world.mjs';
 import { manualClock } from './loop-clock.mjs';
+import { START as CLOCK_START } from './clock-report-world.mjs';
 import { reportWorld } from './clock-report-world.mjs';
 import config from '../rigger.config.mjs';
 import { LINE_DELETED, LINE_MOVED } from '../src/execution/workspace.mjs';
+import { SIGN_STOPPED } from '../src/execution/groups.mjs';
 import { judgeIdentity } from '../src/workflow/judges.mjs';
 
 /** The poll interval of each clock-held world here, in milliseconds. */
@@ -56,6 +58,26 @@ test('a claim through the claims double starts card-<n> and takes the engine\'s 
   assert.deepEqual(double.started, [{ card: 5 }], 'one dispatching claim of card 5, with no merge target');
   assert.deepEqual(reached, [{ card: 5, action: 'move', code: null, to: 'done', outcome: 'moved' }]);
   assert.deepEqual(built.handed, [], 'the engine dispatched no maker of its own');
+});
+
+// The break, for PR #2250's attacker's finding 5: the engine observed the signs of the maker's and
+// the judges' outcomes only, so a sign of a routed role's or a step's dispatch, or one a failure
+// carried, let the next pull claim another card, where v0 observes each dispatch's (`R-STATE-37`).
+// proves R-STATE-37
+test('a claim whose run hands the engine a dispatch\'s sign, in its result or its failure, stops the run before it claims another card', async () => {
+  const SIGN = { kind: 'unended', group: 41, reason: 'a process of the routed role\'s dispatch outlived it' };
+  for (const [what, answer] of [
+    ['a result', () => ({ action: 'escalate', code: null, outcome: 'kept', reached: { action: 'handled', escalationRole: { role: 'pm', outcome: { status: 'fulfilled', value: {} } } }, signs: [SIGN] })],
+    ['a failure', () => { throw Object.assign(new Error('activity dispatchStep failed'), { signs: [SIGN] }); }],
+  ]) {
+    const double = claimsDouble({ answer });
+    const built = controlledWorld({ cards: [1, 2], concurrency: 1, claims: double });
+    const failure = await built.loop.run().then(() => undefined, (thrown) => thrown);
+    assert.deepEqual(double.started, [{ card: 1 }], `${what}: no card claimed after the sign`);
+    assert.deepEqual(built.l3Events().find(({ event }) => event === 'sign.stopped')?.signs, [SIGN], `${what}: the sign stops the run`);
+    const every = (each) => [each, ...(each?.errors ?? []).flatMap(every)];
+    assert.ok(every(failure).some((each) => each?.code === SIGN_STOPPED && each.signs.some((sign) => sign.group === SIGN.group)), `${what}: the run fails naming the sign`);
+  }
 });
 
 /**
@@ -513,6 +535,20 @@ test('a run started with concurrency 1 and two card-<n> runs open takes up the f
   first.close({ action: 'ignore', code: null });
   await running;
   assert.deepEqual(double.started, [{ card: 2 }], 'card 2, which the board still owes work, is claimed under a new claim once the slot frees');
+});
+
+// proves R-SCHED-2, R-SCHED-179
+test('a first pull that admits a usage limit\'s trial card ends each open card-<n> run before it starts the trial\'s', async () => {
+  const double = claimsDouble();
+  double.open(1);
+  const built = controlledWorld({ cards: [1, 2], concurrency: 1, clock: manualClock(CLOCK_START), claims: double });
+  seed(built.directory, 'hold-a.json', JSON.stringify({ reason: 'a usage limit', time: CLOCK_START - 3_600_000, run: 'r-earlier', limit: { provider: 'claude' } }));
+  // The world's board makes no status issue, so the trial's notice fails; only that may fail.
+  const failure = await built.loop.pull().then(() => undefined, (thrown) => thrown);
+  for (const each of failure?.errors ?? []) assert.match(each.message, /the notice for hold a failed/);
+  assert.ok(double.started.length > 0, 'the premise: the trial card\'s claim started');
+  assert.deepEqual(double.ended, [1], 'card 1\'s open run, which no worker may carry beside the trial card, is ended');
+  assert.deepEqual(double.awaited.filter((card) => card === 1), [], 'card 1\'s run is not carried');
 });
 
 test('a merge claim open at a start holds no slot, so it is taken up beside the dispatching claim N admits', async () => {

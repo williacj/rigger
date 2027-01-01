@@ -7,7 +7,9 @@ import { fileURLToPath } from 'node:url';
 
 import { activities, dispatchActivities, logged, reporting } from './activities.mjs';
 import { cardClaims } from './claims.mjs';
-import { activityAwaited, activityBeat, clientConnection, mergeWorker, serviceContact, temporalWorker, workerConnection, workflowBundle } from '../substrate/temporal.mjs';
+import { FAILURE_TYPES } from './failures.mjs';
+import { EVENT_REFUSED } from '../substrate/process.mjs';
+import { QUIET, activityAwaited, activityBeat, clientConnection, mergeWorker, serviceContact, temporalWorker, workerConnection, workflowBundle } from '../substrate/temporal.mjs';
 
 /** The card workflow's code and its failure converter, as the workers and the client load them. */
 const WORKFLOWS = fileURLToPath(new URL('./workflows.mjs', import.meta.url));
@@ -51,6 +53,33 @@ export async function riggerWorkers(connection, { namespace, taskQueue = 'rigger
     await mergeWorker(connection, { namespace, bundle, activities: acts, failureConverterPath }),
   ];
 }
+
+/**
+ * What the verb is given of card `card`'s claim, whose run `ended` as `{ result }` or `{ failure }`,
+ * from `report`, what its activities reported ("What a claim reports to its verb"). A run that failed
+ * rejects with the original the wrapper took, under its `logId`, where the run's failure names that
+ * id; with the failure v0's path ends the card with, for a hold, a stop or a judge with no outcome;
+ * or else in Rigger's words, the innermost failure's, a refused record's under its code
+ * (`R-RECORD-9`). An original the verb is not given is written to `log`, the workers', and a claim
+ * that did not fail answers its result with what was reached, the later moves and the dispatches' signs.
+ */
+export function claimEnded(card, ended, { reached, later, held, signs = [], failure: original, logId } = {}, log = QUIET) {
+  const { to, ended: closed } = ended.failure ?? ended.result ?? {};
+  const inner = innermost(ended.failure);
+  const judges = (reached?.judges ?? []).filter((each) => each.failure !== undefined).map((each) => each.failure);
+  // A card held or stopped before its maker, then any judge that handed back no outcome, ends it as on v0's path.
+  const thrown = (held !== undefined && (ended.failure !== undefined || ['hold', 'stop'].includes(ended.result?.action)) && held)
+    || (judges.length > 0 && new AggregateError(judges, `card #${card}'s judges did not all hand back an outcome`))
+    || (original !== undefined && inner?.message?.includes(logId) && Object.assign(original, { logId }))
+    || (inner?.name === 'ApplicationFailure' ? Object.assign(new Error(inner.message, { cause: ended.failure }), inner.type === FAILURE_TYPES.unrecorded ? { code: EVENT_REFUSED } : {}) : ended.failure);
+  // An original the verb is not given, beside another failure or in a run that went on, is logged now.
+  if (original !== undefined && thrown !== original) logged(`card #${card}'s claim${thrown ? '' : ', which went on,'}`, original, logId, log);
+  if (thrown) throw Object.assign(thrown, { reached, signs: [...(thrown.signs ?? []), ...signs] }, to === undefined ? {} : { to }, closed === undefined ? {} : { ended: closed });
+  return { ...ended.result, ...(reached === undefined ? {} : { reached }), ...(later === undefined ? {} : { later }), ...(signs.length === 0 ? {} : { signs }) };
+}
+
+/** The innermost cause of `failure`, or nothing for none. */
+const innermost = (failure) => (failure?.cause === undefined ? failure : innermost(failure.cause));
 
 /**
  * The engine on the Temporal Service its `temporal` key names, read with `credentials` at the start:
@@ -101,23 +130,16 @@ export async function serviceEngine({ temporal, credentials, given, connect = { 
         start: async (card, target) => {
           await polling();
           reports.delete(card);
-          return claims.start(card, target);
+          // The report is of the run this start made, so a terminated run's late activity adds nothing to it.
+          const run = await claims.start(card, target);
+          if (run) reports.set(card, { ...(reports.get(card)?.run === run ? reports.get(card) : {}), run });
         },
         result: async (card) => {
           await polling();
           const ended = await claims.result(card).then((result) => ({ result }), (failure) => ({ failure }));
-          const { reached, later, held, failure: original, logId } = reports.get(card) ?? {};
+          const report = reports.get(card);
           reports.delete(card);
-          const { to, ended: closed } = ended.failure ?? ended.result ?? {};
-          const placing = (failure) => Object.assign(failure, { reached }, to === undefined ? {} : { to }, closed === undefined ? {} : { ended: closed });
-          // A card held or stopped before its maker, then any judge that handed back no outcome, ends it as on v0's path.
-          if (held !== undefined && (ended.failure !== undefined || ['hold', 'stop'].includes(ended.result?.action))) throw placing(held);
-          const judges = (reached?.judges ?? []).filter((each) => each.failure !== undefined).map((each) => each.failure);
-          if (judges.length > 0) throw placing(new AggregateError(judges, `card #${card}'s judges did not all hand back an outcome`));
-          if (ended.failure !== undefined) throw original === undefined ? ended.failure : placing(Object.assign(original, { logId }));
-          // A failure a run went on past was taken from the log, so the log has it now.
-          if (original !== undefined) logged(`card #${card}'s claim, which went on,`, original, logId);
-          return { ...ended.result, ...(reached === undefined ? {} : { reached }), ...(later === undefined ? {} : { later }) };
+          return claimEnded(card, ended, report);
         },
       },
       close: async () => {

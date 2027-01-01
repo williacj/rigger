@@ -222,12 +222,12 @@ const ended = () => cancellationSignal().aborted && ['TIMED_OUT', 'NOT_FOUND'].i
 
 /**
  * Writes `original`, what `what` failed with, to the worker's log on the host as one string, giving
- * its message apart, under the log id `id`, and answers that id.
+ * its message apart, under the log id `id`, and answers that id: the activity's log, or `to`.
  */
-export function logged(what, original, id = `log-${randomUUID()}`) {
+export function logged(what, original, id = `log-${randomUUID()}`, to = log) {
   const message = reading(() => `${original.message ?? ''}`, '');
   const inspected = reading(() => inspect(original, { maxStringLength: Infinity }), `a thrown ${typeof original}`);
-  reading(() => log.error(`${what} failed (${id}): ${message}\n${inspected}`));
+  reading(() => to.error(`${what} failed (${id}): ${message}\n${inspected}`));
   return id;
 }
 
@@ -277,9 +277,11 @@ export const bounded = (name, act, columns, report) => async (input) => {
  * What the claims of one engine process report to its verb ("What a claim reports to its verb"),
  * kept in `reports` by card for the run whose activity adds to it, so a later run of the card
  * begins a report of its own: `reached`, the card's account as v0's per-card path gives it, which
- * `reached` adds fields to and `judged` adds a judge to, in place of its earlier try, and `failure`,
- * the original of the last throw the wrapper took from an activity of the card, under its `logId`.
- * A judge's activity that threw hands back no outcome, as v0's `judges` names it.
+ * `reached` adds fields to and `judged` adds a judge to, in place of its earlier try; `signs`, those
+ * of each dispatch's outcome; and `failure`, the original of the first throw the wrapper took from an
+ * activity of the card, under its `logId`, each later one left to the wrapper to log. A judge's
+ * activity that threw hands back no outcome, as v0's `judges` names it. An activity of another run
+ * than the one the report is of, such as a terminated run's late one, adds nothing.
  */
 /** What the verb says of `original`: its words, and its cause's where they do not already hold them, as v0's failures carry both. */
 const said = (original) => (original?.cause instanceof Error && !causeOf(original).includes(original.cause.message) ? `${causeOf(original)}: ${original.cause.message}` : causeOf(original));
@@ -287,7 +289,7 @@ const said = (original) => (original?.cause instanceof Error && !causeOf(origina
 export const claimReporter = (reports) => {
   const run = () => activityInfo().workflowExecution.runId;
   const of = (card) => (reports.get(card)?.run === run() ? reports.get(card) : undefined);
-  const told = (card, fields) => { reports.set(card, { ...(of(card) ?? { run: run() }), ...fields }); };
+  const told = (card, fields) => { if (!reports.has(card) || of(card)) reports.set(card, { ...(of(card) ?? { run: run() }), ...fields }); };
   const reached = (card, fields) => told(card, { reached: { ...of(card)?.reached, ...fields } });
   const judged = (card, role, outcome, failure) => {
     const judges = [...(of(card)?.reached?.judges ?? []).filter((each) => each.role !== role), { role, ...(outcome === undefined ? {} : { outcome }), ...(failure === undefined ? {} : { failure }) }];
@@ -296,12 +298,13 @@ export const claimReporter = (reports) => {
   };
   return {
     of, told, reached, judged,
+    signed: (card, ran) => told(card, { signs: [...(of(card)?.signs ?? []), ...(ran?.value?.signs ?? ran?.reason?.signs ?? [])] }),
     take: ({ card, judge } = {}, original, id) => {
-      if (card === undefined) return false;
-      told(card, { failure: original, logId: id });
+      const first = card !== undefined && of(card)?.failure === undefined;
+      if (first) told(card, { failure: original, logId: id });
       // A judge whose dispatch L1 ran with a record refused has L1's outcome, as v0's path gives it.
-      if (judge !== undefined) judged(card, judge, original?.outcome, original?.outcome === undefined ? new Error(`card #${card}'s judge \`${judge}\` handed back no outcome: ${said(original)}`, { cause: original }) : undefined);
-      return true;
+      if (card !== undefined && judge !== undefined) judged(card, judge, original?.outcome, original?.outcome === undefined ? new Error(`card #${card}'s judge \`${judge}\` handed back no outcome: ${said(original)}`, { cause: original }) : undefined);
+      return first;
     },
   };
 };
@@ -1003,9 +1006,9 @@ export function activities({ board, columns, facts, changes, send, awaited, beat
       const hold = holds.get(card);
       if (hold?.run !== activityInfo().workflowExecution.runId) throw new Error(`card #${card} has no hold of this run's to give notice of`);
       return notified(card).catch((failure) => {
-        // A notice that failed is carried on the held card's closer, as v0's `holding` carries it.
-        const held = report?.of(card)?.held;
-        if (held?.closer !== undefined && failure?.answer?.failed !== undefined) held.closer = { ...held.closer, notice: failure.answer.failed };
+        // A notice that failed is carried on the closer of each hold it was owed for, the card's or a judge's, as v0's `closing` carries it.
+        const holding = [report?.of(card)?.held, ...(report?.of(card)?.reached?.judges ?? []).map((judge) => judge.failure)];
+        for (const held of holding) if (held?.closer !== undefined && failure?.answer?.failed !== undefined) held.closer = { ...held.closer, notice: failure.answer.failed };
         throw failure;
       });
     },
@@ -1439,6 +1442,7 @@ export function dispatchActivities({ answers, reports, memory, columns, state, s
     }
     // Once the heartbeat timeout has passed unread, the dispatch waits for the SDK's end, the card's group ending or not.
     if (lost && !cancelled.aborted) await new Promise((resolve) => { cancelled.addEventListener('abort', resolve, { once: true }); });
+    report?.signed(card, outcome);
     const reported = outcome.status === 'rejected' && [EVENT_REFUSED, SIGN_STOPPED].includes(outcome.reason?.code);
     // The cancellation leaves the activity holding nothing of what L1 could not record, which `reporting` wrote to the host's log as the sink refused it.
     if (cancelled.aborted) throw new CancelledFailure(`the dispatch was ended, and L1 has ended its group: ${cancelled.reason?.message ?? cancelled.reason}`);

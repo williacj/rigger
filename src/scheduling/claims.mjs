@@ -38,8 +38,8 @@ function lastPlaced(completed) {
  *   read does, so a Service that never answers holds no pull's turn (`after` is the timer it waits
  *   on, Node's where none is given);
  * - `start(card, target)` starts `card-<n>` on the `rigger` task queue, handed the card, every
- *   activity's limits and `target`, a merge claim's pull request and head; a start the Service
- *   refuses because a run is open starts nothing, and that run stands as the claim;
+ *   activity's limits and `target`, a merge claim's pull request and head, and answers its run's id;
+ *   a start the Service refuses because a run is open starts nothing, and that run stands as the claim;
  * - `result(card)` awaits what the latest run of `card-<n>` returns; where the run closed failed, it
  *   rejects with the run's failure, naming as `to` the column the run last moved the card to, the
  *   failing activity's included where the board took its move before it failed, and as `ended`
@@ -58,7 +58,7 @@ export function cardClaims(connection, { namespace, bundle, failureConverterPath
       const cancel = after(DESCRIBE_TIMEOUT, () => reject(new Error(`the Temporal Service did not describe card-${card} within ${DESCRIBE_TIMEOUT} ms`)));
       described(card).then(resolve, reject).finally(cancel);
     }),
-    start: async (card, target = {}) => { await runStarted(client, { workflowId: workflowOf(card), workflowType: 'card', taskQueue: 'rigger', input: { card, limits: ALL_LIMITS, ...target } }); },
+    start: (card, target = {}) => runStarted(client, { workflowId: workflowOf(card), workflowType: 'card', taskQueue: 'rigger', input: { card, limits: ALL_LIMITS, ...target } }),
     result: async (card) => {
       try {
         return await runResult(client, workflowOf(card));

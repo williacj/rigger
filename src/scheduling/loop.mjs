@@ -352,12 +352,12 @@ function claiming({ config, board, facts, l2, sink, kill, readAdmission, follow,
     // order, and starts no other for it: each merge claim, which holds no slot, and each dispatching
     // claim while a slot is free, and no more than `limit` where one is given. It terminates each
     // other open claim, since a worker carries every run open on its task queue, and its card is
-    // pulled again only where the board still owes it work ("The card workflow").
+    // pulled again only where the board still owes it work ("The card workflow"). A trial's pull takes up none (`R-SCHED-179`).
     const adopted = [];
     const beyond = [];
-    for (const card of trying ? [] : openOrder(offered.filter((item) => running.has(item.number) && available(item)), columns, declared)) {
+    for (const card of openOrder(offered.filter((item) => running.has(item.number) && available(item)), columns, declared)) {
       const { merge = false } = running.get(card.number);
-      if ((limit !== undefined && adopted.length >= limit) || (!merge && slots.size >= concurrency)) {
+      if (trying || (limit !== undefined && adopted.length >= limit) || (!merge && slots.size >= concurrency)) {
         beyond.push(card);
         continue;
       }
@@ -1877,10 +1877,12 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
     let reached;
     let result;
     let failure = null;
-    // What the run's activities reported, as v0's path hands it: it stops on a sign L1 reported (`R-STATE-37`).
-    const reporting = (said) => {
+    // What the run's activities reported, as v0's path hands it: it stops on a sign L1 reported of any
+    // dispatch, the maker's, a judge's, a routed role's or a step's, or a failure carried (`R-STATE-37`).
+    const reporting = (said, signs) => {
       reached = said === undefined ? reached : { card: card.number, ...said };
       for (const ran of [reached?.outcome, ...(reached?.judges ?? []).map((judge) => judge.outcome)]) observeSigns(ran?.value?.signs ?? ran?.reason?.signs);
+      observeSigns(signs);
     };
     try {
       if (!adopted) {
@@ -1891,7 +1893,7 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
       }
       result = await runs.result(card.number);
       reached = { card: card.number, ...result };
-      reporting(result.reached);
+      reporting(result.reached, result.signs);
       setAsides?.placed(card.number, config.board.columns[result?.to]);
       // A stop for the line of work moved or deleted is set aside only at its second, as `work` counts it ("Failure model").
       const aside = !merge && (result?.lineStop === undefined ? setAsideBy(result, claim.next) : setAsides?.lineStopped(card.number));
@@ -1904,7 +1906,7 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
       }
     } catch (thrown) {
       failure = thrown;
-      reporting(thrown?.reached);
+      reporting(thrown?.reached, thrown?.signs);
       // The run's failure names the last column it moved the card to, as a thrown change carries its `column`.
       setAsides?.placed(card.number, config.board.columns[thrown?.to]);
       // A run that closed failed is set aside, so the slot it frees cannot claim it again at once,

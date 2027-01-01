@@ -14,8 +14,8 @@ import { Client, Connection } from '@temporalio/client';
 import { NativeConnection } from '@temporalio/worker';
 import { bundleWorkflowCode, DefaultLogger, Runtime, Worker } from '@temporalio/worker';
 
-/** The SDK's log, kept to errors, so its progress lines and notices never join a verb's output. */
-const QUIET = new DefaultLogger('ERROR');
+/** The SDK's log, the workers' too, kept to errors, so its progress lines and notices never join a verb's output. */
+export const QUIET = new DefaultLogger('ERROR');
 
 import { LEAST_HEARTBEAT_INTERVAL } from '../config/validate.mjs';
 
@@ -167,13 +167,12 @@ export async function runStanding(client, workflowId) {
 
 /**
  * Starts a run of workflow `workflowId`, of type `workflowType`, on `taskQueue`, handed `input`,
- * through `client`, under the Service's default id policies: answers true where it started one, and
- * false where the Service refused it because a run of that workflow is open.
+ * through `client`, under the Service's default id policies: answers the id of the run it started,
+ * and false where the Service refused it because a run of that workflow is open.
  */
 export async function runStarted(client, { workflowId, workflowType, taskQueue, input }) {
   try {
-    await client.workflow.start(workflowType, { workflowId, taskQueue, args: [input] });
-    return true;
+    return (await client.workflow.start(workflowType, { workflowId, taskQueue, args: [input] })).firstExecutionRunId;
   } catch (failure) {
     if (failure?.name === 'WorkflowExecutionAlreadyStartedError') return false;
     throw failure;

@@ -18,8 +18,9 @@ routes a claude maker. The changes to `ARCHITECTURE.md`, `README.md`, `docs/spec
   inline path stays reachable only from tests (`inline: true`).
 - **What a claim reports to its verb.** `claimReporter` in `activities.mjs` keeps each claim's
   facts in the engine's memory, keyed by card and run id. Those facts are: what the claim reached,
-  later moves, judges in L2's order, holds, and the original failure with its log id. `workers.mjs`
-  `result` merges them into the claim's result. `loop.mjs`'s `carried` hands them on as v0's path
+  later moves, judges in L2's order, holds, each dispatch's signs, and the first original failure
+  with its log id. `workers.mjs`
+  `claimEnded`, which `result` calls, merges them into the claim's result. `loop.mjs`'s `carried` hands them on as v0's path
   does. None of it enters what the Service stores.
 - **A claim a start takes up** (the PM's ruling at 2043#8269909426). `settleJudge` answers `left`
   where this process never held the claim's panel. `card-steps.mjs`'s `dispatchingFrom` runs the
@@ -112,22 +113,103 @@ printed as its own line.
 
 ## Budgets
 
-`npm run budget:package` at `43be5f01`, summed per row by directory. The merge base is `716a1d69`,
+`npm run budget:package` on the tree of the attacker's fixes, summed per row by directory. The merge base is `716a1d69`,
 the merge of #2236, and the rows there come from `ARCHITECTURE.md`'s "Budgets" table.
 
 | Row | Measured | Base row | Head row |
 |---|---|---|---|
-| L0 | 4,237 | 4,220 | 4,240 (+20) |
+| L0 | 4,236 | 4,220 | 4,240 (+20) |
 | L1 | 2,121 | 2,125 | 2,125 |
 | L2 | 2,422 | 2,425 | 2,425 |
 | The gate | 43 | 45 | 45 |
-| L3 | 3,498 | 3,310 | 3,500 (+190) |
+| L3 | 3,510 | 3,310 | 3,510 (+200) |
 | L5 | 529 | 530 | 530 |
 | CLI and config | 3,247 | 3,190 | 3,250 (+60) |
-| Package | 16,097 | 15,845 | 16,115 (+270) |
+| Package | 16,108 | 15,845 | 16,125 (+280) |
 
 Each rise is the row's excess rounded up to the next ten, within the caps: L3 +200, CLI and config
-+160, L0 +30.
++160, L0 +30. The attacker's fixes took L3 from 3,498 to its cap, 3,510; no fact was dropped to fit.
+
+## The pre-round-1 attacker's six defects
+
+The coordinator relayed six defects the attacker found at `ce2391f8`. Each fix started from the
+attacker's probe as a failing case. Each case went into the test file of the invariant it breaks.
+The reporter had no test of its own, so its cases are new tests in `test/activities.test.mjs`, beside
+the wrapper's.
+
+1. **A trial's first pull left the open claims open.** The loop over open claims in `claiming`'s
+   `take` read `trying ? [] : openOrder(...)`. It now ends every open claim at a trial's pull, and
+   takes none up, since the trial admits its one card alone (`R-SCHED-179`). The attacker's probe is
+   the case "a first pull that admits a usage limit's trial card ends each open card-<n> run" in
+   `test/claims.test.mjs`. It observed `ended: []` before the fix.
+2. **A second throw replaced the first.** `take` now keeps the first original and answers false for
+   each later one, so the wrapper logs it. `claimEnded` in `workers.mjs`, which `result` now calls,
+   gives the verb the original only where the run's failure names its log id. Otherwise the verb gets
+   the run's failure in Rigger's words, and the first original goes to the workers' log.
+3. **A terminated run's late activity replaced the next run's report.** `told` now refuses to add to
+   another run's report. `start` seeds the report with the id of the run it started, so a late
+   activity finds the card's entry taken before the new run's first activity writes.
+   `runStarted` (L0) answers that id in place of `true`.
+4. **A judge's hold lost its notice's failure.** `holdNotice`'s catch now carries the failure on
+   the closer of each hold the notice was owed for, the card's and each judge's, as v0's `closing`
+   does. The notice's original, which the judges' failure replaces, goes to the workers' log.
+5. **The engine missed signs.** Every dispatch passes `beating`, which now adds the signs of L1's
+   outcome, settled or stopped, to the claim's report. `claimEnded` puts them on the result or the
+   failure, and `carried` observes them as v0 observes each `dispatchRole` and `dispatchStep`.
+6. **A failure the workflow made reached the verb as the SDK's words.** Where no original is named,
+   `claimEnded` gives the verb the innermost `ApplicationFailure`'s message, with the run's failure
+   as its cause. A refused record keeps `EVENT_REFUSED` as its code, so `R-RECORD-9`'s halt reads it.
+   A cancellation or a termination passes through unchanged, as `carried` reads its `ended`.
+
+Writing the fixes showed that `logged`, called from `result`, wrote nothing: the SDK's activity
+`log` throws outside an activity, and `reading` swallowed the throw. So the "went on" original the
+earlier head logged never reached a log. `logged` now takes its log. `claimEnded` hands it the
+workers' logger, `QUIET` in `temporal.mjs`, which the runtime writes the workers' entries to.
+
+### Searches for other instances
+
+Each search ran on the working tree at these fixes.
+
+- **Class 1: a pull that starts a claim before it settles the open claims.** The search was
+  `grep -n "openOrder(\|return { claims: \[\]" src/scheduling/loop.mjs`. It returned 9 lines.
+  - The early returns at 320, 346 and 350 start nothing.
+  - The early returns at 450, 451 and 463 are the pull trigger's guards, before `take`.
+  - The return at 393 follows the open-claims loop.
+  - Workers poll only from the first start or result. So none of these lets a worker carry an open
+    claim beside a started one. No other instance.
+- **Class 2: a report field a later write replaces where the first must stand.** The search was
+  `grep -n "report?\.\(told\|reached\|judged\|take\|signed\)(\|report\.\(told\|of\)(" src/scheduling/activities.mjs`.
+  It returned 15 lines.
+  - `reached` at 983 keeps the first (`=== undefined`).
+  - `held` at 986 is written once, since a run ends at its hold.
+  - `judged` replaces a judge's earlier try, as v0's `judges` does.
+  - No other instance.
+- **Class 3: a per-card map an activity of another run can write.** The search was
+  `grep -n "= new Map()" src/scheduling/activities.mjs src/scheduling/workers.mjs`, and each hit's
+  writes were read.
+  - `holds` and `causes` are keyed by each hold's `run`, and `keptIn` checks the run.
+  - `running` holds fences, and any run's group ending is meant to stop them.
+  - **Two instances lie outside this card.** `answers`, written by `keep` (`activities.mjs` 514),
+    and `left`, written by `workerActivities` (`workers.mjs` 37), both predate #2043. A terminated
+    run's late activity can replace the entry its card's next run reads.
+    - A late `decide` makes the next run's activity fail with "has no answer of L2's from this run".
+    - A late maker dispatch hands the next run's maker settle the earlier dispatch's work.
+    - These are named here for a card of their own, not fixed: they are outside this card's work,
+      and L3 stands at its cap.
+- **Class 4: a hold whose notice's failure is not carried on its closer.** The search was
+  `grep -n "notice: notice.failed\|notice: failure.answer.failed\|closer.notice\|\.notice = " src/scheduling/*.mjs`.
+  - It returned v0's `closing` (`loop.mjs` 1047) and its reader (1074), and `holdNotice`.
+  - No other notice runs on the Service path.
+- **Class 5: an outcome whose signs the engine does not observe.** The searches were
+  `grep -n "observeSigns(\|\.signs\b"` over `loop.mjs`, `activities.mjs` and `workers.mjs`, and
+  `grep -n "beating(\|dispatch({" src/scheduling/activities.mjs`.
+  - Every L1 dispatch, of maker, judge, routed role and step, runs inside `beating`.
+  - No other instance.
+- **Class 6: a run's failure reaching the verb in the SDK's words.** The search was
+  `grep -n "runResult\|\.result(card\|ended.failure\|runs.result" src/scheduling/*.mjs src/cli/*.mjs`.
+  - Only `carried` awaits a run's result, through `result`.
+  - The `ended.failure` hits at `loop.mjs` 1848 and 1855 are a claim's own outcome.
+  - No other instance.
 
 ## The rebase
 

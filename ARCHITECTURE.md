@@ -5675,11 +5675,11 @@ CLI and config row.
 | L1 | 2,125 |
 | L2 | 2,425 |
 | The gate | 45 |
-| L3 | 3,500 |
+| L3 | 3,510 |
 | L5 | 530 |
 | L6 | 0 |
 | CLI and config | 3,250 |
-| **Package** | **16,115** |
+| **Package** | **16,125** |
 
 The re-platform moves 250 lines to L0, for the Temporal adapter, and 300 to L3, for the workflows,
 the activities and the workers. Both come from L6's row, which no code spends yet. The sizes of the
@@ -5781,10 +5781,10 @@ and config at 3,189. The merge of #2130's change moved L1's measurement from 1,9
 160 lines to L1 and raised its row by 150, so a rise of 10 for this look no longer fitted.
 
 Claiming through the Temporal Service from `rigger run` and `rigger once` (#2043) raises L3's row by
-190, the CLI and config row by 60 and L0's by 20, and the package total by 270. The owner ruled so on
+200, the CLI and config row by 60 and L0's by 20, and the package total by 280. The owner ruled so on
 2026-12-31, at 2043#8265644111 and 2043#8267944204. `npm run budget:package` measures
-`src/scheduling/` at 3,498 lines at the head, `src/cli/` and `src/config/` at 3,247, and
-`src/substrate/` at 4,237. Each rise is the row's excess over its value at the merge base, rounded up
+`src/scheduling/` at 3,510 lines at the head, `src/cli/` and `src/config/` at 3,247, and
+`src/substrate/` at 4,236. Each rise is the row's excess over its value at the merge base, rounded up
 to the next ten.
 
 CI runs one check, against the package total. A layer that grows past its own row is a review
