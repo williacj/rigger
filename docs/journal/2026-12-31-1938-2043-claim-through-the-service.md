@@ -474,6 +474,70 @@ row, measures:
 
 No fact was dropped to fit.
 
+## The merge of main at `c541fd5a`
+
+Main moved from `716a1d69` to `c541fd5a`, taking in #2238, #2235 and #2066. I merged it into
+`rigger-2043` with a merge commit, `606ed457`. Five files conflicted.
+
+- **`ARCHITECTURE.md`, the budget table.** #2238 raised L0's row by 20, L1's by 35 and L2's by 20, and
+  the package total by 75. This card raises L0's by 20, L3's by 210 and the CLI and config row by 60,
+  and the package total by 290. The rows combine both, as #2236's merge did:
+
+  | Row | Base | Head |
+  |---|---|---|
+  | L0 | 4,220 | 4,260 |
+  | L1 | 2,125 | 2,160 |
+  | L2 | 2,425 | 2,445 |
+  | L3 | 3,310 | 3,520 |
+  | CLI and config | 3,190 | 3,250 |
+  | Package | 15,845 | 16,210 |
+
+  This card's dated paragraph now gives the head's measurements, with #2238's rises beside them.
+- **`src/cli/once.mjs`.** `loop()` takes #2238's `workspaceLeft`, beside this card's `claims` and
+  `memory`.
+- **`src/scheduling/activities.mjs`.** The maker's settle awaits the `maker` callback, as this card
+  has it. It reads the `left` counts from that callback, as #2238 has it.
+- **`test/network-boundary.test.mjs`.** I kept both sides' entries, and regenerated the inventory to a
+  fixpoint. That dropped the surplus entries.
+- **`docs/derived/test-matrix.md`.** I took main's file and regenerated it.
+
+**One conflict git did not show.** #2238's `test/restart-kill.test.mjs` expects L1's eight git reads
+of what a maker that delivered nothing left. On the Service path no one made those reads: #2238 left
+a comment saying #2056 would have `maker` answer `left`. This card switches the verbs to the Service
+path, so three restart-kill cases failed at the merge. Without the reads, the verbs would also drop
+`R-LOOP-52`'s line from a real escalation.
+
+So `24f801f2` completes the merge:
+- `settleMaker` hands `maker` the branch and start of a maker that started from the beginning.
+- The verbs' `maker` callback answers L1's `workspaceLeft` read of them as `left`, as v0's `attempt`
+  does.
+
+No fact was dropped.
+
+Checks at the merge:
+- **Pre-commit hooks.** The merge's ran 9,465 tests, with 0 failing. `24f801f2`'s ran 2,915, with 0
+  failing.
+- **`npm run budget:package` at `24f801f2`, summed per row.**
+
+  | Row | Measured |
+  |---|---|
+  | L0 | 4,256 |
+  | L1 | 2,145 |
+  | L2 | 2,445 |
+  | The gate | 43 |
+  | L3 | 3,519 |
+  | L5 | 529 |
+  | CLI and config | 3,248 |
+
+  Every row is within the table above.
+- **`npm run matrix:check`** and **`npm run lint:spec-style`** pass.
+- **`test/network-boundary.test.mjs`** passes 18 of 18, after the regeneration.
+- **The 25 affected host files**, run as above on `24f801f2`'s code: 677 pass, 0 fail, 18 skipped.
+  - The first run held 18 files. Its one failure was `package`, which needs a clean tree; the tree
+    still held the wiring uncommitted.
+  - The second run, on the clean committed tree, held `package` and the last seven files.
+- **`npm run preflight -- 2043`** on the clean tree at `24f801f2`: every check passed.
+
 ## The rebase
 
 The branch was rebased from `2d893297`, #2213's head, onto `716a1d69`.
