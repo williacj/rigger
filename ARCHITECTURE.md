@@ -1306,7 +1306,7 @@ The answer is the run's result, a typed result from a closed set: `card` with it
 of any issue it opened or found, and the workflow tries again as step 6 says. The Service keeps each
 result, and Temporal's UI shows it beside the run.
 
-**A firing.** A try that fires first records `trigger.try` `{ name, occurrence, try }`. That is the
+**A firing.** A try that fires first records `trigger.started` `{ name, occurrence, try }`. That is the
 firing's start under the halt ("Failure model"), and a sink that refuses it fails the try. The try
 then fires:
 
@@ -1417,7 +1417,7 @@ Every state below is under `run`, unless its row says otherwise. "The table" is 
 | a card's opening refused at a try | the try fails, named at its first failure with `trigger.unsettled`; 216 seconds later the next try looks for the card by its mark again and opens it where none is found (`R-SCHED-167`) |
 | a card's opening answered with a failure after the issue opened | the next try finds the issue by its mark and places it: one card (`R-SCHED-32`, `R-SCHED-169`) |
 | the board's add refused at each try until the run times out | the card stays in no column. The first try naming it records `trigger.unsettled`; each try names it in the output (`R-SCHED-167`, `R-SCHED-169`) |
-| the sink refuses `trigger.try` or `trigger.outcome` | the try fails, and the next try begins after the wait; a card already opened is found by its mark |
+| the sink refuses `trigger.started` or `trigger.outcome` | the try fails, and the next try begins after the wait; a card already opened is found by its mark |
 | a sign standing, `run` still up | each trigger fires until `run` ends, because a firing is neither a dispatch nor a claim (`R-SCHED-162`) |
 | the board drained | the trigger fires, since a declared trigger keeps `run` up (`R-SCHED-28`) |
 | only `once` running | nothing fires. Each run waits for the next `rigger run`, and answers from the table by when it is picked up |
@@ -4009,7 +4009,7 @@ outcome of every dispatch made under the card's claim.
 While L5's sink refuses an event, L3 starts no work. This document calls that the halt. A start
 is one of four: a pull, which claims a card; a dispatch; a merge; or a clock trigger's firing. L3 records a
 firing's start before L2 opens its card or L3 runs its job, and "How a clock trigger fires" gives
-its steps. From #1601's merge, that start is each try's `trigger.try`, and a try whose start the
+its steps. From #1601's merge, that start is each try's `trigger.started`, and a try whose start the
 sink refuses fails, to be tried again after the wait ("Clock triggers on Temporal"). L3 records each other start before it acts outside Rigger on it, in this order:
 
 1. For a pull, L3 takes the card's claim in memory, synchronously.

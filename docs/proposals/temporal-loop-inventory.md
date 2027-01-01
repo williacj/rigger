@@ -21,7 +21,7 @@ that `ARCHITECTURE.md`'s "Clock triggers on Temporal" sets out, as card #2256 re
 | activity: dispatch | `dispatchStep` or `dispatchRole`, heartbeated, or an L1 call that prepares a workspace or removes a card's directories. | 5 |
 | engine: reconcile | Client code at each start of `rigger run`, staying in `src/scheduling/loop.mjs`: the reconcile the trigger decision plans, carried out through L0's Schedule calls before the `rigger-trigger` worker polls ("A start under `run`"). Until card 6 merges, v0's clock path stays as v0 has it. | 6 |
 | trigger decision | Functions of plain inputs in `src/scheduling/triggers.mjs`: a firing's answer from the firing table, and the reconcile's plan for each Schedule. | 6 |
-| firing activity | The firing activity in `src/scheduling/activities.mjs`, of the class Firing, on the `rigger-trigger` worker: one try at an occurrence's firing, which records `trigger.try`, has L2 find or open the card, or runs `report`, and records `trigger.outcome`. | 6 |
+| firing activity | The firing activity in `src/scheduling/activities.mjs`, of the class Firing, on the `rigger-trigger` worker: one try at an occurrence's firing, which records `trigger.started`, has L2 find or open the card, or runs `report`, and records `trigger.outcome`. | 6 |
 | removed | Gone from card 6's merge, with nothing in its place, because no firing reads the event record and no engine meets an occurrence. | 6 |
 | deleted | Gone. Each row names what replaces it. | 5 |
 

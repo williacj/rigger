@@ -43,7 +43,7 @@ Each is mine under `D18` rule 2, unratified until the owner's marker.
 
 1. **What a firing records.** A firing that opens or finds a card, or runs `report`, records
    `trigger.outcome` in v0's form, with outcome `card` or `job` alone. Its start is a new event,
-   `trigger.try`, which keeps the halt's rule that a start is recorded before Rigger acts outside
+   `trigger.started`, which keeps the halt's rule that a start is recorded before Rigger acts outside
    itself. I read v0's parser, `unlikeEvent` and `triggerRecord` in `src/scheduling/loop.mjs` at
    `6a3a4d1e`: it ignores an event whose name it does not know, reads a `trigger.outcome` as the
    last firing, and refuses one whose outcome is outside `card`, `job`, `failed` and `abandoned`.

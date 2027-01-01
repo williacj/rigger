@@ -224,7 +224,7 @@ observes.
 
 | Answer | Tier | What the test observes |
 |---|---|---|
-| `not declared` | deterministic | a run naming a trigger the configuration does not declare, and a run with no `TemporalScheduledById`: no forge call, no `trigger.try` (`R-SCHED-164`, `R-SCHED-165`) |
+| `not declared` | deterministic | a run naming a trigger the configuration does not declare, and a run with no `TemporalScheduledById`: no forge call, no `trigger.started` (`R-SCHED-164`, `R-SCHED-165`) |
 | `not scheduled` | deterministic | a run of a declared trigger at a time its declaration does not name: no forge call (`R-SCHED-164`) |
 | `missed`, the next came due | deterministic | picked up after the next occurrence came due, under `fire` and under `skip`: no forge call and no `report` (`R-SCHED-134`) |
 | `missed`, late under `skip` | deterministic | picked up 61 seconds late, before the next came due, under `skip`: nothing fires (`R-SCHED-134`) |
