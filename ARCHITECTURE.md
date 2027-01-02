@@ -1306,9 +1306,9 @@ The answer is the run's result, a typed result from a closed set: `card` with it
 of any issue it opened or found, and the workflow tries again as step 6 says. The Service keeps each
 result, and Temporal's UI shows it beside the run.
 
-**A firing.** A try that fires first records `trigger.started` `{ name, occurrence, try }`. That is the
-firing's start under the halt ("Failure model"), and a sink that refuses it fails the try. The try
-then fires:
+**A firing.** A try that fires first records `trigger` `{ trigger: 'clock', name, occurrence, try }`,
+v0's clock start with no `after` (`D51` rule 6). That is the firing's start under the halt
+("Failure model"), and a sink that refuses it fails the try. The try then fires:
 
 - **A card.** L2 looks for the occurrence's card as step 5 says, reading a mark only on an issue
   written by an account with write access to the repository. Where it finds none, L2 opens the card
@@ -1326,9 +1326,11 @@ then fires:
 Each try hands the engine in its own process what the verb says of it, as "What a claim reports to
 its verb" gives: each failure, and the report L5 returned, unread, as one hand-over. A card's firing
 that fails records `trigger.unsettled` `{ name, occurrence, issue }` at its first failed try, with
-`issue` absent where no issue is known. Where a later failed try first opens or finds the issue, it
-records one more `trigger.unsettled` naming it. Every other failed try names the failure in the
-output alone (`R-SCHED-167`). A try records no answer that does not fire, since the run's result
+`issue` absent where no issue is known. A later failed try that opens or finds an issue the
+workflow does not yet carry records one more `trigger.unsettled` naming it. The workflow learns the
+issue only from a try's answer. So where a worker stops after that event and before the try
+answers, the next try records it again, and the issue is never left unnamed. Every other failed try
+names the failure in the output alone (`R-SCHED-167`). A try records no answer that does not fire, since the run's result
 holds it.
 
 **What a firing is not.** A firing is no claim and no pull. Admission does not govern it, so a card
@@ -1344,8 +1346,9 @@ A firing reads no outage boundary. While `run` cannot reach the Service, its wor
 task, so no try begins. A try in flight writes nothing once its heartbeat timeout passes with no
 confirmed contact (rule 3 of "Activities"), and the Service times it out once it returns. The run's
 next try answers from the time the run was first picked up. So a firing begun before the outage
-finishes after it, finding its card by its mark, unless the outage outlasts the run's execution
-timeout (`R-SCHED-166`). An occurrence whose run is first picked up after the outage answers from
+finishes at its first try after it, finding its card by its mark. That try begins once the wait
+after the timed-out try has passed and a worker polls. Where that is after the run's execution
+timeout, the firing does not finish (`R-SCHED-166`). An occurrence whose run is first picked up after the outage answers from
 the firing table, by that time.
 
 Where the Service itself was down, on its return it starts what falls in the catch-up window (J2).
@@ -1389,12 +1392,12 @@ also act on a Schedule by hand. Rigger answers each run that results from the fi
 
 | The owner's act | What Rigger does then, and at the next start under `run` |
 |---|---|
-| pauses the Schedule | The Service starts no run while the pause stands (J11), so no occurrence due then fires, then or later. A run already open still answers and may fire. No start lifts the pause (`R-SCHED-161`) |
+| pauses the Schedule | The Service starts no run while the pause stands (J11), so no occurrence due then fires, then or later, unless the owner backfills it after lifting the pause. A run already open still answers and may fire. No start lifts the pause (`R-SCHED-161`) |
 | unpauses it | The Service starts no run for the paused span (J11). Each occurrence after it is a run again, and answers from the firing table |
 | deletes the Schedule | Its open runs carry on (J12) and answer from the firing table. No run starts for a later occurrence, so each fires nothing until the next start creates the Schedule again. That start newly declares the trigger (`R-SCHED-163`) |
 | triggers it by hand | The Service starts a run at the moment of the trigger, in whole seconds, and none on the second of a run it had started (J9). A time that is no occurrence answers `not scheduled`. An occurrence answers from the firing table, and a card's firing finds a card already opened for it by its mark (`R-SCHED-164`) |
-| backfills it | The Service starts a run for each occurrence in the range, at once (J10). Each whose next occurrence has come due answers `missed`. The newest occurrence answers from the firing table, and a card's firing finds a card already opened for it by its mark (`R-SCHED-164`) |
-| edits its spec or action | The Service acts at the edited times (J13). A time the declaration does not name answers `not scheduled`. A run of another type on `rigger-trigger` is taken by Rigger's worker, whose workflow task fails as a type it does not register, and the Service retries it. A run on another queue is taken by no worker of Rigger's. Either fires nothing, and ends at its execution timeout. A declared occurrence the edited Schedule does not start fires nothing. The next start restores the spec, the action and the policies (`R-SCHED-163`) |
+| backfills it | The Service starts a run for each occurrence in the range, at once (J10). Each whose next occurrence has come due answers `missed`. The newest occurrence answers from the firing table, and a card's firing finds a card already opened for it by its mark (`R-SCHED-164`). That holds for an occurrence that came due while a pause stood: the run carries nothing of the pause. Paused over T, unpaused at T + 10 seconds, and backfilled over T at T + 20 seconds, T fires under `fire` and `skip` alike (`R-SCHED-161`) |
+| edits its spec or action | The Service acts at the edited times (J13). A time the declaration does not name answers `not scheduled`. A run of an older trigger workflow type the bundle still registers, which `D51` rule 10 keeps through one release, is taken and runs that type's workflow, which fires as that type's release fired it. A run of a type the bundle does not register, on any queue a worker of Rigger's polls, is taken by that worker, whose workflow task fails as a type it does not register, and the Service retries it. A run on a queue no worker of Rigger's polls is taken by none. Either of those fires nothing, and ends at its execution timeout. A run of another of Rigger's registered workflow types, on the queue whose worker registers it, is no firing, and what it does is outside these rows. A declared occurrence the edited Schedule does not start fires nothing. The next start restores the spec, the action and the policies (`R-SCHED-163`) |
 | edits a policy | Under `Skip` or `BufferAll`, the Service skips or holds back an occurrence while a run is open (J6). A skipped occurrence fires nothing, and one held back answers from the firing table once it starts. The next start restores the policy (`R-SCHED-163`) |
 | sets pause on failure, after which the Service pauses the Schedule itself | A run that timed out paused its Schedule, with a note naming the run (J7). That pause is a pause, as in the first row, and stands until the owner lifts it. The next start turns the policy off |
 | terminates or cancels a trigger run | The run ends, and no later try follows. On a cancel, the workflow waits for its try to end first ("Activities", rule 3). A card a try already opened stays |
@@ -1408,29 +1411,32 @@ Every state below is under `run`, unless its row says otherwise. "The table" is 
 | a firing still runs when the next occurrence comes due | the next occurrence's run starts at its time (J6) and fires beside it. Firings may overlap |
 | several occurrences come due during one firing | each is its own run, and each fires: a card trigger opens one card for each, and a `report` trigger runs `report` once for each, in any order (`R-SCHED-160`) |
 | an occurrence comes due while admission is closed | it fires: a card trigger opens its card in Ready, and no pull claims it until admission reopens; `report` runs (`R-SCHED-33`, `R-SCHED-34`) |
-| `run` stopped over one occurrence, and restarted before the next came due, the Service up | its run waits with no worker. The next start's worker picks it up: within 60 seconds it fires; later, it fires under `fire` and answers `missed` under `skip` |
+| `run` stopped over one occurrence, and its worker picked the run up before the next came due, the Service up | its run waits with no worker. Picked up within 60 seconds of coming due it fires; later, it fires under `fire` and answers `missed` under `skip`. Picked up after the next came due, it answers `missed`, however soon that was, as a 10-second trigger picked up 20 seconds late does |
 | `run` stopped over several occurrences, or the host asleep | each run waits. Each whose next occurrence came due answers `missed`. The newest answers from the table as in the row above. A run older than the interval plus 15 minutes has ended, firing nothing. After a 40-second stop of a 10-second trigger, three answer `missed` and the newest fires |
 | no `rigger run` for longer than the interval plus 15 minutes | as many runs stay open as intervals fit in the interval plus 15 minutes, about 16 for a minute trigger, the newest among them; each answers as in the row above |
 | the Service down, then back | it starts what falls in the window (J2), and each run answers from the table by when it is picked up |
-| `run` up and unable to reach the Service | no try begins. A try in flight writes nothing once its heartbeat timeout passes with no contact. After the outage, each run answers by when it was first picked up, and a firing begun before it finishes, finding its card by its mark (`R-SCHED-166`) |
+| `run` up and unable to reach the Service | no try begins. A try in flight writes nothing once its heartbeat timeout passes with no contact. After the outage, each run answers by when it was first picked up. A firing begun before it finishes at its first try after it, finding its card by its mark, where that try begins before the run's execution timeout (`R-SCHED-166`) |
 | the catch-up policy changed while an occurrence's run waited | the policy the picking process's start read governs it (`R-SCHED-170`) |
 | a card's opening refused at a try | the try fails, named at its first failure with `trigger.unsettled`; 216 seconds later the next try looks for the card by its mark again and opens it where none is found (`R-SCHED-167`) |
 | a card's opening answered with a failure after the issue opened | the next try finds the issue by its mark and places it: one card (`R-SCHED-32`, `R-SCHED-169`) |
 | the board's add refused at each try until the run times out | the card stays in no column. The first try naming it records `trigger.unsettled`; each try names it in the output (`R-SCHED-167`, `R-SCHED-169`) |
-| the sink refuses `trigger.started` or `trigger.outcome` | the try fails, and the next try begins after the wait; a card already opened is found by its mark |
+| the board takes writes again during the last wait, and the next try would begin after the run's execution timeout | the card stays in no column, since no try begins after the board recovers. A minute trigger's run ends at 960 seconds: with one-second tries refused from second 1, the fifth try begins at 869 and the sixth would begin at 1,085. `trigger.unsettled` already named the card (`R-SCHED-167`, `R-SCHED-169`) |
+| a worker stops after a try records the `trigger.unsettled` naming an issue, before the try answers | the next try finds the issue by its mark and, the workflow not carrying it, names it in one more `trigger.unsettled`. The issue is named twice, and never left unnamed (`R-SCHED-167`) |
+| the sink refuses a try's `trigger` start or its `trigger.outcome` | the try fails, and the next try begins after the wait; a card already opened is found by its mark |
 | a sign standing, `run` still up | each trigger fires until `run` ends, because a firing is neither a dispatch nor a claim (`R-SCHED-162`) |
 | the board drained | the trigger fires, since a declared trigger keeps `run` up (`R-SCHED-28`) |
 | only `once` running | nothing fires. Each run waits for the next `rigger run`, and answers from the table by when it is picked up |
 | the event record unreadable at the start | the trigger fires as in any other state, since no firing reads the record |
 | the host sleeps between a try's look for the mark and its write, and wakes after another try of the occurrence fired | two cards can follow for one occurrence. This is outside `R-SCHED-32` (`R-SCHED-164`) |
 | a firing v0 left pending at the switch-over | the engine that fires by Schedules never settles it, and a card v0 opened for it stays where v0 left it. At a rollback, v0 settles it as "Settling a pending firing" gives, under either catch-up policy (`D51` rule 6) |
+| a try opened its card and stopped before its `trigger.outcome`, and the owner rolls back to v0 | v0 reads the try's clock start, which carries no `after`, as pending and records it abandoned. It opens no second card, and the card the try opened stays where it is (`R-SCHED-32`, `D51` rule 6) |
 
 **Declaration changes,** read at a start under `run`:
 
 | Change | What happens |
 |---|---|
 | a trigger newly declared | the start creates its Schedule; it first fires at its first occurrence after that start, and never for one before (`R-SCHED-135`) |
-| its schedule changed | the start updates the Schedule, so the trigger is newly declared. A run from before the start at a time the new schedule does not name answers `not scheduled` |
+| its schedule changed | the start updates the Schedule, so the trigger is newly declared. A run from before the start at a time the new schedule does not name answers `not scheduled`. One at a time both schedules name answers from the table, since the run carries nothing of the declaration it was started under. A run due at T, whose interval changes from 60 to 120 seconds with the same anchor at T + 10 seconds, fires at a pickup at T + 20 seconds (`R-SCHED-135`) |
 | its schedule read A, then B, then A at three starts | each change of times updates the Schedule, so the trigger is newly declared at the second start and at the third (`R-SCHED-135`) |
 | its schedule read A, then B, then B | newly declared at the second start. At the third the Schedule already holds B, so nothing changes |
 | its card template or internal job changed | not newly declared; each try after the start uses the template or job that start read, a run from before the start included (`R-SCHED-170`) |
@@ -4009,7 +4015,7 @@ outcome of every dispatch made under the card's claim.
 While L5's sink refuses an event, L3 starts no work. This document calls that the halt. A start
 is one of four: a pull, which claims a card; a dispatch; a merge; or a clock trigger's firing. L3 records a
 firing's start before L2 opens its card or L3 runs its job, and "How a clock trigger fires" gives
-its steps. From #1601's merge, that start is each try's `trigger.started`, and a try whose start the
+its steps. From #1601's merge, that start is each try's clock `trigger` event, and a try whose start the
 sink refuses fails, to be tried again after the wait ("Clock triggers on Temporal"). L3 records each other start before it acts outside Rigger on it, in this order:
 
 1. For a pull, L3 takes the card's claim in memory, synchronously.

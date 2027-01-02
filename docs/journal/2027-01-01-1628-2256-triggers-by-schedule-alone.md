@@ -41,16 +41,17 @@ with three consequences: `D41` is superseded, not amended; the firing reads the 
 
 Each is mine under `D18` rule 2, unratified until the owner's marker.
 
-1. **What a firing records.** A firing that opens or finds a card, or runs `report`, records
-   `trigger.outcome` in v0's form, with outcome `card` or `job` alone. Its start is a new event,
-   `trigger.started`, which keeps the halt's rule that a start is recorded before Rigger acts outside
-   itself. I read v0's parser, `unlikeEvent` and `triggerRecord` in `src/scheduling/loop.mjs` at
-   `6a3a4d1e`: it ignores an event whose name it does not know, reads a `trigger.outcome` as the
-   last firing, and refuses one whose outcome is outside `card`, `job`, `failed` and `abandoned`.
-   Recording a clock `trigger` start would leave a failed try looking pending to v0, which would
-   abandon it. So a rollback sees the Temporal firings as its own last firings, and `D51`'s notes
-   say what it then fires under each catch-up policy. Reversed by a consumer whose trigger must not
-   lose the occurrences across the switch-over (`D51`, rule 6's note).
+1. **What a firing records.** Each try records v0's clock start, `trigger` with `trigger: 'clock'`
+   and a `try`, and no `after`, before it acts outside Rigger, as the halt asks. A firing that opens
+   or finds a card, or runs `report`, then records `trigger.outcome` in v0's form, with outcome
+   `card` or `job` alone. I read v0's parser, `unlikeEvent` and `triggerRecord` in
+   `src/scheduling/loop.mjs` at `6a3a4d1e`: it ignores a field it does not check, such as `try`,
+   reads a start with no outcome as pending, and records a pending start with no `after` abandoned
+   in `settleReports`, opening nothing. So a rollback after a try that opened its card and stopped
+   before its outcome opens no second card. Round 1 chose this over the earlier `trigger.started`,
+   which v0 ignored: its catch-up then opened a second card through `openClockCard`, which scans no
+   mark. Reversed by a consumer whose trigger must not lose the occurrences across the switch-over
+   (`D51`, rule 6's note).
 2. **The Firing class's limits.** `ARCHITECTURE.md`'s "Activities" gains rule 3: a try the Service
    timed out makes no write after the 216-second wait ends. The heartbeat timeout plus one interval
    stays under 216 seconds, the start-to-close timeout under 15 minutes, and the cancellation type
@@ -96,6 +97,27 @@ Each is mine under `D18` rule 2, unratified until the owner's marker.
 - A host that sleeps between a try's look and its write can leave two cards for one occurrence.
 - The switch-over loses the occurrences between v0's stop and the first start, and any firing v0
   left pending. This repository's `rigger.config.mjs` declares no trigger, so neither reaches it.
+
+## Guarantees narrowed in round 1
+
+The judges at round 1 found five guarantees the design could not keep without a record or a lock of
+its own. Each narrowing is cheaper than the machinery that would keep the wider promise:
+
+- `R-SCHED-135`: a run the Service started before a change of schedule fires where both schedules
+  name its time. Keeping it out would need the firing to describe its Schedule, or the action to
+  carry when the trigger was declared.
+- `R-SCHED-161` and `D50` rule 7: an occurrence the owner backfills after lifting a pause fires as
+  any backfill does. A run carries nothing of a pause, and the owner asked for the run.
+- `R-SCHED-166` and `R-SCHED-169`: a finish only at a try that begins before the run's execution
+  timeout. A recovery in the run's last wait finishes nothing, and `R-SCHED-167` has named the card.
+- `R-SCHED-167`: the issue's event repeats where a worker stops between it and the try's answer. It
+  is never lost, since the workflow learns the issue only from that answer.
+
+Three more fixes keep their guarantee. `R-SCHED-134`'s dimensions let the next occurrence's coming
+due govern first. `D51` rule 10 and the owner's edit row tell a retained type from a dropped one.
+`D50` rule 1 now names a real reversal, a Service that keeps no Schedules for the consumer, and
+the weekday case moves to rule 5's. The proof rows for steps 3 and 6 move to the host tier for the
+workflow's wiring, with the decision itself kept deterministic.
 
 ## Assumptions, marked where they stand
 
