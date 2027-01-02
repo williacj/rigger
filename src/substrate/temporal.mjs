@@ -102,16 +102,14 @@ const nativeConnection = async (options) => {
 };
 
 /**
- * A worker's connect fails with no status on it, so its words are read. The Service answered only
- * where `GetSystemInfo` was called and its status is none of the transport's own.
+ * A worker's connect, and its making, fail with no status property, so their words are read: the
+ * transport's own error, or UNAVAILABLE or DEADLINE_EXCEEDED as either words it, is no answer.
  */
-const CALLED = /^Failed to call GetSystemInfo: /;
-const NO_ANSWER = /source: tonic::transport|currently unavailable|Deadline expired/;
-const unconnected = ({ name, message }) => name === 'TransportError' && (!CALLED.test(message) || NO_ANSWER.test(message));
+const NO_ANSWER = /tonic::transport::Error|currently unavailable|Deadline expired|code: (Unavailable|DeadlineExceeded)\b/;
+const lost = (failure) => { throw failure.name === 'TransportError' && NO_ANSWER.test(failure.message) ? Object.assign(failure, { unreached: true }) : failure; };
 
 /** The worker's connection to the Service, which a worker polls through. A connect the Service never answered rejects marked `unreached`. */
-export const workerConnection = (temporal, credentials, { connect = nativeConnection } = {}) => connect(connectionOptions(temporal, credentials))
-  .catch((failure) => { throw unconnected(failure) ? Object.assign(failure, { unreached: true }) : failure; });
+export const workerConnection = (temporal, credentials, { connect = nativeConnection } = {}) => connect(connectionOptions(temporal, credentials)).catch(lost);
 
 /**
  * The configured Namespace's description, read through `connection`, as plain data: its name and
@@ -267,7 +265,7 @@ export const workerIdentity = (bundle) => `rigger-${version}-${createHash('sha25
 export const temporalWorker = (connection, { namespace, taskQueue, bundle, activities, failureConverterPath }) => Worker.create({
   connection, namespace, taskQueue, activities, workflowBundle: bundle, identity: workerIdentity(bundle), ...converting(failureConverterPath),
   maxHeartbeatThrottleInterval: LEAST_HEARTBEAT_INTERVAL, defaultHeartbeatThrottleInterval: LEAST_HEARTBEAT_INTERVAL,
-});
+}).catch(lost);
 
 /**
  * The `rigger-merge` worker, polling its own task queue in `namespace` through `connection`, the
@@ -280,7 +278,7 @@ export const temporalWorker = (connection, { namespace, taskQueue, bundle, activ
  */
 export const mergeWorker = (connection, { namespace, bundle, activities, failureConverterPath, create = (options) => Worker.create(options) }) => create({
   connection, namespace, taskQueue: 'rigger-merge', activities, identity: workerIdentity(bundle), maxConcurrentActivityTaskExecutions: 1, maxHeartbeatThrottleInterval: 1_000, ...converting(failureConverterPath),
-});
+}).catch(lost);
 
 /** How long a read of an activity's or a claim's standing waits for the Service, in milliseconds. A judgment: a reachable Service answers in far less. */
 export const DESCRIBE_TIMEOUT = 5_000;

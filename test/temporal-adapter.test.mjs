@@ -13,6 +13,8 @@ import { NativeConnection, Runtime } from '@temporalio/worker';
 
 import { clientConnection, connectionOptions, readCredentials, workerConnection } from '../src/substrate/temporal.mjs';
 import { temporalClient } from '../src/substrate/temporal.mjs';
+import { mergeWorker, temporalWorker } from '../src/substrate/temporal.mjs';
+import { Worker } from '@temporalio/worker';
 import { temporaryDirectory } from './temporary-directory.mjs';
 
 const LOCAL = { address: '127.0.0.1:7233', namespace: 'widgets', tls: false };
@@ -165,6 +167,28 @@ test('a worker\'s connect the Service never answered rejects marked unreached, a
   for (const [name, message] of Object.entries(unanswered)) assert.equal(await rejected('TransportError', message), true, name);
   for (const [name, message] of Object.entries(answered)) assert.equal(await rejected('TransportError', message), false, name);
   assert.equal(await rejected('TypeError', 'invalid serverRootCACertificate PEM'), false, 'a configuration the SDK refuses before it connects');
+});
+
+// proves R-SCHED-132
+test('a worker\'s making the Service never answered rejects marked unreached, the rigger worker\'s and the merge worker\'s alike, and one it refused does not', async (t) => {
+  // Each message is the one `Worker.create` of `@temporalio/worker` rejected with, as a
+  // `TransportError`, on 2027-01-01, its describe of the Namespace lost or answered with that status.
+  const described = (status) => `Namespace default was not found or otherwise could not be described: Status { ${status} }`;
+  const unanswered = [
+    described('code: Unknown, message: "transport error", source: Some(tonic::transport::Error(Transport, hyper::Error(Io, Kind(ConnectionReset))))'),
+    described('code: Unavailable, message: "by test", source: None'),
+    described('code: DeadlineExceeded, message: "by test", source: None'),
+  ];
+  const answered = ['NotFound', 'PermissionDenied', 'Unauthenticated', 'Internal'].map((code) => described(`code: ${code}, message: "by test", source: None`));
+  let message;
+  const refuse = async () => { throw Object.assign(new Error(message), { name: 'TransportError' }); };
+  t.mock.method(Worker, 'create', refuse);
+  const given = { namespace: 'default', taskQueue: 'rigger', bundle: { code: 'workflows' }, activities: {} };
+  for (const [made, worker] of [['rigger', () => temporalWorker({}, given)], ['rigger-merge', () => mergeWorker({}, { ...given, create: refuse })]]) {
+    const marked = () => worker().then(() => assert.fail('the worker was made'), (failure) => failure.unreached === true);
+    for (message of unanswered) assert.equal(await marked(), true, `${made}: ${message}`);
+    for (message of answered) assert.equal(await marked(), false, `${made}: ${message}`);
+  }
 });
 
 // It declares no `// proves`: `R-SAFE-11` bounds whom Rigger calls and not what it sends, and no

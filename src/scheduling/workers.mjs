@@ -126,6 +126,10 @@ export async function serviceEngine({ temporal, credentials, given, connect = { 
         running = made.map((each) => each.run());
         for (const each of running) each.catch(() => {});
         return made;
+      }, (failure) => {
+        // The SDK's core keeps the place of a worker it failed to make, so the next start connects anew.
+        connecting = undefined;
+        throw failure;
       });
       return workers;
     };

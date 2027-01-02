@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { MockActivityEnvironment } from '@temporalio/testing';
+import { Worker } from '@temporalio/worker';
 
 import config from '../rigger.config.mjs';
 import { LIMITS } from '../src/scheduling/activities.mjs';
@@ -258,6 +259,40 @@ test('a worker\'s connect the Service never answered is recorded as one outage, 
   await run.intervals(() => run.outages().length >= 2 && double.started.length > 0);
   assert.deepEqual(run.outages(), ONE_OUTAGE, 'one outage, recorded once, naming the address');
   assert.deepEqual(run.handed.filter((each) => each.failure !== undefined || each.settled?.status === 'rejected'), [], 'the run reports no failure');
+});
+
+// proves R-SCHED-132
+test('a start whose worker the Service never answered the making of rejects marked unreached, and the next start makes its workers over a new connection', async (t) => {
+  // `@temporalio/worker`'s core keeps the place of a worker it failed to make, and refuses another on
+  // the same task queue over the same connection, as it did on 2027-01-01.
+  const taken = new Set();
+  let lost = true;
+  t.mock.method(Worker, 'create', async ({ connection, taskQueue }) => {
+    const place = `${connection.number} ${taskQueue}`;
+    assert.ok(!taken.has(place), 'Registration of multiple workers with overlapping worker task types');
+    taken.add(place);
+    if (lost) {
+      lost = false;
+      throw Object.assign(new Error('Namespace default was not found or otherwise could not be described: Status { code: Unavailable }'), { name: 'TransportError' });
+    }
+    return { run: async () => {}, getState: () => 'STOPPED' };
+  });
+  let connections = 0;
+  const engine = await serviceEngine({
+    temporal: { address: '127.0.0.1:7233', namespace: 'default', tls: false },
+    credentials: {},
+    given: () => ({ send: async () => {}, readHeartbeat: async () => ({}), sink:{ emitter: () => () => {} }, directories: async () => ({}) }),
+    connect: {
+      client: async () => ({
+        workflowService: { startWorkflowExecution: async () => ({ runId: 'r-1' }) }, operatorService: {}, healthService: {}, plugins: [],
+        withDeadline: (_, call) => call(), withMetadata: (_, call) => call(), withAbortSignal: (_, call) => call(), close: async () => {},
+      }),
+      worker: async () => ({ number: connections += 1, close: async () => {} }),
+    },
+  });
+  await assert.rejects(engine.claims.start(5), (failure) => failure.unreached === true);
+  await engine.claims.start(5);
+  assert.equal(connections, 2, 'the second start connected anew');
 });
 
 // proves R-SCHED-132
