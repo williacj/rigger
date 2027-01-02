@@ -1125,7 +1125,7 @@ test('rigger run, its Service stopped while a card-<n> run is open and then retu
   here.start();
   await until(() => here.agent.held(10), t);
   await cutTillHeldResultsFail(here, t);
-  await recordedBy(here, t, serviceEvent('unreachable'));
+  assert.ok(here.events().some(serviceEvent('unreachable')), `the run recorded the outage: ${here.said}`);
   assert.ok(!here.events().some((event) => event.event === 'slot.release'), 'the claim is not closed at the outage');
   here.relay.pass();
   await recordedBy(here, t, serviceEvent('reached'));
@@ -1159,7 +1159,7 @@ test('rigger run, its Service stopped while a sign stands, claims nothing and en
   here.column('Ready', 11);
   await recordedBy(here, t, (event) => (event.event === 'call.end' && Date.parse(event.ts) > stood) || Date.now() - stood > 3 * OUTAGE_POLL);
   await cutTillHeldResultsFail(here, t);
-  await recordedBy(here, t, serviceEvent('unreachable'));
+  assert.ok(here.events().some(serviceEvent('unreachable')), `the run recorded the outage: ${here.said}`);
   await refusedOn(here, t, 'run waits for the dispatch it started');
   // The process outlives a claim it gave up while its dispatch runs, so the record is read too.
   assert.deepEqual(here.events().filter(({ event }) => event === 'slot.release' || event === 'sign.stopped'), [], `run waits for the dispatch it started: ${here.said}`);
