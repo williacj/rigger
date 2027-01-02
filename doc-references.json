@@ -66,7 +66,8 @@
   },
   "exempt": {
     "paths": {
-      "temporal.tls": "R-CONFIG-17 to R-CONFIG-20 name the config key temporal.tls, which is no file"
+      "temporal.tls": "R-CONFIG-17 to R-CONFIG-20 name the config key temporal.tls, which is no file",
+      "clock.poll": "R-CONFIG-13 and R-CONFIG-14 name the config key clock.poll, which is no file"
     }
   },
   "preflight": {

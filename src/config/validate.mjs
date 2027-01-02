@@ -885,14 +885,18 @@ function readClockCard(config, card, where, refusals, canSelect) {
   }
 }
 
+/** The longest poll interval the configuration admits, a day of milliseconds (`R-CONFIG-13`). */
+const LONGEST_POLL = 86_400_000;
+
 /** The values of a clock's declarations; readShape already refused malformed containers. */
 function readClock(config, refusals) {
   if (!Object.hasOwn(config, 'clock') || !declares(config.clock)) return;
   // kindOf assumes valid selectors. An already-refused kind or epic label earns no second
   // refusal from its template's selection (card 1077, C33 and C34).
   const canSelect = !refusals.some((reason) => ['`kinds`', '`kinds.', '`epicLabel`'].some((path) => reason.startsWith(path)));
-  if (Object.hasOwn(config.clock, 'poll') && !milliseconds(config.clock.poll)) {
-    refusals.push(`\`clock.poll\` ${durationReason(config.clock.poll)}`);
+  const { poll } = config.clock;
+  if (Object.hasOwn(config.clock, 'poll') && !(milliseconds(poll) && poll <= LONGEST_POLL)) {
+    refusals.push(`\`clock.poll\` must be a whole number of milliseconds from 1 to ${LONGEST_POLL}, and the config gives ${inspect(poll)}`);
   }
   if (!Object.hasOwn(config.clock, 'triggers') || !declares(config.clock.triggers)) return;
   for (const [name, trigger] of Object.entries(config.clock.triggers)) {

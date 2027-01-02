@@ -757,6 +757,7 @@ export async function scratchEnded({ path, card, role, dispatch, latest, l2, rem
  * `sink` is L5's, and L3 writes its own events through it under layer `L3`:
  *
  * - `run.start`, with `concurrency`, the run's N, as a run starts.
+ * - `config.refused`, with `reason`, and `config.changed`, with `key`, as `readLive` says.
  * - `trigger`, with `trigger` naming which fired: `pull` each time the pull trigger fires, before
  *   it reads the board, and `drain` when a pull finds nothing in flight and nothing to pull, once
  *   per idle period.
@@ -791,10 +792,32 @@ export async function scratchEnded({ path, card, role, dispatch, latest, l2, rem
  * the card through that handle on its first `hold` answer, as `holding` says. Where a hold's close
  * rejects, no pull of this loop claims a card after it, and claims already held finish.
  */
-export function loop({ config, board, decide, facts, l2, sink, kill, workspace, workspaceTip, workspaceLeft, judgeDirectory, escalationDirectory, removeDirectories, removeScratch = async () => {}, emptyDirectory = async () => {}, closedCards = { list: () => [] }, state, readRecord = () => [], environment, run, host, readTimeout, clock, drained, claims: runs, memory: invocationMemory, counting }) {
+export function loop({ config, board, decide, facts, l2, sink, kill, workspace, workspaceTip, workspaceLeft, judgeDirectory, escalationDirectory, removeDirectories, removeScratch = async () => {}, emptyDirectory = async () => {}, closedCards = { list: () => [] }, state, readRecord = () => [], environment, run, host, readTimeout, clock, drained, claims: runs, memory: invocationMemory, counting, liveConfig }) {
   if (invocationMemory !== undefined && Object.keys(config.clock?.triggers ?? {}).length > 0) {
     throw new Error('L3 was handed a no-clock memory, and the config declares a clock trigger, so a clock-held run would leave judges out by a memory none of its runs keeps: the memory is refused');
   }
+  const saidRefusals = new Set();
+  const saidChanges = new Set();
+  /**
+   * The live settings as `liveConfig` reads them now, recording each distinct refusal once until a
+   * read is accepted (`R-CONFIG-14`), and each changed setting that is not live once (`R-CONFIG-15`).
+   */
+  const readLive = async () => {
+    const read = await liveConfig.read();
+    const say = (event, fields) => sink.emitter({ layer: 'L3' }).emit(event, fields);
+    if (read.refusals.length === 0) saidRefusals.clear();
+    for (const reason of read.refusals) {
+      if (saidRefusals.has(reason)) continue;
+      say('config.refused', { reason });
+      saidRefusals.add(reason);
+    }
+    for (const key of read.changed) {
+      if (saidChanges.has(key)) continue;
+      say('config.changed', { key });
+      saidChanges.add(key);
+    }
+    return read;
+  };
   let admissionRecord;
   let stoppedSigns = [];
   let signStop;
@@ -2046,6 +2069,8 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
   };
 
   return {
+    /** The heartbeat pair read again, for the card workflow's activities (`R-CONFIG-12`). */
+    readHeartbeat: async () => (await readLive()).heartbeat,
     /** The engine's one admission handle, which the card workflow's activities take as `admission`, its hold's close stopping the invocation as the loop's own does (`R-FAIL-8`). */
     admission: { ...admissionRecord, close: heldClose },
     notices,
@@ -2117,6 +2142,13 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
       const active = () => !ending();
       const pending = new Map();
       const clockFailed = (failure) => handOver({ failure });
+      // The interval of the last poll set, which stands where the configuration cannot be read again.
+      let interval = config.clock?.poll;
+      const readPoll = liveConfig && (async () => {
+        try { interval = (await readLive()).poll; }
+        catch (failure) { clockFailed(new Error(`the poll keeps its interval, because the configuration could not be read again: ${failure.message}`, { cause: failure })); }
+        return interval;
+      });
       const drain = () => {
         try { Promise.resolve(drained(handOver)).catch(clockFailed); }
         catch (failure) { clockFailed(failure); }
@@ -2332,7 +2364,7 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
           polls.add(pull);
           pull.then(() => { polls.delete(pull); resolve(true); });
         });
-        const wakes = clockWakes(config.clock, clock, { polled });
+        const wakes = clockWakes(config.clock, clock, { polled, readPoll });
         wakes.poll();
         try {
           await fire();
@@ -2386,7 +2418,7 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
           else if (going) wakes.poll();
         });
       });
-      const wakes = clockWakes(config.clock, clock, { fire: fireOccurrence, polled }, atStart);
+      const wakes = clockWakes(config.clock, clock, { fire: fireOccurrence, polled, readPoll }, atStart);
       const stopped = () => {
         clockStopped = true;
         wakes.stop();
