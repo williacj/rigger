@@ -76,7 +76,7 @@ export function cardClaims(connection, { namespace, bundle, failureConverterPath
         // A result the Service never answered says nothing of how the run closed.
         if (unanswered(failure)) marked(failure);
         // The activity the run failed with is its last, and its failure names a move the board took before it failed.
-        const to = tookMove(failure?.cause?.message) ?? lastPlaced(await runActivities(client, workflowOf(card)).catch(() => []));
+        const to = tookMove(failure?.cause?.message) ?? lastPlaced(await runActivities(client, workflowOf(card)).catch((read) => (unanswered(read) ? marked(read) : [])));
         const ended = runEnded(failure);
         throw Object.assign(failure, to === undefined ? {} : { to }, ended === undefined ? {} : { ended });
       }

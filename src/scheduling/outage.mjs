@@ -10,6 +10,8 @@ import { whenElapsed } from '../substrate/process.mjs';
  *
  * - `probe()` tries once, moves the boundary by what it finds and answers it; tries that overlap
  *   share one.
+ * - `failed()` opens the boundary where it is closed, for a call of the engine's that never reached
+ *   the Service, which the next try that reaches it closes.
  * - `rest()` settles one interval from now, or at `rouse()`, which settles every rest.
  * - `back(given)` tries at each interval until one reaches the Service, answering true, or until
  *   `given()` says to give up, answering false.
@@ -18,16 +20,16 @@ export function serviceOutage({ reach, interval, clock = {}, lost, found }) {
   let open = false;
   let trying;
   const resting = new Set();
+  // A try or a call that reaches closes an open boundary, and one that fails opens a closed one.
+  const move = (reached) => {
+    if (reached === open) {
+      open = !reached;
+      (reached ? found : lost)();
+    }
+    return reached;
+  };
   const probe = () => {
-    trying ??= (async () => {
-      const reached = await reach();
-      // A try that reaches closes an open boundary, and one that fails opens a closed one.
-      if (reached === open) {
-        open = !reached;
-        (reached ? found : lost)();
-      }
-      return reached;
-    })().finally(() => { trying = undefined; });
+    trying ??= reach().then(move).finally(() => { trying = undefined; });
     return trying;
   };
   const rest = () => new Promise((resolve) => {
@@ -42,6 +44,7 @@ export function serviceOutage({ reach, interval, clock = {}, lost, found }) {
   });
   return {
     probe,
+    failed: () => move(false),
     rest,
     rouse: () => { for (const rise of [...resting]) rise(); },
     back: async (given) => {

@@ -864,11 +864,13 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
         return await act();
       } catch (failure) {
         if (!failure.unreached) throw failure;
-        if (!(await outage.probe()) && !(await outage.back(abandoning))) throw Object.assign(failure, { abandoned: true });
+        if (!(await outage.back(abandoning))) throw Object.assign(failure, { abandoned: true });
       }
     }
   };
-  if (outage !== undefined) runs = { ...dependency, result: (card) => answeredThrough(() => dependency.result(card)) };
+  /** What `act`, a call of the dependency's, answers, the boundary opened where it never reached the Service. */
+  const tried = async (act) => { try { return await act(); } catch (failure) { if (failure.unreached) outage.failed(); throw failure; } };
+  if (outage !== undefined) runs = { ...dependency, describe: (card) => tried(() => dependency.describe(card)), start: (card, target) => tried(() => dependency.start(card, target)), end: (card, found) => tried(() => dependency.end(card, found)), result: (card) => answeredThrough(() => tried(() => dependency.result(card))) };
 
   /** Why `once`, whose one pull reached no Service or claimed no card through an outage, exits non-zero. */
   const unclaimed = () => new Error(`the Temporal Service at ${runs.address} cannot be reached, so no card was claimed`);
@@ -881,7 +883,7 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
 
   /**
    * `take`, once a try reaches the Service: a pull reads no board while it does not (`R-SCHED-132`).
-   * A describe the Service never answered, with the next try failing too, begins an outage as well.
+   * A pull one of whose calls never reached the Service claims nothing, and the next try is owed.
    */
   const pullThrough = async (limit, setAsides, poll, memory, due) => {
     if (outage === undefined || due?.() === false) return take(limit, setAsides, poll, memory, due);
@@ -890,7 +892,7 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
       const pulled = await take(limit, setAsides, poll, memory, due);
       return { ...pulled, failures: [...pulled.failures, ...unnoted.splice(0)] };
     } catch (thrown) {
-      if (!(thrown.unreached ?? thrown.cause?.unreached) || await outage.probe()) throw thrown;
+      if (!(thrown.unreached ?? thrown.cause?.unreached)) throw thrown;
       return missedPull(thrown.cause === undefined ? [] : thrown.errors.slice(0, -1), []);
     }
   };
@@ -1345,7 +1347,7 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
    */
   const removeClosed = (failures) => closedCards.list().length > 0 && inTurn(async () => {
     const cards = claims.size > 0 ? [] : closedCards.list();
-    if (boundary.open !== undefined && (await Promise.all(cards.map((card) => boundary.open(card).catch((failure) => failures.push(failure) > 0)))).some(Boolean)) return false;
+    if (boundary.open !== undefined && (await Promise.all(cards.map((card) => boundary.open(card).catch((failure) => (failure.unreached ? (missing = true) : failures.push(failure) > 0))))).some(Boolean)) return false;
     for (const card of cards) {
       const { read, thrown } = await stateOf(card);
       if (recordingRefusal(thrown)) return failures.push(thrown) > 0;
@@ -1984,9 +1986,9 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
         claim.scope.memory.actions.add(`${card.number}:${actionIdentity(claim.next)}`);
       }
     } catch (thrown) {
-      // A start the Service never answered, with the next try failing too, is a claim not made: its
-      // run, should it have started, is found open by the next pull that reaches the Service.
-      if (!begun && outage !== undefined && !recordingRefusal(thrown) && !(await outage.probe())) {
+      // A start the Service never answered is a claim not made: its run, should it have started, is
+      // found open by the next pull that reaches the Service.
+      if (!begun && outage !== undefined && !recordingRefusal(thrown) && (thrown.unreached || !(await outage.probe()))) {
         missing = true;
         if (!merge) release(card);
         claims.delete(card.number);

@@ -182,7 +182,7 @@ export async function runStarted(client, { workflowId, workflowType, taskQueue, 
     return (await client.workflow.start(workflowType, { workflowId, taskQueue, args: [input] })).firstExecutionRunId;
   } catch (failure) {
     if (failure?.name === 'WorkflowExecutionAlreadyStartedError') return false;
-    throw failure;
+    throw Object.assign(failure, unanswered(failure) && { unreached: true });
   }
 }
 
@@ -222,7 +222,8 @@ export async function runReleased(client, { workflowId, runId }, why) {
   try {
     await client.workflow.getHandle(workflowId, runId).terminate(`release ${version}: ${why}`);
   } catch (failure) {
-    if (failure?.name !== 'WorkflowNotFoundError') throw failure;
+    // A terminate the Service never answered is marked, as the claims dependency marks each such call.
+    if (failure?.name !== 'WorkflowNotFoundError') throw Object.assign(failure, unanswered(failure) && { unreached: true });
   }
 }
 
