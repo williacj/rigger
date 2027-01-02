@@ -989,10 +989,26 @@ async function relayed(t, { column = 'Ready', clock = keptUp(), hold = false, re
 }
 
 /** Settles once `here`'s run has recorded an event `matches`, and fails where it exited first. */
-const recordedBy = (here, t, matches) => until(() => {
+const recordedBy = (here, t, matches) => inTime(here, t, 'run recorded no such event', () => {
   assert.ok(!here.ended, `run exited early: ${here.said}`);
   return here.events().some(matches);
-}, t);
+});
+
+/**
+ * Milliseconds one wait on `here`'s process may take: over the 20s or so the Service's client takes
+ * to give up a held read, and under the test's own bound, so a run that never does what is waited
+ * for fails naming it.
+ */
+const OUTAGE_WAIT = 35_000;
+
+/** Settles once `holds` does, and fails saying `what` where it has not within `OUTAGE_WAIT`. */
+function inTime(here, t, what, holds) {
+  const began = performance.now();
+  return until(() => {
+    assert.ok(performance.now() - began < OUTAGE_WAIT, `${what}: ${here.said}`);
+    return holds();
+  }, t);
+}
 
 const serviceEvent = (name) => (event) => event.event === `service.${name}`;
 
@@ -1093,6 +1109,7 @@ test('rigger run, its Service stopped while a sign stands, claims nothing and en
 test('rigger once with its Service unreachable claims no card and exits non-zero naming the address', SETTLES_WITHIN, async (t) => {
   const here = await relayed(t, { refusing: true, clock: { poll: OUTAGE_POLL } });
   here.start('once');
+  await inTime(here, t, 'once did not exit', () => here.ended);
   const ran = await here.exited;
   assert.notEqual(ran.code, 0, here.said);
   assert.ok(here.said.includes(here.relay.address), here.said);
