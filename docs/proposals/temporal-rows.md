@@ -11,9 +11,9 @@ The decision check below is the architect's, carried here so that every part of 
 | Decision | Contradicted? | Entry |
 |---|---|---|
 | `D1` redo over resume | No. Every activity has one attempt; the redo stays L2's, from the board | none |
-| `D10` v0 builds no resume | Yes. A claim's run continues across a restart of `run`, which rule 1 forbade | superseded by `D41` rule 8, which keeps its deferral |
-| `D11` one engine against one repository | No. Phase 1 keeps one engine and builds no lease. A workflow id conflict is how one engine claims, not a lease between engines | none; `D41` defers multi-host under `D11`'s rule |
-| `D28` the LaunchAgent | No. Its rules govern `run`'s job and are unchanged. The local Service's job is a phase 1 boundary, so it is `D41` rule 9, in the entry whose lifespan it shares | none |
+| `D10` v0 builds no resume | Yes. A claim's run continues across a restart of `run`, which rule 1 forbade | superseded by `D51` rule 8, which keeps its deferral |
+| `D11` one engine against one repository | No. Phase 1 keeps one engine and builds no lease. A workflow id conflict is how one engine claims, not a lease between engines | none; `D51` defers multi-host under `D11`'s rule |
+| `D28` the LaunchAgent | No. Its rules govern `run`'s job and are unchanged. The local Service's job is a phase 1 boundary, so it is `D51` rule 9, in the entry whose lifespan it shares | none |
 | `D29` test tiers | No. "Testing Temporal components" places each kind under it | none |
 | `D13`, `D36`, `D38` | Checked, not contradicted: one Mac; promotion is unchanged and the release check runs after it; a re-read reads the config in force, the pinned one where a pin is present | none |
 
@@ -236,7 +236,7 @@ In this table, "the card" is a card waiting on its checks for which `R-SCHED-58`
 
 ### Card 6 (#1601)
 
-No row here lands with #1601. The trigger rows `R-SCHED-133`, `R-SCHED-134` and `R-SCHED-135`, their withdrawals of `R-SCHED-38`, `R-SCHED-8` and `R-SCHED-36`, and how a trigger crosses the switch-over (`D41` rule 6) move to #1638, which settles the clock-trigger mechanism before #1601 builds it.
+No row here lands with #1601. The trigger rows `R-SCHED-133`, `R-SCHED-134` and `R-SCHED-135`, their withdrawals of `R-SCHED-38`, `R-SCHED-8` and `R-SCHED-36`, and how a trigger crosses the switch-over (`D41` rule 6, which `D51` rule 6 supersedes) move to #1638, which settles the clock-trigger mechanism before #1601 builds it.
 
 ### What the PM changed, and why
 
@@ -409,7 +409,7 @@ the board again, and claims a card whose run it terminated only where the board 
 card work. Run one engine per repository at a time, so that no older one is still polling.
 ```
 
-`doctor`'s line in the verb list gains "Temporal Service" with card 2b (#1617). The delta cites no decision for the Service's job; `D41` rule 9 records it. A Service is local where the host in `temporal.address` is `127.0.0.1` written as such, and the job listens on `127.0.0.1`. Rigger supervises no Service for any other host. `localhost` may resolve to the job's listener, but Rigger does not treat it as the supervised Service, and `[::1]` does not reach the job.
+`doctor`'s line in the verb list gains "Temporal Service" with card 2b (#1617). The delta cites no decision for the Service's job; `D51` rule 9 records it. A Service is local where the host in `temporal.address` is `127.0.0.1` written as such, and the job listens on `127.0.0.1`. Rigger supervises no Service for any other host. `localhost` may resolve to the job's listener, but Rigger does not treat it as the supervised Service, and `[::1]` does not reach the job.
 
 **Changed from the architect's draft, and why:**
 

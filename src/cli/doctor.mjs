@@ -993,13 +993,13 @@ function installedPackage(program) {
   return null;
 }
 
-/** The label of the local Temporal Service's job (`D41` rule 9), whose shipped template is bound to this value in tests. */
+/** The label of the local Temporal Service's job (`D51` rule 9), whose shipped template is bound to this value in tests. */
 const SERVICE_JOB_LABEL = 'com.williacj.rigger.temporal';
 
 /**
  * Whether the local Temporal Service's job is loaded, where the host in `temporal.address` is
  * `127.0.0.1`. The job listens there alone, so no other host, `localhost` and `[::1]` among them,
- * gets this check (`D41` rule 9). A config that names no `temporal` key, cannot be read or is
+ * gets this check (`D51` rule 9). A config that names no `temporal` key, cannot be read or is
  * refused has no line: the config check reports it.
  */
 async function serviceJobCheck({ target, readLaunchdJob, emitter }) {
