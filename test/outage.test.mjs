@@ -222,7 +222,7 @@ test('a call about a claim that never reaches the Service is recorded as one out
     run.start();
     await run.intervals(() => run.outages().length >= 2 && went(double));
     assert.deepEqual(run.outages(), ONE_OUTAGE, 'one outage, recorded once, naming the address');
-    assert.deepEqual(run.handed.filter((each) => each.failure !== undefined), [], 'the run reports no failure');
+    assert.deepEqual(run.handed.filter((each) => each.failure !== undefined || each.settled?.status === 'rejected'), [], 'the run reports no failure');
     assert.equal(run.ended, false, 'the run stays up');
   });
 });
