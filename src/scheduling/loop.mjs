@@ -27,6 +27,10 @@ import { boardHeld, pullOrder } from './pull-order.mjs';
 import { DEFAULT_CONCURRENCY, schedule } from '../config/validate.mjs';
 import { report as deriveReport } from '../observation/report.mjs';
 import { clockWakes } from './clock.mjs';
+import { serviceOutage } from './outage.mjs';
+
+/** A run's interval where the configuration declares no `clock.poll`, in milliseconds (`R-SCHED-137`). */
+const RUN_INTERVAL = 60_000;
 
 /** The states an issue's state read answers. */
 const ISSUE_STATES = ['open', 'closed', 'none'];
@@ -823,6 +827,75 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
     ? { open: undefined, carryClaim: (claim, freed, setAsides) => (claim.next.action === 'merge' ? merged(claim, setAsides) : work(claim, freed, setAsides)) }
     : { open: (card) => runs.describe(card), end: (card, found) => runs.end(card, found), carryClaim: (claim, freed, setAsides) => carried(claim, freed, setAsides) };
   const { concurrency, claims, inTurn, killed, record, refused, partly, take, start, release } = claiming({ config, board, facts, l2, sink, kill: reap, open: boundary.open, end: boundary.end, counting, hasSigns: () => stoppedSigns.length > 0, readAdmission: () => admissionRecord.read(), admitting: () => admissionRecord, now: () => now(), follow: () => follow(), halted: () => { observeSigns(signsStanding(state, { host, readTimeout })); return unsaved !== undefined || stoppedSigns.length > 0; } });
+  // The one outage boundary (`R-SCHED-132`), tried at the run's interval (`R-SCHED-137`), where the
+  // claims dependency says how to try the Service. Each end of it is recorded, and handed to the run.
+  let told = () => {};
+  const unnoted = [];
+  const noted = (event) => {
+    try {
+      record(event, { address: runs.address });
+    } catch (refusal) {
+      unnoted.push(refused(`the event sink refused to record ${event}`, refusal));
+    }
+    told({ outage: { event, address: runs.address } });
+  };
+  const dependency = runs;
+  const outage = dependency?.reach === undefined ? undefined : serviceOutage({ reach: dependency.reach, interval: config.clock?.poll ?? RUN_INTERVAL, clock, lost: () => noted('service.unreachable'), found: () => noted('service.reached') });
+  // Whether the latest pull found the Service unreachable, so a pull is owed once it answers.
+  let missing = false;
+
+  /** Reads the signs under `R-STATE-57` as they stand. */
+  const readSigns = () => observeSigns(signsStanding(state, { host, readTimeout }));
+
+  /** Whether a claim held through an outage is given up: a sign stands and no dispatch this process started still runs (`R-STATE-59`). */
+  const abandoning = () => {
+    readSigns();
+    return stoppedSigns.length > 0 && (dependency.running?.() ?? 0) === 0;
+  };
+
+  /**
+   * What `act`, a call about a claim already held, answers, asked again once the Service answers
+   * where it never did, so an outage closes no claim. Where `abandoning` says so meanwhile, it
+   * rejects with the call's failure, marked `abandoned`.
+   */
+  const answeredThrough = async (act) => {
+    for (;;) {
+      try {
+        return await act();
+      } catch (failure) {
+        if (!failure.unreached) throw failure;
+        if (!(await outage.back(abandoning))) throw Object.assign(failure, { abandoned: true });
+      }
+    }
+  };
+  /** What `act`, a call of the dependency's, answers, the boundary opened where it never reached the Service. */
+  const tried = async (act) => { try { return await act(); } catch (failure) { if (failure.unreached) outage.failed(); throw failure; } };
+  if (outage !== undefined) runs = { ...dependency, describe: (card) => tried(() => dependency.describe(card)), start: (card, target) => tried(() => dependency.start(card, target)), end: (card, found) => tried(() => dependency.end(card, found)), result: (card) => answeredThrough(() => tried(() => dependency.result(card))) };
+
+  /** Why `once`, whose one pull reached no Service or claimed no card through an outage, exits non-zero. */
+  const unclaimed = () => new Error(`the Temporal Service at ${runs.address} cannot be reached, so no card was claimed`);
+
+  /** What a pull that reached no board answers, for a sign the start's read shows and for the run's owed pull. */
+  const missedPull = (failures, notices) => {
+    readSigns();
+    return { claims: [], failures: [...failures, ...unnoted.splice(0)], notices, skipped: true, unreached: true };
+  };
+
+  /**
+   * `take`, once a try reaches the Service: a pull reads no board while it does not (`R-SCHED-132`).
+   * A pull one of whose calls never reached the Service claims nothing, and the next try is owed.
+   */
+  const pullThrough = async (limit, setAsides, poll, memory, due) => {
+    if (outage === undefined || due?.() === false) return take(limit, setAsides, poll, memory, due);
+    if (!(await outage.probe())) return missedPull([], []);
+    try {
+      const pulled = await take(limit, setAsides, poll, memory, due);
+      return { ...pulled, failures: [...pulled.failures, ...unnoted.splice(0)] };
+    } catch (thrown) {
+      if (!(thrown.unreached ?? thrown.cause?.unreached)) throw thrown;
+      return missedPull(thrown.cause === undefined ? [] : thrown.errors.slice(0, -1), []);
+    }
+  };
   // The column each merge's end left its card in, by card, which `merged` takes for the run's memory.
   const mergeEnds = new Map();
   const endedAt = (card, column) => {
@@ -1274,7 +1347,7 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
    */
   const removeClosed = (failures) => closedCards.list().length > 0 && inTurn(async () => {
     const cards = claims.size > 0 ? [] : closedCards.list();
-    if (boundary.open !== undefined && (await Promise.all(cards.map((card) => boundary.open(card).catch((failure) => failures.push(failure) > 0)))).some(Boolean)) return false;
+    if (boundary.open !== undefined && (await Promise.all(cards.map((card) => boundary.open(card).catch((failure) => (failure.unreached ? (missing = true) : failures.push(failure) > 0))))).some(Boolean)) return false;
     for (const card of cards) {
       const { read, thrown } = await stateOf(card);
       if (recordingRefusal(thrown)) return failures.push(thrown) > 0;
@@ -1913,6 +1986,19 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
         claim.scope.memory.actions.add(`${card.number}:${actionIdentity(claim.next)}`);
       }
     } catch (thrown) {
+      // A start the Service never answered is a claim not made: its run, should it have started, is
+      // found open by the next pull that reaches the Service.
+      if (!begun && outage !== undefined && !recordingRefusal(thrown) && (thrown.unreached || !(await outage.probe()))) {
+        missing = true;
+        if (!merge) release(card);
+        claims.delete(card.number);
+        return { reached, failure: null };
+      }
+      // A claim given up at a sign is the sign's to report, which the trigger does.
+      if (thrown.abandoned) {
+        release(card);
+        return { reached, failure: null };
+      }
       failure = thrown;
       reporting(thrown?.reached, thrown?.signs);
       // The run's failure names the last column it moved the card to, as a thrown change carries its `column`.
@@ -1979,10 +2065,20 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
    */
   const trigger = async (freed = () => {}, limit = undefined, setAsides, settlePending = () => {}, { taken = () => {}, poll = false, carry = false, memory, drained, due } = {}) => {
     await settlePending();
-    const { claims: claimed, failures, admission: closed, closers, notices = [], board: held, skipped } = await take(limit, setAsides, poll, memory, due);
+    const { claims: claimed, failures, admission: closed, closers, notices = [], board: held, skipped, unreached } = await pullThrough(limit, setAsides, poll, memory, due);
     taken(claimed.length, held);
-    // A pull that found itself not due read nothing, so it has nothing to drain or carry.
-    if (skipped) return [];
+    // A pull that found itself not due, or the Service unreachable, read nothing, so it has nothing
+    // to drain or carry. A sign still ends a run through an outage (`R-STATE-37`).
+    if (skipped) {
+      if (unreached) missing = true;
+      if (unreached && stoppedSigns.length > 0 && claims.size === 0) failures.push(stopped());
+      const untold = [...failures, ...notices.map(noticeFailure)];
+      if (untold.length > 0) throw Object.assign(new AggregateError(untold, `${untold.length} failures of a pull that read no board`), { reached: [] });
+      // A trigger with no run's memory is `once`'s pull, which has no later try, so it says why it claimed nothing.
+      if (unreached && setAsides === undefined) throw unclaimed();
+      return [];
+    }
+    missing = false;
     for (const { kind, id, issue } of closed?.closers ?? closers ?? []) {
       const ended = kind === 'hold' && issue === undefined ? await notify(id) : undefined;
       if (ended?.failed !== undefined) notices.push({ id, ...ended.failed });
@@ -2017,6 +2113,8 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
       // A run hands its closers over beside the failures, so `carry` keeps them here.
       throw Object.assign(new AggregateError(failures, `${failures.length} failures across the ${claimed.length} cards this pull claimed`), { reached, ...(carry && closed !== undefined && { admission: closed }) });
     }
+    // `once`'s claim whose start reached no Service was not made.
+    if (missing && setAsides === undefined) throw Object.assign(unclaimed(), { reached });
     return closed === undefined ? reached : { admission: closed, reached, notices };
   };
 
@@ -2110,8 +2208,10 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
       const kept = Object.keys(config.clock?.triggers ?? {}).length > 0;
       // The run's memory of the cards it set aside, which a firing's recovery moves update too.
       const setAsides = setAside(kept);
+      told = handOver;
       await killed();
       if (stop?.aborted) return [];
+      stop?.addEventListener('abort', () => outage?.rouse());
       let clockStopped = false;
       const ending = () => clockStopped || unsaved !== undefined || stoppedSigns.length > 0 || stop?.aborted === true;
       const active = () => !ending();
@@ -2344,6 +2444,11 @@ export function loop({ config, board, decide, facts, l2, sink, kill, workspace, 
       };
       if (!kept) {
         await untilDrained();
+        // Through an outage, a pull at each interval until one reaches the Service.
+        while (missing && !ending()) {
+          await outage.rest();
+          if (!ending()) await untilDrained();
+        }
         return ended();
       }
       let finish;

@@ -80,6 +80,13 @@ export function connectionOptions(temporal, credentials) {
 /** The client's connection to the Service. `connect` stands in for the SDK's own where a test hands one. */
 export const clientConnection = (temporal, credentials, { connect = (options) => Connection.connect(options) } = {}) => connect(connectionOptions(temporal, credentials));
 
+/**
+ * A client's connection that connects at its first call, so a start with the Service unreachable
+ * does not fail, and that tries a lost Service again within a second rather than after gRPC's
+ * default backoff of up to two minutes. Taken as `clientConnection`'s `connect`.
+ */
+export const lazyConnect = (options) => Connection.lazy({ ...options, channelArgs: { 'grpc.max_reconnect_backoff_ms': 1_000 } });
+
 let runtime;
 
 /**
@@ -94,8 +101,15 @@ const nativeConnection = async (options) => {
   return NativeConnection.connect(options);
 };
 
-/** The worker's connection to the Service, which a worker polls through. */
-export const workerConnection = (temporal, credentials, { connect = nativeConnection } = {}) => connect(connectionOptions(temporal, credentials));
+/**
+ * A worker's connect, and its making, fail with no status property, so their words are read: the
+ * transport's own error, or UNAVAILABLE or DEADLINE_EXCEEDED as either words it, is no answer.
+ */
+const NO_ANSWER = /tonic::transport::Error|currently unavailable|Deadline expired|code: (Unavailable|DeadlineExceeded)\b/;
+const lost = (failure) => { throw failure.name === 'TransportError' && NO_ANSWER.test(failure.message) ? Object.assign(failure, { unreached: true }) : failure; };
+
+/** The worker's connection to the Service, which a worker polls through. A connect the Service never answered rejects marked `unreached`. */
+export const workerConnection = (temporal, credentials, { connect = nativeConnection } = {}) => connect(connectionOptions(temporal, credentials)).catch(lost);
 
 /**
  * The configured Namespace's description, read through `connection`, as plain data: its name and
@@ -175,7 +189,7 @@ export async function runStarted(client, { workflowId, workflowType, taskQueue, 
     return (await client.workflow.start(workflowType, { workflowId, taskQueue, args: [input] })).firstExecutionRunId;
   } catch (failure) {
     if (failure?.name === 'WorkflowExecutionAlreadyStartedError') return false;
-    throw failure;
+    throw Object.assign(failure, unanswered(failure) && { unreached: true });
   }
 }
 
@@ -215,7 +229,8 @@ export async function runReleased(client, { workflowId, runId }, why) {
   try {
     await client.workflow.getHandle(workflowId, runId).terminate(`release ${version}: ${why}`);
   } catch (failure) {
-    if (failure?.name !== 'WorkflowNotFoundError') throw failure;
+    // A terminate the Service never answered is marked, as the claims dependency marks each such call.
+    if (failure?.name !== 'WorkflowNotFoundError') throw Object.assign(failure, unanswered(failure) && { unreached: true });
   }
 }
 
@@ -250,7 +265,7 @@ export const workerIdentity = (bundle) => `rigger-${version}-${createHash('sha25
 export const temporalWorker = (connection, { namespace, taskQueue, bundle, activities, failureConverterPath }) => Worker.create({
   connection, namespace, taskQueue, activities, workflowBundle: bundle, identity: workerIdentity(bundle), ...converting(failureConverterPath),
   maxHeartbeatThrottleInterval: LEAST_HEARTBEAT_INTERVAL, defaultHeartbeatThrottleInterval: LEAST_HEARTBEAT_INTERVAL,
-});
+}).catch(lost);
 
 /**
  * The `rigger-merge` worker, polling its own task queue in `namespace` through `connection`, the
@@ -263,7 +278,7 @@ export const temporalWorker = (connection, { namespace, taskQueue, bundle, activ
  */
 export const mergeWorker = (connection, { namespace, bundle, activities, failureConverterPath, create = (options) => Worker.create(options) }) => create({
   connection, namespace, taskQueue: 'rigger-merge', activities, identity: workerIdentity(bundle), maxConcurrentActivityTaskExecutions: 1, maxHeartbeatThrottleInterval: 1_000, ...converting(failureConverterPath),
-});
+}).catch(lost);
 
 /** How long a read of an activity's or a claim's standing waits for the Service, in milliseconds. A judgment: a reachable Service answers in far less. */
 export const DESCRIBE_TIMEOUT = 5_000;
@@ -319,6 +334,22 @@ async function pendingOf(connection, { namespace, workflowId, runId, activityId,
     if (UNANSWERED.includes(failure.code)) return undefined;
     if (failure.code === NOT_FOUND) return false;
     throw failure;
+  }
+}
+
+/** Whether the Service never answered the call `failure` rejected, by its status or its cause's. */
+export const unanswered = (failure) => UNANSWERED.includes(failure?.code ?? failure?.cause?.code);
+
+/**
+ * Whether a call through `connection`, the client's, reaches the Service within `limit`
+ * milliseconds: any answer reaches it, a refusal included ("The outage boundary").
+ */
+export async function serviceReached(connection, { limit, now = Date.now }) {
+  try {
+    await connection.withDeadline(now() + limit, () => connection.workflowService.getSystemInfo({}));
+    return true;
+  } catch (failure) {
+    return !unanswered(failure);
   }
 }
 

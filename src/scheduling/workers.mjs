@@ -8,7 +8,9 @@ import { fileURLToPath } from 'node:url';
 import { activities, collect, dispatchActivities, logged, reporting } from './activities.mjs';
 import { cardClaims } from './claims.mjs';
 import { FAILURE_TYPES } from './failures.mjs';
+import { dispatch as dispatchOnL1 } from '../execution/run.mjs';
 import { EVENT_REFUSED } from '../substrate/process.mjs';
+import { lazyConnect } from '../substrate/temporal.mjs';
 import { QUIET, activityAwaited, activityBeat, clientConnection, mergeWorker, serviceContact, temporalWorker, workerConnection, workflowBundle } from '../substrate/temporal.mjs';
 
 /** The card workflow's code and its failure converter, as the workers and the client load them. */
@@ -83,16 +85,29 @@ const innermost = (failure) => (failure?.cause === undefined ? failure : innermo
  * for a run answering a hold or a stop, with the failure v0's path ends the card with ("What a
  * claim reports to its verb"). `close()` shuts the workers down once their work has drained,
  * and closes both connections. `connect` stands in for L0's connections where a test hands its own.
+ *
+ * Neither connection is opened at the start, so a start with the Service unreachable does not fail
+ * (`R-SCHED-132`): the client's connects at its first call, and the workers' as they start.
+ * `claims` answers as `address` the Service's and as `running()` how many of this process's
+ * dispatches L1 is running.
  */
 export async function serviceEngine({ temporal, credentials, given, connect = { client: clientConnection, worker: workerConnection } }) {
   const { namespace } = temporal;
   const opened = [];
   const closeAll = async () => { for (const each of opened.reverse()) await each.close(); };
   try {
-    const client = await connect.client(temporal, credentials);
+    const client = await connect.client(temporal, credentials, { connect: lazyConnect });
     opened.push(client);
-    const worker = await connect.worker(temporal, credentials);
-    opened.push(worker);
+    let worker;
+    let dispatching = 0;
+    const dispatch = async (options) => {
+      dispatching += 1;
+      try {
+        return await dispatchOnL1(options);
+      } finally {
+        dispatching -= 1;
+      }
+    };
     const bundle = await workflowBundle(WORKFLOWS, CONVERTER);
     // What each claim's activities report to the verb, by card ("What a claim reports to its verb").
     const reports = new Map();
@@ -105,19 +120,42 @@ export async function serviceEngine({ temporal, credentials, given, connect = { 
         beaten: (activity) => activityBeat(client, { namespace, ...activity }),
         contact: (limit) => serviceContact(worker, { limit }),
         reports,
+        dispatch,
         ...given(),
       }).then((made) => {
         running = made.map((each) => each.run());
         for (const each of running) each.catch(() => {});
         return made;
+      }, (failure) => {
+        // The SDK's core keeps the place of a worker it failed to make, so the next start connects anew.
+        connecting = undefined;
+        throw failure;
       });
       return workers;
     };
     const claims = cardClaims(client, { namespace, bundle, failureConverterPath: CONVERTER });
+    let connecting;
+    // The workers' connection opens as they first start, and again at the next claim where it did not.
+    const connected = async () => {
+      // Workers that failed to start, as an outage makes them, start again.
+      await workers?.catch(() => { workers = undefined; });
+      // A connect the Service never answered rejects marked `unreached` by L0.
+      connecting ??= connect.worker(temporal, credentials).then((made) => {
+        opened.push(made);
+        worker = made;
+      }, (failure) => {
+        connecting = undefined;
+        throw failure;
+      });
+      await connecting;
+    };
     return {
       claims: {
         ...claims,
+        address: temporal.address,
+        running: () => dispatching,
         start: async (card, target) => {
+          await connected();
           await polling();
           const { collected } = reports.get(card) ?? {};
           reports.set(card, { collected });
@@ -126,12 +164,18 @@ export async function serviceEngine({ temporal, credentials, given, connect = { 
           if (run) reports.set(card, { ...(reports.get(card)?.run === run ? reports.get(card) : { collected }), run });
         },
         result: async (card) => {
+          await connected();
           await polling();
           const ended = await claims.result(card).then((result) => ({ result }), (failure) => ({ failure }));
+          // A result the Service never answered ends no claim, so what it reported stays to be collected.
+          if (ended.failure?.unreached) throw ended.failure;
           return claimEnded(card, ended, collect(reports, card));
         },
       },
       close: async () => {
+        // A worker whose Service cannot be reached does not finish shutting down, so it is left to
+        // the process's exit, which the verb makes as soon as it has said what it did.
+        if (workers !== undefined && !(await claims.reach())) return;
         const made = workers === undefined ? [] : await workers.catch(() => []);
         for (const each of made) if (each.getState() === 'RUNNING') each.shutdown();
         await Promise.allSettled(running);

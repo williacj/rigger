@@ -10,14 +10,14 @@ In this table, a check's state is as `### R-SCHED-56 — The state of a consumer
 
 | The consumer's checks at the card's head, as Rigger reads them | What follows | Scope |
 |---|---|---|
-| every one passed | Rigger merges the card under `R-SCHED-62` | in |
+| every one passed | Rigger merges the card under `R-SCHED-137` | in |
 | one failed, whatever the others' states | Rigger escalates the card under `R-ESCALATE-28` at that read | in |
 | none failed, some neither passed nor failed, and the wait is below the bound | the card stays where it is, and Rigger reads its checks again at its next read of the board | in |
 | none failed, some neither passed nor failed, and the wait has reached the bound | Rigger escalates the card under `R-ESCALATE-29` | in |
 | the read fails, or times out | the card stays where it is. Rigger names the read in its output and its record, and reads again at its next read of the board. A failed read escalates nothing | in |
 | one failed, then passed on a re-run before Rigger read it | Rigger reads it passed, and the rows above answer the card | in |
 | one failed and Rigger escalated the card, then it passed on a re-run, with the label still on | Rigger dispatches nothing for the card (`R-ESCALATE-10`) | in |
-| one failed and Rigger escalated the card, then it passed on a re-run, and the owner removed the label | Rigger merges the card under `R-SCHED-62`, in the owner's column or in Review, whichever holds it | in |
+| one failed and Rigger escalated the card, then it passed on a re-run, and the owner removed the label | Rigger merges the card under `R-SCHED-137`, in the owner's column or in Review, whichever holds it | in |
 | one failed and Rigger escalated the card, and the owner removed the label while it still fails | Rigger escalates the card again at its next read | in |
 | one failed and Rigger escalated the card, then a re-run still running when the owner removed the label | the card waits on its checks, and its wait runs as `R-ESCALATE-29` gives it, the re-run's start counting as a start of one of those checks | in |
 | the card's head or acceptance changed after its verdicts | — | out: it waits on its checks no longer, and its judges rule again (`R-LOOP-31`) |

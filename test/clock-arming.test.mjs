@@ -250,7 +250,6 @@ test('A11: an unreadable record arms and fires no trigger for the run, and the s
   }
 });
 
-// proves R-SCHED-39
 test('A12: a start that cannot read the record still pulls cards', async () => {
   const clock = manualClock(START + 5 * SECOND + 500);
   const built = armingWorld(clock, { triggers: { hourly: report('fire') }, record: unreadable, cards: [1] });

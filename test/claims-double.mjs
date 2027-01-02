@@ -70,3 +70,31 @@ export function claimsDouble({ answer = () => ({ action: 'ignore', code: null })
     },
   };
 }
+
+/**
+ * `claimsDouble` over a Service the test takes away and gives back by `service.down`, answering as
+ * `serviceEngine`'s claims do (`src/scheduling/workers.mjs`): `address` is the Service's, `reach()`
+ * whether a try reaches it, counted in `service.tries`, and a call about a claim made or answered
+ * while it is down rejects marked `unreached`, as `cardClaims` documents for a call the Service
+ * never answered.
+ */
+export function outageClaims(options) {
+  const double = claimsDouble(options);
+  const service = { down: false, tries: 0 };
+  const answered = (act) => async (...args) => {
+    const lost = () => Object.assign(new Error('14 UNAVAILABLE: No connection established'), { code: 14, unreached: true });
+    if (service.down) throw lost();
+    const value = await act(...args);
+    if (service.down) throw lost();
+    return value;
+  };
+  return {
+    ...double,
+    service,
+    address: '127.0.0.1:7233',
+    reach: async () => { service.tries += 1; return !service.down; },
+    describe: answered(double.describe),
+    start: answered(double.start),
+    result: answered(double.result),
+  };
+}

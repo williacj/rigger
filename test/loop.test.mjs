@@ -4676,7 +4676,7 @@ test('L5: an idle poll that claims nothing fires no second drain in that idle pe
   }
 });
 
-// proves R-SCHED-29
+// proves R-SCHED-136
 test('L4: an idle poll claims a card that entered Ready no later than the poll interval after it did', async () => {
   const clock = manualClock();
   const built = reportWorld(clock, { cards: [cardIn(5, COLUMNS.done)], triggers: HOUR_AWAY });
@@ -4860,7 +4860,7 @@ test('L10: an idle poll with admission closed claims nothing and hands over each
   }
 });
 
-// proves R-SCHED-29
+// proves R-SCHED-136
 test('L11: a poll whose read fails claims nothing, hands its failure over once, and the next poll on schedule claims the card', async () => {
   const clock = manualClock();
   const fake = boardOf([cardIn(5, COLUMNS.done)]);
@@ -5116,7 +5116,7 @@ test('L14: a drain that reads admission closed writes each card that settled bes
   }
 });
 
-// proves R-SCHED-29
+// proves R-SCHED-136
 test('L12: a poll whose trigger event the sink refuses claims no Ready card, and the next poll claims it', async () => {
   const clock = manualClock();
   const built = reportWorld(clock, { cards: [cardIn(5, COLUMNS.done)], triggers: HOUR_AWAY });

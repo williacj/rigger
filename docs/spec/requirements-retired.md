@@ -135,6 +135,11 @@ Ids allocated here still count as allocated. The duplicate-id check reads both f
 | R-WORK-74 | Rigger never pushes kept edits (`R-WORK-72`) to the forge, and never opens a pull request from them. |  | 2026-12-31 |  |
 | R-WORK-75 | Keeping edits under `R-WORK-72` never moves the forge's line of work. Where the forge holds the line at a newer head than the one the maker started from, the line keeps that newer head. |  | 2026-12-31 |  |
 | R-WORK-76 | `rigger doctor` names where each undelivered exit's kept edits are while Rigger keeps them under `R-WORK-73`. It names them only while no dispatch of their card runs, with the card where the board holds it and the row of `### R-WORK-73 — What becomes of kept edits` that keeps them. Kept edits it names leave `doctor`'s exit status as it is. |  | 2026-12-31 |  |
+| R-SCHED-29 | While a declared clock trigger keeps `rigger run` up and that run holds no claim, Rigger pulls a card in Ready no later than the bound after the card's start. A card's start is the later of when it enters Ready and when `R-SCHED-63` last ended a skip of it. The bound is the poll interval the consumer declares, plus one pull's reads of the board. A poll whose reads fail claims nothing, and the bound then runs from the next poll whose reads succeed. The cards it binds are in `### R-SCHED-29 — The Ready cards a clock-held run pulls`. |  | 2027-01-01 | R-SCHED-136 |
+| R-SCHED-39 | A start that cannot read the record still pulls cards. |  | 2027-01-01 | R-SCHED-132 |
+| R-SCHED-57 | A run with no clock trigger declared does not end when the board drains while a card waits on its checks and all of these hold for it. The run ends at the first drain at which no such card remains. Its states are in `### R-SCHED-57 — A no-clock run held up by a card waiting on its checks`: |  | 2027-01-01 | R-SCHED-138 |
+| R-SCHED-62 | Where the checks of a card waiting on them all pass while `rigger run` is up, Rigger merges the card no later than the bound after they passed. The bound is the run's interval plus one pull's reads of the board. A run's interval is the poll interval the consumer declares, or 60 seconds where it declares none. Its states are in `### R-SCHED-62 — How soon a card whose checks pass merges`. |  | 2027-01-01 | R-SCHED-137 |
+| R-SCHED-64 | While a declared clock trigger keeps `rigger run` up, Rigger acts on the owner's answer to an escalation of a card no later than `R-SCHED-29`'s bound, counted from the owner's removal of the label. Acting on it is answering the card as Rigger answers any card in its column. The bound runs only while all of these hold: |  | 2027-01-01 | R-SCHED-140 |
 
 ### R-WORK-36 — When a closed card's directories are removed
 
@@ -1369,3 +1374,59 @@ Each row is one thing that happens to a card after an undelivered exit kept edit
 | the card's pull request closes without merging, where `R-WORK-37` to `R-WORK-40` hold | removed with the card's directories under `R-WORK-56` |
 | a person moves the card to Done, or takes it off the board | kept until a person removes them, and named under `R-WORK-76` |
 | a later dispatch of the card runs a command outside its own workspace | out: these rows bind what Rigger does to kept edits, not each command a later dispatch runs |
+
+### R-SCHED-29 — The Ready cards a clock-held run pulls
+
+Each row of this table is one state of the card and of the run. A card is in scope only where its
+state matches the in-scope row at every moment from its start under `R-SCHED-29` until its bound
+ends. A state matching an out-of-scope row at any moment in that span takes the card out of scope.
+
+| A pull would claim the card | `R-SCHED-63` keeps the card skipped | Admission | A slot | Scope |
+|---|---|---|---|---|
+| yes | no | open | free | in |
+| no | any | any | any | out: `R-CARD-7`, `R-SCHED-11`, `R-SCHED-12` and `R-SCHED-27` govern it |
+| yes | yes | any | any | out: `R-SCHED-63` governs it |
+| yes | no | closed | any | out: `R-SCHED-3` governs it |
+| yes | no | open | none free | out |
+
+### R-SCHED-57 — A no-clock run held up by a card waiting on its checks
+
+In this table, "the card" is a card waiting on its checks for which `R-SCHED-58` to `R-SCHED-61` hold.
+
+| At a drain of a run with no clock trigger declared | What follows | Scope |
+|---|---|---|
+| no card waits on its checks | the run ends | in |
+| the card | the run stays up, and reads the board again within its interval (`R-SCHED-62`) | in |
+| the card, whose checks then all pass | Rigger merges it under `R-SCHED-62`, and the run ends at the first drain at which no such card remains | in |
+| the card, one of whose checks then fails | Rigger escalates it under `R-ESCALATE-28`, and it holds the run up no longer | in |
+| the card, whose wait then reaches the bound | Rigger escalates it under `R-ESCALATE-29`, and it holds the run up no longer | in |
+| the card, whose head or acceptance then changes | it waits on its checks no longer, and Rigger answers it as any card whose verdicts are stale | in |
+| the card, whose escalation the forge then refuses | the run sets it aside, and it holds the run up no longer | in |
+| the card, while a read of the board fails | the run stays up until the card's wait, as Rigger last read it, reaches the bound | in |
+| a card waiting on its checks that carries the escalation label, or that the run set aside and that has carried no escalation label since, or any card while admission is closed | it holds the run up not at all | in |
+| a card the run set aside that carried the escalation label then or after, whoever added it, once a read of the board finds the label gone | it waits on its checks as any card does, and holds the run up while `R-SCHED-58` to `R-SCHED-61` hold for it | in |
+| the card, and a pull while the run stays up finds a card in Ready and a slot free | Rigger claims the Ready card under `R-SCHED-6` | in |
+| a signal, or the owner unloading the launchd job or stopping the systemd unit | — | out: the signal ends the run, whatever holds it up |
+| `rigger once` | — | out: `once` ends after its one card |
+| a clock trigger declared | — | out: `R-SCHED-28` keeps the run up |
+
+### R-SCHED-62 — How soon a card whose checks pass merges
+
+The bound runs from the moment the card's checks have all passed, except where a row below moves its start.
+
+| When the checks all pass | Where the bound runs from | Scope |
+|---|---|---|
+| the run holds no claim, and no row below applies | the checks passing | in |
+| the run holds a claim | the end of the first of its claims to end after the checks pass | in |
+| a read of the board fails | the next read of the board that succeeds | in |
+| the card carries the escalation label | the owner's removal of the label (`R-ESCALATE-11`) | in |
+| the forge reads the pull request's mergeability as unknown | — | out: `R-SCHED-26` governs it |
+| the forge reads the pull request as conflicting | — | out: `R-CONFLICT-1` governs it |
+| admission is closed | — | out: `R-SCHED-3` governs it |
+| a clock-held run keeps the card skipped | — | out: `R-SCHED-63` governs it |
+| a run with no clock trigger declared set the card aside, the card carried the escalation label then or after, whoever added it, and the owner then removed the label | the run's first pull begun after the removal with admission open and a slot free | in |
+| a run with no clock trigger declared set the card aside, and the card has carried no escalation label since | — | out: the card stays skipped for that run's life, and a later invocation reads it again |
+| no run is up | — | out: nothing reads the board until the next invocation starts |
+| the head or the acceptance changes after the checks pass | — | out: the verdicts are stale (`R-GATE-7`) |
+| the forge refuses the merge | — | out: `R-RECORD-10` names why |
+| a person merges the pull request | — | out: `R-WORK-35` governs it |

@@ -594,9 +594,13 @@ async function claiming(verb, limit, opened, {
     return { text: textOf(said(worked)), code: delivered(worked) ? 0 : 1 };
   };
   /** Writes one hand-over of a kept-up `run` as it settles: a report, a firing's failure, or what settled since the last. */
-  const handOver = ({ report, failure, push, settled: each, board: held, later = false, drain = false }) => {
+  const handOver = ({ report, failure, push, outage, settled: each, board: held, later = false, drain = false }) => {
     // What is no poll's account carries the refusals not yet said too, after its own lines.
     const beside = (line) => [line, ...freshRefusals()].join('\n');
+    if (outage !== undefined) {
+      write(beside(`rigger ${verb}: the Temporal Service at ${outsideText(outage.address)} ${outage.event === 'service.reached' ? 'answers again' : 'cannot be reached, so nothing is claimed, merged or read from the board until it answers'}`));
+      return;
+    }
     if (push !== undefined) {
       write(beside(failedPushLine(push).slice(0, -1)));
       return;
