@@ -87,6 +87,8 @@ export async function cardRun(acts, { card, now, ran = [] }) {
     prepare: () => act('prepareWorkspace'),
     dispatch: ({ decision }) => dispatched({}, decision),
     settle: () => act('settleMaker'),
+    empty: () => act('removeWorkspace', { finished: true }),
+    move: () => act('changeColumn'),
     panel: ({ decision }) => panel(decision),
     escalate: ({ decision, placed }) => escalated(decision, placed),
   });
