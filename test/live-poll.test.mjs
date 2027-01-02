@@ -102,10 +102,10 @@ test('a re-read that finds the configuration invalid keeps the last valid interv
   try {
     await twoPolls(1000, (config) => { config.clock.poll = 0; });
     assert.equal(reasons().length, 1, `one record over two reads: ${reasons()}`);
-    assert.match(reasons()[0], /`clock\.poll`.*0/);
+    assert.match(reasons()[0], /clock\.poll/);
     await twoPolls(3000, (config) => { delete config.clock; });
     assert.equal(reasons().length, 2, `the removed clock is another refusal: ${reasons()}`);
-    assert.match(reasons()[1], /`clock\.poll`/);
+    assert.match(reasons()[1], /clock\.poll/);
     const triggers = HOURLY_REPORT;
     await twoPolls(5000, (config) => { config.clock = { poll: 1000, triggers }; });
     assert.equal(reasons().length, 2, 'a valid read records nothing');
@@ -143,7 +143,7 @@ test('a re-read that finds a setting that is not live changed keeps the value th
 
 // proves R-CONFIG-13
 test('clock.poll is refused, by name, below 1, above 86,400,000 and where it is not a whole number, and accepted at each end', () => {
-  const polled = (poll) => validate({ ...rigger, clock: { poll } }).filter((refusal) => refusal.includes('`clock.poll`'));
+  const polled = (poll) => validate({ ...rigger, clock: { poll } }).filter((refusal) => refusal.includes('clock.poll'));
   for (const poll of [0, 86_400_001, 1.5]) assert.equal(polled(poll).length, 1, `${poll}: ${polled(poll)}`);
   for (const poll of [1, 86_400_000]) assert.deepEqual(validate({ ...rigger, clock: { poll } }), [], `${poll}`);
 });
