@@ -760,3 +760,17 @@ test('a describe the Service accepts and never answers ends the pull\'s turn at 
   await second;
   assert.deepEqual(double.started, [], 'neither pull claimed a card');
 });
+
+// proves R-SCHED-132
+test('a start, a terminate, or a failed run\'s history read that the Service never answers rejects marked unreached', async () => {
+  // A gRPC call the Service never answered fails with status 14, UNAVAILABLE. A closed run's result
+  // is the close event of its history, as `WorkflowHandle.result` in `@temporalio/client` reads it.
+  const lost = () => Promise.reject(Object.assign(new Error('14 UNAVAILABLE: No connection established'), { code: 14, details: 'No connection established' }));
+  const serving = (calls) => cardClaims({ ...silentService().connection, workflowService: new Proxy({}, { get: (_, name) => calls[name] ?? lost }) }, { namespace: 'rigger-test', bundle: { code: 'workflows' } });
+  const unreached = (failure) => failure.unreached === true;
+  await assert.rejects(serving({}).start(5), unreached, 'a start');
+  await assert.rejects(serving({}).end(5, { run: 'r-1' }), unreached, 'a terminate');
+  let reads = 0;
+  const closedFailed = async (request) => (reads++ === 0 ? { history: { events: [{ workflowExecutionFailedEventAttributes: { failure: { message: 'an activity failed' } } }] } } : lost(request));
+  await assert.rejects(serving({ getWorkflowExecutionHistory: closedFailed }).result(5), unreached, 'the read of a failed run\'s history');
+});

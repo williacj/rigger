@@ -15,6 +15,7 @@ import { connect, createServer } from 'node:net';
  *
  * `refused` counts the connections it closed while refusing, and `withheld` the bytes a held
  * connection sent it that it never passed on, so a test shows the worker's calls did not get through.
+ * `reconnected` is when the first connection since the last `pass()` was passed, by the host's clock.
  */
 export async function temporalRelay(target) {
   const at = target.lastIndexOf(':');
@@ -42,6 +43,7 @@ export async function temporalRelay(target) {
       return;
     }
     const upstream = connect(port, host);
+    state.reconnected ??= Date.now();
     upstream.on('error', () => client.destroy());
     const pair = { client, upstream };
     open.add(pair);
@@ -71,6 +73,7 @@ export async function temporalRelay(target) {
     },
     pass() {
       state.mode = 'passing';
+      state.reconnected = undefined;
       for (const socket of held) socket.destroy();
     },
     close: () => new Promise((resolve) => {

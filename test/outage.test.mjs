@@ -4,11 +4,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
+import { MockActivityEnvironment } from '@temporalio/testing';
+
 import config from '../rigger.config.mjs';
+import { LIMITS } from '../src/scheduling/activities.mjs';
+import { NOW } from './activities-world.mjs';
 import { outageClaims } from './claims-double.mjs';
 import { markerComment } from './fake-repository.mjs';
 import { manualClock } from './loop-clock.mjs';
 import { COLUMNS, KINDS, PASSING, boardOf, cardIn, controlledWorld, handleOn, oneTurn, waitFor } from './loop-world.mjs';
+import { HEAD, TARGET, mergeWorld } from './merge-world.mjs';
 
 /** The poll interval of each clock-held world here, in milliseconds. */
 const POLL = 100;
@@ -87,37 +92,47 @@ test('a card that enters Ready during an outage of a clock-held run is not claim
   assert.deepEqual(run.outages(), ONE_OUTAGE, 'one outage, recorded once, naming the address');
 });
 
-/** Card 6 in Review, its pull request 61 ruled sound by the reviewer and waiting on the required check `ci`. */
-const waiting = () => {
-  const sha = '6'.repeat(40);
-  return {
-    cards: [cardIn(6, COLUMNS.review)],
-    kinds: { change: { ...KINDS.change, judges: ['reviewer'] } },
-    forge: { rules: [{ context: 'ci' }], pullRequests: [{ number: 61, head: 'rigger-6', sha, mergeable: 'mergeable', mergeBase: 'b'.repeat(40), diff: 'diff --git a/help b/help\n', checks: { ci: { state: 'pending', creator: null } }, comments: [markerComment({ card: 6, pull: 61, head: sha, body: PASSING, verdict: 'sound', items: ['met'] })] }] },
-  };
-};
+/** Card `card` in Review, its pull request `pull` ruled sound by the reviewer and waiting on the required check `ci`. */
+const waiting = ({ card = 6, pull = 61, sha = '6'.repeat(40) } = {}) => ({
+  cards: [cardIn(card, COLUMNS.review)],
+  kinds: { change: { ...KINDS.change, judges: ['reviewer'] } },
+  forge: { rules: [{ context: 'ci' }], pullRequests: [{ number: pull, head: `rigger-${card}`, sha, mergeable: 'mergeable', mergeBase: 'b'.repeat(40), diff: 'diff --git a/help b/help\n', checks: { ci: { state: 'pending', creator: null } }, comments: [markerComment({ card, pull, head: sha, body: PASSING, verdict: 'sound', items: ['met'] })] }] },
+});
 
-/** Has card 6's required check pass. */
-const passChecks = (built) => built.repository.update(61, { checks: { ci: { state: 'passed', creator: null } } });
+/** Has the required check of pull request `pull` pass. */
+const passChecks = (built, pull) => built.repository.update(pull, { checks: { ci: { state: 'passed', creator: null } } });
+
+/**
+ * The card workflow's answer to a merge claim, by the engine's own merge activity in the world it is
+ * proven in, over its own forge, which `held()` reads. The Service holds each heartbeat as soon as it
+ * is sent, in the record `ending` in `src/scheduling/activities.mjs` reads, and no heartbeat timer
+ * comes due.
+ */
+function merging() {
+  const world = mergeWorld({ beaten: async () => ({ details: { sent: NOW }, heartbeatAt: NOW, startedAt: NOW }), timers: { schedule: () => ({ unref() {} }), cancel: () => {} } });
+  const environment = new MockActivityEnvironment({ startToCloseTimeoutMs: LIMITS.merge.startToCloseTimeout, heartbeatTimeoutMs: LIMITS.merge.heartbeatTimeout, currentAttemptScheduledTimestampMs: NOW });
+  return { held: () => world.held().repository.pullRequests[0], answer: ({ card, target }) => environment.run(world.acts.merge, { card, ...target }) };
+}
 
 // proves R-SCHED-137, R-SCHED-139
 test('a card whose checks all pass during an outage is not merged during it, and is merged at the first try that reaches the Service', async (t) => {
-  const double = outageClaims();
-  const { cards, ...given } = waiting();
+  const merge = merging();
+  const double = outageClaims({ answer: merge.answer });
+  const { cards, ...given } = waiting({ card: TARGET.card, pull: TARGET.pull, sha: HEAD });
   const run = outageRun(t, double, cards, given);
   run.start();
   await run.busy(1);
   assert.deepEqual(double.started, [], 'the premise: the card waits on its check');
   double.service.down = true;
   await run.turn();
-  passChecks(run.built);
+  passChecks(run.built, TARGET.pull);
   await run.turn();
   await run.turn();
-  assert.deepEqual(double.started, [], 'no merge while the Service cannot be reached');
+  assert.equal(merge.held().merged ?? false, false, 'no merge while the Service cannot be reached');
   double.service.down = false;
   await run.turn();
-  await holds(() => double.started.length > 0, 'the card is merged at the first try that reaches the Service');
-  assert.deepEqual(double.started, [{ card: 6, pull: 61, head: '6'.repeat(40) }], 'the merge claim of the pull request at its head');
+  await holds(() => merge.held().merged === true, 'the card is merged at the first try that reaches the Service');
+  assert.deepEqual(double.started, [TARGET], 'the merge claim of the pull request at its head');
 });
 
 // proves R-SCHED-138, R-SCHED-132
@@ -175,6 +190,59 @@ test('a claim held when an outage begins is awaited again once the Service answe
   await run.intervals(() => run.built.l3Events().some(({ event, card }) => event === 'slot.release' && card === 6));
   assert.equal(double.awaited.length, 2, 'the run\'s result is asked for again once the Service answers, and acted on');
   assert.deepEqual(double.started, [{ card: 6 }], 'one run of the card');
+});
+
+/** For each call about a claim, a world that makes it, and what shows the claim went on once the Service was found again. */
+const LOST_CALLS = {
+  describe: { went: (double) => double.started.length > 0 },
+  start: { went: (double) => double.started.length > 0 },
+  result: { went: (double) => double.awaited.length > 0 },
+  // A run open beyond `N` is ended at the pull that finds it ("The card workflow").
+  end: { cards: [6, 7], open: [6, 7], went: (double) => double.ended.length > 0 },
+};
+
+// proves R-SCHED-132
+test('a call about a claim that never reaches the Service is recorded as one outage, though the next try reaches it, and the run goes on', async (t) => {
+  for (const [call, { cards = [6], open = [], went }] of Object.entries(LOST_CALLS)) await t.test(call, async (t) => {
+    const double = outageClaims();
+    const answers = double[call];
+    let lost = true;
+    double[call] = async (...args) => {
+      if (!lost) return answers(...args);
+      lost = false;
+      throw Object.assign(new Error('14 UNAVAILABLE: No connection established'), { code: 14, unreached: true });
+    };
+    // Closed first at the test's end, so the run's own teardown waits on no open run.
+    const runs = open.map((card) => double.open(card));
+    t.after(() => { for (const each of runs) each.close({ action: 'ignore', code: null }); });
+    const run = outageRun(t, double, cards.map((card) => cardIn(card, COLUMNS.ready)), { concurrency: 1 });
+    run.start();
+    await run.intervals(() => run.outages().length >= 2 && went(double));
+    assert.deepEqual(run.outages(), ONE_OUTAGE, 'one outage, recorded once, naming the address');
+    assert.equal(run.ended, false, 'the run stays up');
+  });
+});
+
+// proves R-SCHED-132
+test('a sign standing through an outage ends the run once no dispatch it started still runs, and no sooner, claiming nothing more', async (t) => {
+  const SIGN = { kind: 'unended', group: 41, reason: 'a process of an earlier dispatch outlived it' };
+  const close = new Map();
+  const double = outageClaims({ answer: ({ card }) => new Promise((resolve) => { close.set(card, resolve); }) });
+  let dispatches = 1;
+  double.running = () => dispatches;
+  const run = outageRun(t, double, [6, 7, 8].map((card) => cardIn(card, COLUMNS.ready)), { concurrency: 2 });
+  run.start();
+  await holds(() => close.size === 2, 'two cards are claimed');
+  close.get(6)({ action: 'ignore', code: null, signs: [SIGN] });
+  await holds(() => run.built.l3Events().some(({ event, card }) => event === 'slot.release' && card === 6), 'the sign is observed, its claim closed');
+  double.service.down = true;
+  close.get(7)({ action: 'ignore', code: null });
+  await run.intervals(() => double.service.tries > 4);
+  assert.equal(run.ended, false, 'the run waits for the dispatch it started');
+  dispatches = 0;
+  await run.intervals(() => run.built.l3Events().some(({ event }) => event === 'sign.stopped'));
+  assert.deepEqual(run.built.l3Events().find(({ event }) => event === 'sign.stopped').signs, [SIGN], 'ending, it names the sign');
+  assert.deepEqual(double.started.map(({ card }) => card), [6, 7], 'nothing claimed while the sign stands');
 });
 
 // proves R-SCHED-132
