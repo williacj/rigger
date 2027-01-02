@@ -86,3 +86,33 @@ The controls passed 3179 and the candidates 3180 with the new diagnostic.
 Each skipped 123 with no failure or cancellation. Median CPU went from
 1732.507 to 1732.454 seconds and median elapsed from 2822.276 to 2826.500.
 This meets the CPU condition by a narrow margin. No speedup is claimed.
+
+## Ancestor evidence across a suite
+
+Both first-round judges found that Node does not run a test's afterEach for
+an intervening describe suite. The added live suite leaf passed on the first
+implementation while its enclosing test failed with
+`suite parent started no process`. The same diagnostic now checks the direct
+parent and the parent separated by a suite. At the child's boundary the
+guard marks each ancestor, leaving siblings and later callbacks out.
+The four focused suite-tiers checks passed under spec and TAP. Repeating
+the private interleavings returned the same six sets of counts above.
+
+The three pairs above measure the first implementation. A separate correction
+comparison at c9408fe7 and staged tree 3108372da7c93dda715c5c0aae46e64b7941c597
+used the same Mini, command and units. The candidate includes the original
+journal on 928604b6. Only journal evidence changes after measurement.
+The first control overlapped another job for one sample. The first attempt
+to launch the candidate stopped before acquiring a slot because the harness
+expected the base commit instead of 928604b6. The second launch checked
+both the actual commit and the staged tree.
+
+| Attempt | Side | Queue s | Elapsed s | CPU s | RSS | Overlap |
+|---|---|---:|---:|---:|---:|---:|
+| 0-0 | base | 0.115 | 2689.083 | 1717.171 | 4481138688 | 1 |
+| 0-1 | base | 0.113 | 2697.232 | 1718.666 | 4417126400 | 0 |
+| 0-1 | guard | 0.114 | 2689.707 | 1714.655 | 4480892928 | 0 |
+
+The eligible pair matched all 3302 prior results including 123 skips.
+The guard passed the new diagnostic. Neither run failed or cancelled a test.
+This pair is a correction check and supports no performance claim.

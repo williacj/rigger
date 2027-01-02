@@ -194,7 +194,8 @@ if (worker && process.env.RIGGER_SUITE_MODE === 'host' && !awaitingFiles.has(fil
       const owner = owners.get(context);
       // Propagate at the child's boundary. Later callbacks cannot credit an ancestor.
       if (started.has(context) || nested.has(owner)) {
-        if (owner.parent) nested.add(owner.parent);
+        // Suites in the parent chain do not run this per-test hook themselves.
+        for (let ancestor = owner.parent; ancestor; ancestor = ancestor.parent) nested.add(ancestor);
       } else {
         owner.fail(new Error(`host tier: ${file}: ${context.name} started no process`));
       }

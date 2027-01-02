@@ -829,6 +829,11 @@ test('a concurrent host test cannot borrow a sibling process or fail its active 
     test('nested parent', async (t) => {
       await t.test('nested child', () => { execFileSync(process.execPath, ['-e', '']); });
     });
+    test('suite parent', { timeout: 5000 }, async () => {
+      await describe('middle', () => {
+        test('suite leaf', () => { execFileSync(process.execPath, ['-e', '']); });
+      });
+    });
     describe('concurrent', { concurrency: 2 }, () => {
       const ready = Promise.withResolvers();
       const started = Promise.withResolvers();
@@ -854,7 +859,7 @@ test('a concurrent host test cannot borrow a sibling process or fail its active 
   assert.match(output, /empty peer started no process/);
   assert.doesNotMatch(output, /active peer started no process/);
   const lines = result.stdout.split('\n').map(line => line.trimStart()).join('\n');
-  for (const title of ['active peer', 'nested parent', 'nested child']) {
+  for (const title of ['active peer', 'nested parent', 'nested child', 'suite parent', 'suite leaf']) {
     assert.ok(reportsPassedTest(lines, title), output);
   }
   assert.match(output, /(?:ℹ|#) fail 1\b/);
