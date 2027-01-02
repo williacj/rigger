@@ -199,26 +199,30 @@ const LOST_CALLS = {
   result: { went: (double) => double.awaited.length > 0 },
   // A run open beyond `N` is ended at the pull that finds it ("The card workflow").
   end: { cards: [6, 7], open: [6, 7], went: (double) => double.ended.length > 0 },
+  // The describe of a closed card, whose directories a drain looks to remove.
+  'a closed card\'s describe': { call: 'describe', of: 9, went: (double) => double.started.length > 0 },
 };
 
 // proves R-SCHED-132
 test('a call about a claim that never reaches the Service is recorded as one outage, though the next try reaches it, and the run goes on', async (t) => {
-  for (const [call, { cards = [6], open = [], went }] of Object.entries(LOST_CALLS)) await t.test(call, async (t) => {
+  for (const [name, { call = name, of, cards = [6], open = [], went }] of Object.entries(LOST_CALLS)) await t.test(name, async (t) => {
     const double = outageClaims();
     const answers = double[call];
     let lost = true;
     double[call] = async (...args) => {
-      if (!lost) return answers(...args);
+      if (!lost || (of !== undefined && args[0] !== of)) return answers(...args);
       lost = false;
       throw Object.assign(new Error('14 UNAVAILABLE: No connection established'), { code: 14, unreached: true });
     };
     // Closed first at the test's end, so the run's own teardown waits on no open run.
     const runs = open.map((card) => double.open(card));
     t.after(() => { for (const each of runs) each.close({ action: 'ignore', code: null }); });
-    const run = outageRun(t, double, cards.map((card) => cardIn(card, COLUMNS.ready)), { concurrency: 1 });
+    const closedCards = { list: () => (of === undefined ? [] : [of]), remove: async () => ({}) };
+    const run = outageRun(t, double, cards.map((card) => cardIn(card, COLUMNS.ready)), { concurrency: 1, closedCards });
     run.start();
     await run.intervals(() => run.outages().length >= 2 && went(double));
     assert.deepEqual(run.outages(), ONE_OUTAGE, 'one outage, recorded once, naming the address');
+    assert.deepEqual(run.handed.filter((each) => each.failure !== undefined), [], 'the run reports no failure');
     assert.equal(run.ended, false, 'the run stays up');
   });
 });
