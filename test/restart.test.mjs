@@ -12,13 +12,17 @@ import config from '../rigger.config.mjs';
 import { createFakeBoard } from './fake-board.mjs';
 import { gitIn, repositoryAt } from './git-repository.mjs';
 import {
-  COLUMNS, cardIn, columnsOf, drive, waitFor, stoppedRun, world,
+  COLUMNS, cardIn, columnsOf, drive, waitFor, stoppedRun as stoppedWorld,
 } from './loop-world.mjs';
+import { claimedWorld as world } from './restart-world.mjs';
 import { settledOf } from './loop-world.mjs';
 import { readEvents } from '../src/observation/sink.mjs';
 import { temporaryDirectory } from './temporary-directory.mjs';
 import { positive, settling } from './loop-world.mjs';
 import { running, sweep } from './process-fixtures.mjs';
+
+/** A first engine stopped mid-dispatch, as `stoppedRun` makes it, its claims through the claims double. */
+const stoppedRun = (options = {}) => stoppedWorld({ ...options, build: world });
 
 /** A new empty temporary directory, named for what it stands in for. */
 const scratch = (name) => temporaryDirectory(`rigger-restart-${name}-`);
@@ -74,6 +78,7 @@ test("given a run stopped while card X's dispatch is unfinished, a second engine
   assert.equal(handedX.length, 1, JSON.stringify(restarted.handed));
   assert.deepEqual(Object.keys(handedX[0]).sort(), ['card']);
   assert.deepEqual(handedX[0].card, held);
+  assert.deepEqual(restarted.claims.started.filter((each) => each.card === 1), [{ card: 1 }], 'the claim carries nothing but the card\'s number');
   restarted.dispatches.releaseAll();
   await settling(restarted, ran, Infinity);
   restarted.dispatches.releaseAll();
@@ -214,13 +219,15 @@ test('a restart dispatches redos before any Ready card, even one ranked above th
  */
 function fullRunIn(repository, { home, temporary, scratch }) {
   const harness = new URL('./loop-world.mjs', import.meta.url).href;
+  const claimed = new URL('./restart-world.mjs', import.meta.url).href;
   const fixtures = new URL('./process-fixtures.mjs', import.meta.url).href;
   const state = join(repository, '.rigger');
   const code = [
-    `const { drive, endStandIns, stoppedRun, world } = await import(${JSON.stringify(harness)});`,
+    `const { drive, endStandIns, stoppedRun } = await import(${JSON.stringify(harness)});`,
+    `const { claimedWorld: world } = await import(${JSON.stringify(claimed)});`,
     `const directory = ${JSON.stringify(state)};`,
     `const scratch = ${JSON.stringify(scratch)};`,
-    'const fake = await stoppedRun({ directory, scratch });',
+    'const fake = await stoppedRun({ directory, scratch, build: world });',
     "await drive(world({ fake, concurrency: 2, directory, run: 'r-restart', scratch: scratch + '/restart' }));",
     `const { running } = await import(${JSON.stringify(fixtures)});`,
     'endStandIns();',
