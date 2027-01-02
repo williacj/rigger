@@ -5818,8 +5818,8 @@ the row's excess over its value at the merge base, rounded up to the next ten.
 
 Taking `rigger run` and `rigger once` through an outage of the Temporal Service (#2045) raises L3's
 row by 150, the CLI and config row by 10 and L0's by 10, and the package total by 170. The owner ruled
-so on 2027-01-01, at 2045#8265687610, on the architect's estimate at 2045#8265748856.
-`npm run budget:package` measures `src/scheduling/` at 3,667 lines at the head, `src/cli/` and
+so on 2026-12-31, at 2045#8265687610, on the architect's estimate at 2045#8265748856.
+`npm run budget:package` measures `src/scheduling/` at 3,669 lines at the head, `src/cli/` and
 `src/config/` at 3,252, and `src/substrate/` at 4,266. Each rise is the row's excess over its value at
 the merge base, rounded up to the next ten.
 
