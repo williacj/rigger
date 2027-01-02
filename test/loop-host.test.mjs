@@ -323,7 +323,7 @@ async function refusedDrainAtReturn(t, event) {
 }
 
 // Host reason: wiring and a real deadline; the real bin reads the config file `run` reads again in a thread of its own, and the default clock's timer keeps the time it was set.
-// Ordinary decision counterpart: test/live-poll.test.mjs :: a change to clock.poll in the config file sets the time of each poll after it, with no restart, and a poll already set keeps its time.
+// Ordinary decision counterpart: test/live-poll.test.mjs :: a poll interval saved while run runs sets the time of each poll after it, and a poll already set keeps its time.
 // proves R-CONFIG-13
 test('rigger run, whose config file\'s clock.poll grows while run runs, polls at the new interval from the next time it sets, without a restart', BOUNDS[60_000], async (t) => {
   const [before, after] = [500, 5_000];
