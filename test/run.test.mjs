@@ -1161,6 +1161,8 @@ test('rigger run, its Service stopped while a sign stands, claims nothing and en
   await cutTillHeldResultsFail(here, t);
   await recordedBy(here, t, serviceEvent('unreachable'));
   await refusedOn(here, t, 'run waits for the dispatch it started');
+  // The process outlives a claim it gave up while its dispatch runs, so the record is read too.
+  assert.deepEqual(here.events().filter(({ event }) => event === 'slot.release' || event === 'sign.stopped'), [], `run waits for the dispatch it started: ${here.said}`);
   here.agent.release(10);
   const ran = await here.exited;
   assert.notEqual(ran.code, 0, here.said);
