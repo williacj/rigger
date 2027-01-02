@@ -35,7 +35,7 @@ export function claimedWorld({ scratch, ...options } = {}) {
 }
 
 /** The activities of one run over `built`'s board, forge, L2 and sink, each run with answers of its own. */
-function activitiesOver(built, under, { fake, run = 'r-test', priority } = {}) {
+function activitiesOver(built, under, { priority } = {}) {
   const settings = { ...rigger, board: { ...rigger.board, priority }, kinds: KINDS };
   delete settings.clock;
   delete settings.concurrency;
@@ -44,7 +44,7 @@ function activitiesOver(built, under, { fake, run = 'r-test', priority } = {}) {
   const reads = built.repository.operations;
   const answers = new Map();
   const decide = (card, outcomes, given = {}) => nextAction(card, KINDS, undefined, { roles: settings.roles, provisioning: {}, outcomes, sink, ...given });
-  const board = fake.operations;
+  const board = built.fake.operations;
   const makerOf = () => KINDS.change.maker;
   const shared = {
     board, columns, state: built.directory, sink, makerOf, answers, l2: built.l2,
