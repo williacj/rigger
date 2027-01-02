@@ -820,6 +820,47 @@ test('host runner counts process starts per test', (t) => {
   assert.match(result.stdout + result.stderr, /started no process/);
 });
 
+// Host reason: wiring. A real Node test worker must charge each process start to its own concurrent test.
+// Ordinary decision counterpart: none. The claim depends on no decision Rigger makes.
+test('a concurrent host test cannot borrow a sibling process or fail its active peer', (t) => {
+  const { result } = hostProbe(t, `
+    import { describe } from 'node:test';
+    import { execFileSync } from 'node:child_process';
+    test('nested parent', async (t) => {
+      await t.test('nested child', () => { execFileSync(process.execPath, ['-e', '']); });
+    });
+    describe('concurrent', { concurrency: 2 }, () => {
+      const ready = Promise.withResolvers();
+      const started = Promise.withResolvers();
+      test('empty peer', { timeout: 5000 }, async () => {
+        ready.resolve();
+        await started.promise;
+        console.log('empty finished');
+      });
+      test('active peer', { timeout: 5000 }, async () => {
+        await ready.promise;
+        execFileSync(process.execPath, ['-e', '']);
+        started.resolve();
+        console.log('active finished');
+      });
+    });
+  `);
+  assert.ifError(result.error);
+  assert.equal(result.signal, null);
+  const output = result.stdout + result.stderr;
+  assert.match(output, /empty finished/);
+  assert.match(output, /active finished/);
+  assert.equal(result.status, 1, output);
+  assert.match(output, /empty peer started no process/);
+  assert.doesNotMatch(output, /active peer started no process/);
+  const lines = result.stdout.split('\n').map(line => line.trimStart()).join('\n');
+  for (const title of ['active peer', 'nested parent', 'nested child']) {
+    assert.ok(reportsPassedTest(lines, title), output);
+  }
+  assert.match(output, /(?:ℹ|#) fail 1\b/);
+  assert.match(output, /(?:ℹ|#) cancelled 0\b/);
+});
+
 test('awaiting-split host files may hold a test that starts no process', (t) => {
   const { result } = hostProbe(t, "test('awaiting split', () => {});", { awaiting: true });
   assert.equal(result.status, 0, result.stdout + result.stderr);
