@@ -101,8 +101,17 @@ const nativeConnection = async (options) => {
   return NativeConnection.connect(options);
 };
 
-/** The worker's connection to the Service, which a worker polls through. */
-export const workerConnection = (temporal, credentials, { connect = nativeConnection } = {}) => connect(connectionOptions(temporal, credentials));
+/**
+ * A worker's connect fails with no status on it, so its words are read. The Service answered only
+ * where `GetSystemInfo` was called and its status is none of the transport's own.
+ */
+const CALLED = /^Failed to call GetSystemInfo: /;
+const NO_ANSWER = /source: tonic::transport|currently unavailable|Deadline expired/;
+const unconnected = ({ name, message }) => name === 'TransportError' && (!CALLED.test(message) || NO_ANSWER.test(message));
+
+/** The worker's connection to the Service, which a worker polls through. A connect the Service never answered rejects marked `unreached`. */
+export const workerConnection = (temporal, credentials, { connect = nativeConnection } = {}) => connect(connectionOptions(temporal, credentials))
+  .catch((failure) => { throw unconnected(failure) ? Object.assign(failure, { unreached: true }) : failure; });
 
 /**
  * The configured Namespace's description, read through `connection`, as plain data: its name and

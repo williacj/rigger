@@ -22,6 +22,9 @@ export async function temporalRelay(target) {
   const open = new Set();
   const held = new Set();
   const state = { mode: 'passing', refused: 0, withheld: 0 };
+  // When each response message the Service sent came through, so a test sees a try the Service
+  // answered apart from anything Rigger records of it.
+  state.answered = [];
   const withhold = (socket) => {
     held.add(socket);
     socket.on('data', (bytes) => { state.withheld += bytes.length; });
@@ -49,6 +52,7 @@ export async function temporalRelay(target) {
     upstream.on('close', () => { open.delete(pair); client.destroy(); });
     client.pipe(upstream);
     upstream.pipe(client);
+    upstream.on('data', responses(() => state.answered.push(Date.now())));
   });
   await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
   return {
@@ -78,5 +82,18 @@ export async function temporalRelay(target) {
       for (const socket of held) socket.destroy();
       server.close(() => resolve());
     }),
+  };
+}
+
+/** Reads the bytes a server sends over HTTP/2 (RFC 9113, 4.1), calling `seen` for each DATA frame, type 0, that carries some. */
+function responses(seen) {
+  let kept = Buffer.alloc(0);
+  return (bytes) => {
+    kept = Buffer.concat([kept, bytes]);
+    while (kept.length >= 9 && kept.length >= 9 + kept.readUIntBE(0, 3)) {
+      const length = kept.readUIntBE(0, 3);
+      if (kept[3] === 0 && length > 0) seen();
+      kept = kept.subarray(9 + length);
+    }
   };
 }

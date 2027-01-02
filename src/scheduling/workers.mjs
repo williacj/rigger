@@ -135,16 +135,15 @@ export async function serviceEngine({ temporal, credentials, given, connect = { 
     const connected = async () => {
       // Workers that failed to start, as an outage makes them, start again.
       await workers?.catch(() => { workers = undefined; });
+      // A connect the Service never answered rejects marked `unreached` by L0.
       connecting ??= connect.worker(temporal, credentials).then((made) => {
         opened.push(made);
         worker = made;
-      });
-      try {
-        await connecting;
-      } catch (failure) {
+      }, (failure) => {
         connecting = undefined;
-        throw (await claims.reach()) ? failure : Object.assign(failure, { unreached: true });
-      }
+        throw failure;
+      });
+      await connecting;
     };
     return {
       claims: {

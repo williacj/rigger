@@ -30,6 +30,8 @@ import { transitionsIn, assertSinglePull, assertNestedOutcomes, mostHeld, FOUR_R
 import { columnsOf, movesOf, eventsOf, consumerHolding } from './claim-world.mjs';
 import { consumerRepository as freshConsumer } from './once-consumer.mjs';
 import { historyOf, runsOf, serviceTemporalNow } from './service-consumer.mjs';
+import { onClient } from './service-consumer.mjs';
+import { defaultGrpcRetryOptions } from '@temporalio/client';
 import { temporalCli } from './temporal-dev-server.mjs';
 import { temporalRelay } from './temporal-relay.mjs';
 import { closeSync, openSync } from 'node:fs';
@@ -1017,17 +1019,46 @@ const serviceEvent = (name) => (event) => event.event === `service.${name}`;
 const outagesIn = (events) => events.filter(({ event }) => event.startsWith('service.')).map(({ event, address }) => ({ event, address }));
 
 /**
- * Fails unless `here`'s run read the board from the try that reached the Service: its first board
- * read within one interval of `service.reached`, which the first try that reaches records. A run
- * that waits for a later try is late by an interval for each. The wait before that record is the
- * Temporal client's own retries of the try, which the test does not bound.
+ * Fails unless `here`'s run read the board from the first try the Service answered once the relay
+ * passed again, at `passed`: its first board read within one interval of that answer, as the relay
+ * saw it. The record `service.reached` is not what is timed from, since a run that passes over an
+ * answered try records it late too. A try the client retries is answered once.
  */
-function readFromTheTryThatReached(here) {
-  const events = here.events();
-  const reached = events.findIndex(serviceEvent('reached'));
-  const at = (event) => Date.parse(event.ts);
-  const read = events.slice(reached).find((event) => event.layer === 'L0');
-  assert.ok(at(read) - at(events[reached]) < OUTAGE_POLL, `the board was read ${at(read) - at(events[reached])} ms after the Service was found`);
+function readFromTheTryThatReached(here, passed) {
+  const answered = here.relay.state.answered.find((at) => at >= passed);
+  assert.ok(answered, 'the premise: the Service answered a try through the relay');
+  const read = here.events().find((event) => event.layer === 'L0' && Date.parse(event.ts) >= answered);
+  const after = Date.parse(read?.ts) - answered;
+  assert.ok(after < OUTAGE_POLL, `the board was read ${after} ms after the Service answered a try`);
+}
+
+/**
+ * The longest, in milliseconds, the Temporal client goes on retrying a call it held when the Service
+ * was lost: its nine retries' delays, each at the most its jitter of a fifth allows.
+ */
+const HELD_CALL_GIVEN_UP = Array.from({ length: 9 }, (_, attempt) => defaultGrpcRetryOptions({ maxJitter: 0 }).delayFunction(attempt + 1, { code: 14 })).reduce((sum, delay) => sum + delay * 1.2, 0);
+
+/**
+ * Takes the Service from `here`'s run, and settles once the run's held `result()` of card 10 has been
+ * given up: once one of the test's own, held the same way through the relay, has been, and once the
+ * longest its retries last has passed. A Service returned sooner answers the held call's retry, so
+ * the run never meets an outage at it.
+ */
+async function cutTillHeldResultsFail(here, t) {
+  let givenUp = false;
+  await new Promise((sent, failed) => {
+    onClient({ ...here.server, address: here.relay.address }, async (client) => {
+      const handle = client.workflow.getHandle('card-10');
+      const result = handle.result().then(() => {}, () => { givenUp = true; });
+      // Answered after the result's request was sent on the same connection.
+      await handle.describe();
+      sent();
+      await result;
+    }).catch(failed);
+  });
+  here.relay.refuse();
+  const cut = performance.now();
+  await inTime(here, t, 'the held result was not given up', () => givenUp && performance.now() - cut > HELD_CALL_GIVEN_UP);
 }
 
 // Host reason: wiring; a relay cuts the real bin's connections to the dev server.
@@ -1045,6 +1076,7 @@ test('rigger run, its Service stopped while it runs with no sign standing, stays
   await until(() => here.relay.state.refused >= refused + 4, t);
   assert.equal(here.ended, undefined, `run stays up: ${here.said}`);
   assert.deepEqual(await runsOf(here.server, 'card-10'), [], 'no card-10 run while the Service is cut');
+  const passed = Date.now();
   here.relay.pass();
   await recordedBy(here, t, (event) => event.event === 'pull' && event.card === 10);
   const events = here.events();
@@ -1052,7 +1084,7 @@ test('rigger run, its Service stopped while it runs with no sign standing, stays
   const between = events.slice(events.findIndex(serviceEvent('unreachable')) + 1, events.findIndex(serviceEvent('reached')));
   assert.deepEqual(between.filter((event) => event.layer !== 'L3'), [], 'no board read and no merge call between the failed try and the one that reached');
   assert.ok(events.slice(events.findIndex(serviceEvent('reached'))).some((event) => event.event === 'call.end'), 'the premise: a board read is a recorded call');
-  readFromTheTryThatReached(here);
+  readFromTheTryThatReached(here, passed);
   here.child.kill('SIGTERM');
   await here.exited;
 });
@@ -1068,12 +1100,13 @@ test('rigger run started with its Service unreachable stays up claiming nothing,
   await until(() => here.relay.state.refused >= refused + 4, t);
   assert.equal(here.ended, undefined, `run stays up: ${here.said}`);
   assert.deepEqual(await runsOf(here.server, 'card-10'), []);
+  const passed = Date.now();
   here.relay.pass();
   const ran = await here.exited;
   assert.equal(ran.code, 0, here.said);
   assert.equal((await runsOf(here.server, 'card-10')).length, 1, here.said);
   assert.deepEqual(outagesIn(here.events()), [{ event: 'service.unreachable', address: here.relay.address }, { event: 'service.reached', address: here.relay.address }]);
-  readFromTheTryThatReached(here);
+  readFromTheTryThatReached(here, passed);
 });
 
 // Host reason: wiring; a relay cuts the real bin off while its claim's run is open on the dev server.
@@ -1083,13 +1116,15 @@ test('rigger run, its Service stopped while a card-<n> run is open and then retu
   const here = await relayed(t, { hold: true });
   here.start();
   await until(() => here.agent.held(10), t);
-  here.relay.refuse();
+  await cutTillHeldResultsFail(here, t);
   await recordedBy(here, t, serviceEvent('unreachable'));
   assert.ok(!here.events().some((event) => event.event === 'slot.release'), 'the claim is not closed at the outage');
   here.relay.pass();
   await recordedBy(here, t, serviceEvent('reached'));
+  assert.ok(!here.events().some((event) => event.event === 'slot.release'), 'the claim stays open until its run closes');
   here.agent.release(10);
   await recordedBy(here, t, (event) => event.event === 'slot.release' && event.card === 10);
+  await inTime(here, t, 'run never said what the card-<n> run returned', () => /card #10\b/.test(here.said));
   assert.equal((await runsOf(here.server, 'card-10')).length, 1, here.said);
   assert.doesNotMatch(here.said, /failed/, here.said);
   here.child.kill('SIGTERM');
@@ -1114,7 +1149,7 @@ test('rigger run, its Service stopped while a sign stands, claims nothing and en
   // followed by that pull's read of the signs, before the Service is cut.
   here.column('Ready', 11);
   await recordedBy(here, t, (event) => event.event === 'call.end' && Date.parse(event.ts) > stood);
-  here.relay.refuse();
+  await cutTillHeldResultsFail(here, t);
   await recordedBy(here, t, serviceEvent('unreachable'));
   const refused = here.relay.state.refused;
   await until(() => here.relay.state.refused >= refused + 4, t);

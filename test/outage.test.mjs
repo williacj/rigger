@@ -8,6 +8,8 @@ import { MockActivityEnvironment } from '@temporalio/testing';
 
 import config from '../rigger.config.mjs';
 import { LIMITS } from '../src/scheduling/activities.mjs';
+import { serviceEngine } from '../src/scheduling/workers.mjs';
+import { workerConnection } from '../src/substrate/temporal.mjs';
 import { NOW } from './activities-world.mjs';
 import { outageClaims } from './claims-double.mjs';
 import { markerComment } from './fake-repository.mjs';
@@ -225,6 +227,37 @@ test('a call about a claim that never reaches the Service is recorded as one out
     assert.deepEqual(run.handed.filter((each) => each.failure !== undefined || each.settled?.status === 'rejected'), [], 'the run reports no failure');
     assert.equal(run.ended, false, 'the run stays up');
   });
+});
+
+// proves R-SCHED-132
+test('a worker\'s connect the Service never answered is recorded as one outage, though the next try reaches it, and the card is claimed', async (t) => {
+  // The engine's own claims over a client's connection that makes no call, its worker's connect
+  // rejecting as `NativeConnection.connect` does where the port refuses it.
+  const engine = await serviceEngine({
+    temporal: { address: '127.0.0.1:7233', namespace: 'default', tls: false },
+    credentials: {},
+    given: () => assert.fail('no worker is made'),
+    connect: {
+      client: async () => ({ workflowService: {}, operatorService: {}, healthService: {}, plugins: [], close: async () => {} }),
+      worker: (temporal, credentials) => workerConnection(temporal, credentials, {
+        connect: async () => { throw Object.assign(new Error('tonic::transport::Error(Transport, ConnectError(ConnectError("tcp connect error")))'), { name: 'TransportError' }); },
+      }),
+    },
+  });
+  t.after(() => engine.close());
+  const double = outageClaims();
+  const start = double.start;
+  let lost = true;
+  double.start = async (...args) => {
+    if (!lost) return start(...args);
+    lost = false;
+    return engine.claims.start(...args);
+  };
+  const run = outageRun(t, double, [cardIn(6, COLUMNS.ready)]);
+  run.start();
+  await run.intervals(() => run.outages().length >= 2 && double.started.length > 0);
+  assert.deepEqual(run.outages(), ONE_OUTAGE, 'one outage, recorded once, naming the address');
+  assert.deepEqual(run.handed.filter((each) => each.failure !== undefined || each.settled?.status === 'rejected'), [], 'the run reports no failure');
 });
 
 // proves R-SCHED-132

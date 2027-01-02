@@ -141,6 +141,32 @@ test('in the API-key setup, the connection Rigger opens, client and worker alike
   }
 });
 
+// proves R-SCHED-132
+test('a worker\'s connect the Service never answered rejects marked unreached, and one it refused does not', async () => {
+  // Each message is the one `NativeConnection.connect` of `@temporalio/worker` rejected with, as a
+  // `TransportError`, on 2027-01-01: against a port that refuses, a host name with no address, a
+  // socket that closes, one that never answers, and a server answering `GetSystemInfo` with that status.
+  const called = (code, rest = '') => `Failed to call GetSystemInfo: code: '${code}', message: "refused by test"${rest}`;
+  const unanswered = {
+    'a refused port': 'tonic::transport::Error(Transport, ConnectError(ConnectError("tcp connect error", 127.0.0.1:1, Os { code: 61, kind: ConnectionRefused, message: "Connection refused" })))',
+    'a name with no address': 'tonic::transport::Error(Transport, ConnectError(ConnectError("dns error", Custom { kind: Uncategorized, error: "failed to lookup address information" })))',
+    'a socket that closes': 'Failed to call GetSystemInfo: code: \'Unknown error\', message: "transport error", source: tonic::transport::Error(Transport, hyper::Error(Io, Kind(ConnectionReset)))',
+    'a socket that never answers': 'Failed to call GetSystemInfo: code: \'The operation was cancelled\', message: "Timeout expired", source: tonic::transport::Error(Transport, TimeoutExpired(()))',
+    UNAVAILABLE: called('The service is currently unavailable'),
+    DEADLINE_EXCEEDED: called('Deadline expired before operation could complete'),
+  };
+  const answered = {
+    UNAUTHENTICATED: called('The request does not have valid authentication credentials'),
+    PERMISSION_DENIED: called('The caller does not have permission to execute the specified operation'),
+    INTERNAL: called('Internal error'),
+  };
+  const rejected = (name, message) => workerConnection(LOCAL, {}, { connect: async () => { throw Object.assign(new Error(message), { name }); } })
+    .then(() => assert.fail('the connect resolved'), (failure) => failure.unreached === true);
+  for (const [name, message] of Object.entries(unanswered)) assert.equal(await rejected('TransportError', message), true, name);
+  for (const [name, message] of Object.entries(answered)) assert.equal(await rejected('TransportError', message), false, name);
+  assert.equal(await rejected('TypeError', 'invalid serverRootCACertificate PEM'), false, 'a configuration the SDK refuses before it connects');
+});
+
 // It declares no `// proves`: `R-SAFE-11` bounds whom Rigger calls and not what it sends, and no
 // other row states what the SDK tells the Service of the host. `ARCHITECTURE.md` does, in boundary
 // rule 2 and "The workers".
