@@ -1017,18 +1017,16 @@ const serviceEvent = (name) => (event) => event.event === `service.${name}`;
 const outagesIn = (events) => events.filter(({ event }) => event.startsWith('service.')).map(({ event, address }) => ({ event, address }));
 
 /**
- * Fails unless `here`'s run reached the Service and read the board at the first try that could: its
- * `service.reached` within two intervals of the first connection the relay passed again, which a try
- * makes or precedes, and its first board read within one interval of that record, since the try that
- * reaches is the one the pull follows. A run that passes over tries that reach is late by an interval
- * for each.
+ * Fails unless `here`'s run read the board from the try that reached the Service: its first board
+ * read within one interval of `service.reached`, which the first try that reaches records. A run
+ * that waits for a later try is late by an interval for each. The wait before that record is the
+ * Temporal client's own retries of the try, which the test does not bound.
  */
-function actedAtTheFirstTry(here) {
+function readFromTheTryThatReached(here) {
   const events = here.events();
   const reached = events.findIndex(serviceEvent('reached'));
   const at = (event) => Date.parse(event.ts);
   const read = events.slice(reached).find((event) => event.layer === 'L0');
-  assert.ok(at(events[reached]) - here.relay.state.reconnected < 2 * OUTAGE_POLL, `the Service was found ${at(events[reached]) - here.relay.state.reconnected} ms after a connection passed again`);
   assert.ok(at(read) - at(events[reached]) < OUTAGE_POLL, `the board was read ${at(read) - at(events[reached])} ms after the Service was found`);
 }
 
@@ -1054,7 +1052,7 @@ test('rigger run, its Service stopped while it runs with no sign standing, stays
   const between = events.slice(events.findIndex(serviceEvent('unreachable')) + 1, events.findIndex(serviceEvent('reached')));
   assert.deepEqual(between.filter((event) => event.layer !== 'L3'), [], 'no board read and no merge call between the failed try and the one that reached');
   assert.ok(events.slice(events.findIndex(serviceEvent('reached'))).some((event) => event.event === 'call.end'), 'the premise: a board read is a recorded call');
-  actedAtTheFirstTry(here);
+  readFromTheTryThatReached(here);
   here.child.kill('SIGTERM');
   await here.exited;
 });
@@ -1075,7 +1073,7 @@ test('rigger run started with its Service unreachable stays up claiming nothing,
   assert.equal(ran.code, 0, here.said);
   assert.equal((await runsOf(here.server, 'card-10')).length, 1, here.said);
   assert.deepEqual(outagesIn(here.events()), [{ event: 'service.unreachable', address: here.relay.address }, { event: 'service.reached', address: here.relay.address }]);
-  actedAtTheFirstTry(here);
+  readFromTheTryThatReached(here);
 });
 
 // Host reason: wiring; a relay cuts the real bin off while its claim's run is open on the dev server.
