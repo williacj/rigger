@@ -165,19 +165,40 @@ if (worker && process.env.RIGGER_SUITE_MODE === 'deterministic' && Number(proces
 
 let registerHostHooks = () => {};
 if (worker && process.env.RIGGER_SUITE_MODE === 'host' && !awaitingFiles.has(file)) {
-  let starts = 0;
+  // Node enters the same test context for a body and its per-test hooks. Bind inside
+  // its AsyncResource so awaited work keeps that context even as a sibling runs.
+  const { AsyncLocalStorage } = require('node:async_hooks');
+  const current = new AsyncLocalStorage();
+  const owners = new WeakMap();
+  const started = new WeakSet();
+  const nested = new WeakSet();
+  const testClass = Object.getPrototypeOf(rootTest());
+  const { runInAsyncScope } = testClass;
+  testClass.runInAsyncScope = function hostScope(fn, context, ...args) {
+    if (this.hookType === undefined && context) owners.set(context, this);
+    return runInAsyncScope.call(this, () => current.run(context, () => Reflect.apply(fn, context, args)));
+  };
   for (const name of ['spawn', 'spawnSync', 'execFile', 'execFileSync', 'fork', 'exec', 'execSync']) {
     const original = childProcess[name];
     childProcess[name] = function countedStart(...args) {
-      starts += 1;
+      const context = current.getStore();
+      if (context) started.add(context);
       return original.apply(childProcess, args);
     };
   }
   syncBuiltinESMExports();
   registerHostHooks = (test) => {
-    test.beforeEach(() => { starts = 0; });
+    test.beforeEach((context) => started.delete(context));
     test.afterEach((context) => {
-      if (starts === 0) throw new Error(`host tier: ${file}: ${context.name} started no process`);
+      // Throwing from this shared hook can also fail a concurrent sibling.
+      const owner = owners.get(context);
+      // Propagate at the child's boundary. Later callbacks cannot credit an ancestor.
+      if (started.has(context) || nested.has(owner)) {
+        // Suites in the parent chain do not run this per-test hook themselves.
+        for (let ancestor = owner.parent; ancestor; ancestor = ancestor.parent) nested.add(ancestor);
+      } else {
+        owner.fail(new Error(`host tier: ${file}: ${context.name} started no process`));
+      }
     });
   };
 }
