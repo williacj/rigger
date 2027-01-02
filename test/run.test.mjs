@@ -1033,6 +1033,18 @@ function readFromTheTryThatReached(here, passed) {
 }
 
 /**
+ * Settles once the relay has refused four more connections while `here`'s run stays up, and fails
+ * saying `what` where the run exited first, which then connects no more.
+ */
+const refusedOn = (here, t, what) => {
+  const from = here.relay.state.refused;
+  return inTime(here, t, what, () => {
+    assert.equal(here.ended, undefined, `${what}: ${here.said}`);
+    return here.relay.state.refused >= from + 4;
+  });
+};
+
+/**
  * The longest, in milliseconds, the Temporal client goes on retrying a call it held when the Service
  * was lost: its nine retries' delays, each at the most its jitter of a fifth allows.
  */
@@ -1072,9 +1084,7 @@ test('rigger run, its Service stopped while it runs with no sign standing, stays
   await recordedBy(here, t, serviceEvent('unreachable'));
   here.column('Ready');
   // Several polls' worth of tries refused, so a poll has had time to claim the card and did not.
-  const refused = here.relay.state.refused;
-  await until(() => here.relay.state.refused >= refused + 4, t);
-  assert.equal(here.ended, undefined, `run stays up: ${here.said}`);
+  await refusedOn(here, t, 'run stays up');
   assert.deepEqual(await runsOf(here.server, 'card-10'), [], 'no card-10 run while the Service is cut');
   const passed = Date.now();
   here.relay.pass();
@@ -1096,9 +1106,7 @@ test('rigger run started with its Service unreachable stays up claiming nothing,
   const here = await relayed(t, { refusing: true, clock: { poll: OUTAGE_POLL } });
   here.start();
   await recordedBy(here, t, serviceEvent('unreachable'));
-  const refused = here.relay.state.refused;
-  await until(() => here.relay.state.refused >= refused + 4, t);
-  assert.equal(here.ended, undefined, `run stays up: ${here.said}`);
+  await refusedOn(here, t, 'run stays up');
   assert.deepEqual(await runsOf(here.server, 'card-10'), []);
   const passed = Date.now();
   here.relay.pass();
@@ -1151,9 +1159,7 @@ test('rigger run, its Service stopped while a sign stands, claims nothing and en
   await recordedBy(here, t, (event) => event.event === 'call.end' && Date.parse(event.ts) > stood);
   await cutTillHeldResultsFail(here, t);
   await recordedBy(here, t, serviceEvent('unreachable'));
-  const refused = here.relay.state.refused;
-  await until(() => here.relay.state.refused >= refused + 4, t);
-  assert.equal(here.ended, undefined, `run waits for the dispatch it started: ${here.said}`);
+  await refusedOn(here, t, 'run waits for the dispatch it started');
   here.agent.release(10);
   const ran = await here.exited;
   assert.notEqual(ran.code, 0, here.said);
