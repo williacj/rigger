@@ -237,7 +237,7 @@ test('a sign standing through an outage ends the run once no dispatch it started
   await holds(() => run.built.l3Events().some(({ event, card }) => event === 'slot.release' && card === 6), 'the sign is observed, its claim closed');
   double.service.down = true;
   close.get(7)({ action: 'ignore', code: null });
-  await run.intervals(() => double.service.tries > 4);
+  await run.intervals(() => run.ended || double.service.tries > 4);
   assert.equal(run.ended, false, 'the run waits for the dispatch it started');
   dispatches = 0;
   await run.intervals(() => run.built.l3Events().some(({ event }) => event === 'sign.stopped'));
