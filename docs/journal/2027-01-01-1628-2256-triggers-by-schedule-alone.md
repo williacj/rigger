@@ -107,7 +107,7 @@ its own. Each narrowing is cheaper than the machinery that would keep the wider 
   name its time. Keeping it out would need the firing to describe its Schedule, or the action to
   carry when the trigger was declared.
 - `R-SCHED-161` and `D50` rule 7: an occurrence the owner backfills after lifting a pause fires as
-  any backfill does. A run carries nothing of a pause, and the owner asked for the run.
+  any backfill does. Round 2 replaced this with the class of runs by hand, below.
 - `R-SCHED-166` and `R-SCHED-169`: a finish only at a try that begins before the run's execution
   timeout. A recovery in the run's last wait finishes nothing, and `R-SCHED-167` has named the card.
 - `R-SCHED-167`: the issue's event repeats where a worker stops between it and the try's answer. It
@@ -118,6 +118,35 @@ due govern first. `D51` rule 10 and the owner's edit row tell a retained type fr
 `D50` rule 1 now names a real reversal, a Service that keeps no Schedules for the consumer, and
 the weekday case moves to rule 5's. The proof rows for steps 3 and 6 move to the host tier for the
 workflow's wiring, with the decision itself kept deterministic.
+
+## The class narrowed in round 2
+
+The round-2 judges found more cases of one class: the firing cannot tell what happened around its
+run. The owner ruled at 2256#8295177052 to narrow the class rather than chase its instances:
+
+- **Runs by hand.** A run that a trigger, a backfill or an edit of a Schedule by hand started is the
+  owner's act (`D50` rule 8, `R-SCHED-164`). Rigger ends it without failing and promises nothing
+  more; it may fire, before its time included, and open a second card. This removes round 1's
+  backfill exception from `R-SCHED-161` and `D50` rule 7. `R-SCHED-134`, `R-SCHED-135`, the owner's
+  acts table and `README.md`'s pause sentence point to the class. Round 1's `R-SCHED-135` exception
+  for a run the Schedule's own spec started before a change stays, since that run is not by hand.
+- **A declaration changed between tries.** The workflow keeps its first answer, as it keeps the
+  pickup time, so a later try fires that answer's work. The answer now comes from its own activity,
+  which writes nothing, so a worker that dies before it returns has done nothing outside Rigger.
+  Where the later declaration gives no card template, the try places a card it finds by its mark,
+  or records the occurrence unsettled (`D50` rule 3, `R-SCHED-170`). I chose a separate answer
+  activity over carrying the answer in a failed try's result, because a try that dies loses that
+  result after it may have opened the issue.
+- **The last try's notice.** The event naming an issue is best effort on the last try before the
+  run's execution timeout (`R-SCHED-167`, `R-SCHED-169`).
+
+Two findings are fixed exactly. A pickup at the time the next occurrence came due is `missed`, in
+`D50` rule 6, the firing table, `R-SCHED-134` and the proof. v0 at a rollback takes, at each start,
+one start per trigger as pending, the one whose occurrence the record first names last, and leaves
+the others for later starts. I ran the judges' probe through v0's loop at `efd2f823`: with v0's
+pending card start and, after it, a Temporal start with no outcome, the first start recorded the
+Temporal start abandoned and opened nothing, and the second opened v0's card. The probe is not
+committed.
 
 ## Assumptions, marked where they stand
 
