@@ -1153,10 +1153,11 @@ test('rigger run, its Service stopped while a sign stands, claims nothing and en
   const sign = { group: sleeper.pid, started: 1, settled: true, unended: [{ pid: sleeper.pid, name: 'sleep', cmd: '/bin/sleep 300' }] };
   writeFileSync(record, JSON.stringify([...readGroups(here.state), sign]));
   const stood = Date.now();
-  // A card enters Ready with a slot free, and a poll's read of the board made once the sign stood is
-  // followed by that pull's read of the signs, before the Service is cut.
+  // A card enters Ready with a slot free. A poll's read of the board made once the sign stood is
+  // followed by that pull's read of the signs, before the Service is cut. A pull already under way
+  // can read the sign first, and the run then polls no more, so three intervals end the wait too.
   here.column('Ready', 11);
-  await recordedBy(here, t, (event) => event.event === 'call.end' && Date.parse(event.ts) > stood);
+  await recordedBy(here, t, (event) => (event.event === 'call.end' && Date.parse(event.ts) > stood) || Date.now() - stood > 3 * OUTAGE_POLL);
   await cutTillHeldResultsFail(here, t);
   await recordedBy(here, t, serviceEvent('unreachable'));
   await refusedOn(here, t, 'run waits for the dispatch it started');
